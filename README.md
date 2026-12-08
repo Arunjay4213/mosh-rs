@@ -112,7 +112,7 @@ The crypto and transport code is a line-by-line port of upstream's, backed by th
 ## Install
 
 Pre-built binaries are attached to the [v0.1.4 release](https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.4), each archive with a `.sha256` file next to it for checking the download.
-v0.1.4 is a pre-release, and [Known limitations](#known-limitations) lists what has been tested.
+[Known limitations](#known-limitations) lists what has and has not been tested.
 
 Since mosh-rs works with the `mosh-server` already on your hosts (mosh 1.4), you can install only the client side.
 The `--scrollback` feature is the exception: it needs the mosh-rs `mosh-server` on the remote host, so install the same archive there too (see [Scrollback](#scrollback)).
@@ -148,7 +148,7 @@ Download the package for your CPU and install it with apt, which also installs `
 v=0.1.5; a=$(dpkg --print-architecture)   # amd64 or arm64
 curl -LO https://github.com/Arunjay4213/mosh-rs/releases/download/v$v/mosh-rs_$v-1_$a.deb
 sudo apt install ./mosh-rs_$v-1_$a.deb
-mosh --version   # prints "mosh-rs 0.1.5"
+mosh --version   # first line: mosh-rs 0.1.5 [build 0.1.5]
 man mosh
 ```
 
@@ -192,7 +192,7 @@ curl -fLO https://github.com/Arunjay4213/mosh-rs/releases/download/$v/mosh-rs-$v
 sha256sum -c mosh-rs-$v-$t.tar.gz.sha256 &&
 tar xzf mosh-rs-$v-$t.tar.gz &&
 sudo install mosh-rs-$v-$t/mosh mosh-rs-$v-$t/mosh-client mosh-rs-$v-$t/mosh-server /usr/local/bin/ &&
-mosh --version   # prints "mosh-rs 0.1.4"
+mosh --version   # first line: mosh-rs 0.1.4 [build 0.1.4]
 ```
 
 From v0.1.5 the archives also hold the man pages in `man/` and the bash completion in `bash-completion/mosh`.
@@ -215,7 +215,7 @@ curl -fLO https://github.com/Arunjay4213/mosh-rs/releases/download/$v/mosh-rs-$v
 shasum -a 256 -c mosh-rs-$v-$t.tar.gz.sha256 &&
 tar xzf mosh-rs-$v-$t.tar.gz &&
 sudo install mosh-rs-$v-$t/mosh mosh-rs-$v-$t/mosh-client mosh-rs-$v-$t/mosh-server /usr/local/bin/ &&
-mosh --version   # prints "mosh-rs 0.1.4"
+mosh --version   # first line: mosh-rs 0.1.4 [build 0.1.4]
 ```
 
 The v0.1.0 macOS `mosh` launcher could not connect ("Did not find remote IP address"), because it read the address family at the Linux position of a C socket address.
@@ -239,7 +239,7 @@ Invoke-WebRequest "https://github.com/Arunjay4213/mosh-rs/releases/download/v0.1
 if ((Get-FileHash "$f.zip" -Algorithm SHA256).Hash.ToLower() -ne (Get-Content "$f.zip.sha256").Split(" ")[0]) { throw "checksum mismatch for $f.zip" }
 Expand-Archive "$f.zip" -DestinationPath .
 cd $f
-.\mosh.exe --version   # prints "mosh-rs 0.1.4"
+.\mosh.exe --version   # first line: mosh-rs 0.1.4 [build 0.1.4]
 ```
 
 The zip unpacks into a folder named `mosh-rs-v0.1.4-x86_64-pc-windows-msvc` that holds `mosh.exe` and `mosh-client.exe`.

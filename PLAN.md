@@ -315,6 +315,12 @@ The default client is `mosh-client` (`mosh-client.exe` on Windows) next to the l
 18. In the default `--experimental-remote-ip=proxy` mode, the launcher first runs `<ssh> -O check <userhost>` (stdout discarded) and, when it exits 0 and its stderr contains `Master running` (an ssh ControlMaster socket is open for that host), prints one line to stderr before ssh runs: `mosh: ssh has a ControlMaster socket for HOST, but the default address discovery opens a new connection (ssh -S none); use --experimental-remote-ip=remote to reuse the socket.`
     Behaviour is otherwise unchanged (the session still uses `-S none`, as upstream), so the 73 launcher message cases still match mosh.pl, which never prints this. Nothing is printed when `-O check` fails for any reason (no ControlPath, no socket, an ssh wrapper without `-O`, Windows OpenSSH).
 
+19. Locale on the static musl builds (the Linux release binaries).
+    musl's default locale is UTF-8, so with no `LANG`, `LC_ALL` or `LC_CTYPE` set, `mosh-client` and `mosh-server` find a UTF-8 charset and run, where upstream on glibc gets the C locale's `ANSI_X3.4-1968` and refuses with "needs a UTF-8 native locale to run".
+    This is musl's behavior, not code in mosh-rs, and it only removes a refusal; with `LANG=C` both refuse as upstream does.
+    musl names the C locale's charset `ASCII` where glibc says `ANSI_X3.4-1968`; `mosh_platform::locale::locale_charset` shows both as `US-ASCII`, so the refusal message is upstream's text.
+    The glibc builds (`cargo install`, distribution packages built from source) behave exactly as upstream.
+
 Anything else that differs from upstream is a bug.
 
 ## 10. Phases, agents, gates
