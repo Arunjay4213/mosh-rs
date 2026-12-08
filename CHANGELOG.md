@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-08
+
 ### Added
 
 - Packaging: `.deb` and `.rpm` packages for x86_64 and arm64 Linux, built from the static release binaries with nfpm (`packaging/nfpm.yaml`). The package is named `mosh-rs` and conflicts with the distribution's `mosh` package (both install `/usr/bin/mosh`), so apt asks before removing `mosh` and `dpkg -i` and dnf refuse; there is no Replaces or Obsoletes. Every release run installs them in clean Ubuntu 24.04, Debian 12 and Fedora containers, runs a real `mosh --scrollback` session between two containers, removes them, and checks the conflict (`scripts/test-linux-packages.sh`).
@@ -92,7 +94,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Static musl Linux build (`scripts/build-release.sh`) and a release workflow for Linux x86_64 and arm64, macOS arm64 and Windows x86_64.
 - Test suite: reference oracles in `ref/`, differential fuzzing (`vt-fuzz`), the interop matrix, upstream's `make check` with mosh-rs binaries, the scrollback oracle, and `tools/bench`.
 
-[Unreleased]: https://github.com/Arunjay4213/mosh-rs/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/Arunjay4213/mosh-rs/compare/v0.1.5...HEAD
+[0.1.5]: https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.5
 [0.1.4]: https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.4
 [0.1.3]: https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.3
 [0.1.2]: https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.2
