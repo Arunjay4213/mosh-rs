@@ -440,3 +440,10 @@ Evidence came from the `ci-status` branch (every run's failure excerpt) and the 
   New `tests/scrollback.sh startloss` failed on the old client ("pane alternate_on=1, expected 0") and passes with the fix.
   Whether this is what the audit saw is not known: it needs lost datagrams and 100 bytes of input at the start, which the audit's session did not obviously have.
 - Test fixes on the way: `tests/tests/detached_warning.rs` bound its detached session on UDP 61500, inside `scrollback.sh`'s kill range, although its header said 61400-61409; it now uses 61400. Its client "SIGKILL" was `pkill -P` on the pane process, which is the client itself (`env` execs it), so it killed nothing; the comment now says what happens (tmux hangs the client up).
+
+## 2026-12-08 armv7 release target (agent/armv7)
+
+- PLAN 9.15 extended to 32-bit ARM Linux: the utmp file is read with glibc's armhf layout (384 bytes, measured), instead of calling musl's stub `getutxent`.
+- `.cargo/config.toml` links `armv7-unknown-linux-musleabihf` with rust-lld (no ARM gcc on devbox); CI clippy also checks that target; the armhf .deb is tested under qemu-arm on the x86_64 runner.
+- Pitfall found: `docker run --platform linux/arm/v7 debian:12` on devbox retagged the shared `debian:12` to the armhf image (it was absent before, and was removed again at once). Scripts and agents use `arm32v7/<image>` names for armhf; `scripts/test-linux-packages.sh` does so by default.
+- `.github/workflows` changes pushed over https with the gh token, as before.
