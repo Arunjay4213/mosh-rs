@@ -7,6 +7,9 @@ The README "Install" section is the user-facing side of the same thing.
 
 `.github/workflows/release.yml` builds every asset on GitHub's runners and uploads it to the GitHub release when a `v*` tag is pushed.
 A manual run (`gh workflow run release.yml --ref <branch>`) builds and tests the same things and keeps them as workflow artifacts; every step that publishes checks for a tag first.
+The release body is `packaging/release-notes-head.md` (an intro line and an install table, with `@VERSION@` filled in) followed by the CHANGELOG.md section for the version, made by `scripts/release-notes.sh VERSION`.
+The workflow writes it first and fails before building anything if CHANGELOG.md has no `## [VERSION]` section for the tag; a manual run keeps it as the `release-notes` artifact.
+So before tagging, move the `[Unreleased]` entries under a new `## [VERSION] - DATE` heading.
 
 | Asset | Built on | Contents |
 | --- | --- | --- |
