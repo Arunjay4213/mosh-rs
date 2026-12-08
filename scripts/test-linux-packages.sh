@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# Install the mosh-rs .deb or .rpm in clean containers and run a real session.
+#
+# Usage: scripts/test-linux-packages.sh PKG_DIR [IMAGE...]
+#   PKG_DIR  holds the packages from scripts/build-linux-packages.sh
+#   IMAGE    container images to test (default: ubuntu:24.04 debian:12
+#            fedora:latest); images with apt-get get the .deb, images with
+#            dnf get the .rpm
+#
+# Environment:
+#   PKGTEST_ARCH         amd64 or arm64 (default: the host's); picks the
+#                        packages and the container platform
+#   PKGTEST_DOCKER_ARGS  extra `docker run` arguments, e.g. a -v that mounts
+#                        a static qemu for running amd64 images on arm64
+#
+# For each image, in containers on a private docker network:
+#   1. install:   the package manager installs the local package file in a
+#                 clean container; mosh --version, mosh-server --version,
+#                 mosh-client -c, man mosh
+#   2. session:   a second container with the package and sshd is the
+#                 server; mosh --scrollback logs in over ssh and runs a
+#                 command, whose output must reach the client's history
+#   3. uninstall: the package manager removes the package; none of its
+#                 files may remain
+#   4. conflict:  in a fresh container with the distribution's mosh
+#                 installed, installing mosh-rs must be refused and leave
+#                 mosh installed and working
+# Exits 1 if any check fails. Every container and the network are removed
+# on exit.
+set -euo pipefail
+
+[ $# -ge 1 ] || { sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
+pkgdir=$(cd "$1" && pwd)
+shift
+images=("$@")
+[ ${#images[@]} -gt 0 ] || images=(ubuntu:24.04 debian:12 fedora:latest)
+
+arch=${PKGTEST_ARCH:-$(case $(uname -m) in x86_64) echo amd64 ;; aarch64) echo arm64 ;; *) uname -m ;; esac)}
+rpm_arch=$([ "$arch" = amd64 ] && echo x86_64 || echo aarch64)
+read -r -a extra <<< "${PKGTEST_DOCKER_ARGS:-}"
+
+deb=$(cd "$pkgdir" && compgen -G "mosh-rs_*_$arch.deb" | head -1) || true
+rpm=$(cd "$pkgdir" && compgen -G "mosh-rs-*.$rpm_arch.rpm" | head -1) || true
+
+prefix=moshrs-pkgtest-$$
+net=$prefix-net
+containers=()
+cleanup() {
+    if [ ${#containers[@]} -gt 0 ]; then docker rm -f "${containers[@]}" >/dev/null 2>&1 || true; fi
+    docker network rm "$net" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+docker network create "$net" >/dev/null
+
+failures=()
+fail() { echo "FAIL [$image] $*"; failures+=("[$image] $*"); }
+
+start() { # start NAME: a container from $image that stays up
+    containers+=("$1")
+    docker run -d --name "$1" --hostname "$1" --network "$net" --platform "linux/$arch" \
+        -v "$pkgdir:/pkg:ro" "${extra[@]}" "$image" sleep infinity >/dev/null
+}
+run() { docker exec "$@"; }
+# Run a command and show its output only if it fails.
+quiet() {
+    local log
+    if ! log=$("$@" 2>&1); then
+        echo "$log"
+        echo "failed: $*"
+        return 1
+    fi
+}
+
+# The package manager commands for the image in container $1.
+detect() {
+    if run "$1" sh -c 'command -v apt-get' >/dev/null; then
+        kind=deb pkg=$deb
+        # The Debian and Ubuntu container images leave out man pages and docs
+        # (dpkg path-exclude), and Ubuntu's diverts /usr/bin/man to a stub
+        # that says so; a normal install has them (Ubuntu's unminimize).
+        run "$1" sh -c 'rm -f /etc/dpkg/dpkg.cfg.d/excludes /etc/dpkg/dpkg.cfg.d/docker
+            if dpkg-divert --list /usr/bin/man | grep -q .; then
+                rm -f /usr/bin/man && dpkg-divert --quiet --remove --rename /usr/bin/man
+            fi'
+        run "$1" sh -c 'apt-get update -qq'
+        install_local() { run -e DEBIAN_FRONTEND=noninteractive "$1" apt-get install -y -qq "/pkg/$pkg"; }
+        install_deps() { local c=$1; shift; quiet run -e DEBIAN_FRONTEND=noninteractive "$c" apt-get install -y -qq "$@"; }
+        remove_pkg() { run -e DEBIAN_FRONTEND=noninteractive "$1" apt-get purge -y -qq mosh-rs; }
+        list_files() { run "$1" dpkg -L mosh-rs; }
+        is_installed() { run "$1" dpkg -s "$2" 2>/dev/null | grep -q '^Status: install ok installed'; }
+        sshd_pkgs=(openssh-server) client_pkgs=(tmux man-db)
+    elif run "$1" sh -c 'command -v dnf' >/dev/null; then
+        kind=rpm pkg=$rpm
+        # The Fedora container image sets tsflags=nodocs; a normal install has docs.
+        run "$1" sh -c 'sed -i "/^tsflags=nodocs/d" /etc/dnf/dnf.conf'
+        install_local() { run "$1" dnf install -y -q "/pkg/$pkg"; }
+        install_deps() { local c=$1; shift; quiet run "$c" dnf install -y -q "$@"; }
+        remove_pkg() { run "$1" dnf remove -y -q mosh-rs; }
+        list_files() { run "$1" rpm -ql mosh-rs; }
+        is_installed() { run "$1" rpm -q "$2" >/dev/null 2>&1; }
+        sshd_pkgs=(openssh-server shadow-utils) client_pkgs=(tmux man-db util-linux)
+    else
+        echo "no apt-get or dnf in $image" >&2
+        exit 1
+    fi
+    [ -n "$pkg" ] || { echo "no $kind package for $arch in $pkgdir" >&2; exit 1; }
+}
+
+for image in "${images[@]}"; do
+    tag=$(echo "$image" | tr -c 'a-z0-9\n' '-')
+    c=$prefix-$tag-client s=$prefix-$tag-server x=$prefix-$tag-conflict
+    echo
+    echo "######## $image ($arch)"
+
+    start "$c"
+    detect "$c"
+    echo "== 1. install $pkg in a clean $image container"
+    install_local "$c" | tail -3 || fail "installing $pkg"
+    run "$c" mosh --version | head -1
+    run "$c" mosh --version | head -1 | grep -q '^mosh-rs ' || fail "mosh --version is not mosh-rs"
+    run "$c" mosh-server --version | head -1
+    colors=$(run -e TERM=xterm-256color "$c" mosh-client -c)
+    echo "mosh-client -c: $colors"
+    [ "$colors" = 256 ] || fail "mosh-client -c printed $colors"
+    install_deps "$c" "${client_pkgs[@]}"
+    run -e MANWIDTH=80 "$c" man mosh 2>&1 | sed -n '1,4p;/--scrollback$/,/^$/p' | head -16 || true
+    run -e MANWIDTH=80 "$c" man mosh 2>/dev/null | grep -q 'mosh-rs/issues' || fail "man mosh is not the mosh-rs page"
+    run -e MANWIDTH=80 "$c" man mosh-server 2>/dev/null | grep -q -- '--scrollback MIB' || fail "man mosh-server lacks --scrollback"
+    run "$c" man -w mosh-client
+
+    echo "== 2. session: mosh --scrollback from $c to $s (sshd and the package installed)"
+    start "$s"
+    detect "$s"
+    quiet install_local "$s" || fail "installing $pkg on the server"
+    install_deps "$s" "${sshd_pkgs[@]}"
+    run "$s" sh -c 'ssh-keygen -A >/dev/null && mkdir -p /run/sshd && useradd -m -s /bin/sh tester && usermod -p "*" tester && /usr/sbin/sshd'
+    run "$c" sh -c 'mkdir -p /root/.ssh && ssh-keygen -q -t ed25519 -N "" -f /root/.ssh/id_ed25519'
+    run "$c" cat /root/.ssh/id_ed25519.pub |
+        run -i "$s" sh -c 'mkdir -p ~tester/.ssh && cat > ~tester/.ssh/authorized_keys && chown -R tester ~tester/.ssh && chmod 700 ~tester/.ssh'
+    ssh_opts=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR)
+    ssh_cmd="ssh ${ssh_opts[*]}"
+    # shellcheck disable=SC2016 # expanded by the remote shell
+    run "$c" ssh "${ssh_opts[@]}" tester@"$s" 'echo "ssh ok: $(id -un)@$(uname -n), remote mosh-server: $(mosh-server --version | head -1)"'
+    # The remote command prints a marker and the server's version; with
+    # --scrollback it lands in tmux's history once the session ends.
+    # shellcheck disable=SC2016 # expanded by the remote shell
+    remote='echo SESSION-MARKER $(uname -m) $(mosh-server --version | head -1); sleep 2'
+    run "$c" tmux new-session -d -s t -x 100 -y 30 \
+        "env TERM=xterm-256color LANG=C.UTF-8 mosh --scrollback --ssh='$ssh_cmd' tester@$s -- sh -c '$remote'; echo MOSH_EXIT=\$? > /tmp/mosh-exit; sleep 600"
+    for _ in $(seq 1 90); do
+        run "$c" test -f /tmp/mosh-exit && break
+        sleep 1
+    done
+    pane=$(run "$c" tmux capture-pane -p -S -200 -t t || true)
+    echo "-- client pane and history after the session:"
+    echo "$pane" | grep -v '^[[:space:]]*$' || true
+    rc=$(run "$c" cat /tmp/mosh-exit 2>/dev/null || echo "MOSH_EXIT=none (timed out)")
+    echo "$rc"
+    [ "$rc" = MOSH_EXIT=0 ] || fail "mosh session: $rc"
+    echo "$pane" | grep -q "SESSION-MARKER .*mosh-server (mosh-rs" ||
+        fail "the remote command's output did not reach the client"
+    docker rm -f "$s" >/dev/null
+
+    echo "== 3. uninstall from $c"
+    files=$(list_files "$c" | grep -v '^/\.$')
+    remove_pkg "$c" | tail -2 || fail "removing mosh-rs"
+    is_installed "$c" mosh-rs && fail "mosh-rs is still installed"
+    # Every path that belongs to mosh-rs alone has "mosh" in it; the rest
+    # (/usr/bin, /usr/share/man/man1, ...) are shared directories.
+    left=$(for f in $files; do case $f in *mosh*) run "$c" test -e "$f" && echo "$f" ;; esac; done || true)
+    if [ -n "$left" ]; then fail "left after removal: $left"; else echo "removed; none of the package's $(echo "$files" | wc -w) paths is left"; fi
+    run "$c" sh -c 'command -v mosh || command -v mosh-client || command -v mosh-server' && fail "a mosh program is still on PATH"
+    docker rm -f "$c" >/dev/null
+
+    echo "== 4. conflict: install mosh-rs where the distribution's mosh is installed"
+    start "$x"
+    detect "$x"
+    install_deps "$x" mosh
+    run "$x" mosh --version 2>&1 | head -1
+    if [ "$kind" = deb ]; then
+        echo "-- apt-get install /pkg/$pkg (no -y; the prompt gets no answer)"
+        run -e DEBIAN_FRONTEND=noninteractive "$x" apt-get install "/pkg/$pkg" < /dev/null 2>&1 | grep -v '^\(Reading\|Building\)' && fail "apt-get installed mosh-rs without asking"
+        echo "-- dpkg -i /pkg/$pkg"
+        run "$x" dpkg -i "/pkg/$pkg" 2>&1 && fail "dpkg installed mosh-rs over mosh"
+        audit=$(run "$x" dpkg --audit 2>&1)
+        echo "dpkg --audit: ${audit:-(nothing to report)}"
+        [ -z "$audit" ] || fail "dpkg --audit reports a problem"
+    else
+        echo "-- dnf install -y /pkg/$pkg"
+        run "$x" dnf install -y "/pkg/$pkg" 2>&1 && fail "dnf installed mosh-rs over mosh"
+    fi
+    is_installed "$x" mosh || fail "the distribution's mosh is no longer installed"
+    is_installed "$x" mosh-rs && fail "mosh-rs got installed next to mosh"
+    v=$(run "$x" mosh --version 2>&1 | head -1)
+    echo "after: mosh --version: $v"
+    case $v in mosh-rs*) fail "mosh is now mosh-rs" ;; mosh*) ;; *) fail "mosh no longer runs" ;; esac
+    docker rm -f "$x" >/dev/null
+done
+
+echo
+if [ ${#failures[@]} -gt 0 ]; then
+    printf '%s\n' "${#failures[@]} FAILED:" "${failures[@]}"
+    exit 1
+fi
+echo "all checks passed: ${images[*]} ($arch)"

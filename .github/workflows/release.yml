@@ -3,8 +3,9 @@ name: Release
 on:
   push:
     tags: ['v*']
-  # Manual run: builds, smoke-tests and packages every target, uploads them as
-  # workflow artifacts, and publishes nothing.
+  # Manual run: builds, smoke-tests and packages every target, builds and
+  # tests the .deb and .rpm, uploads them as workflow artifacts, and
+  # publishes nothing. Every step that publishes is gated on a tag.
   workflow_dispatch:
 
 permissions:
@@ -38,9 +39,21 @@ jobs:
             tool: cargo
             bins: --bin mosh --bin mosh-client --bin mosh-server
             archive: tar.gz
+          # Intel Macs: built and smoke-tested on GitHub's Intel macOS runner.
+          - target: x86_64-apple-darwin
+            os: macos-15-intel
+            tool: cargo
+            bins: --bin mosh --bin mosh-client --bin mosh-server
+            archive: tar.gz
           # mosh-server is Unix-only, as upstream, so Windows ships the client side only.
           - target: x86_64-pc-windows-msvc
             os: windows-latest
+            tool: cargo
+            bins: --bin mosh --bin mosh-client
+            archive: zip
+          # Windows on Arm: built and smoke-tested on GitHub's Windows Arm runner.
+          - target: aarch64-pc-windows-msvc
+            os: windows-11-arm
             tool: cargo
             bins: --bin mosh --bin mosh-client
             archive: zip
@@ -111,6 +124,10 @@ jobs:
             cp "$out/mosh" "$out/mosh-client" "$out/mosh-server" "$name/"
           fi
           cp LICENSE README.md "$name/"
+          if [ "${{ matrix.archive }}" = "tar.gz" ]; then
+            mkdir "$name/man"
+            cp man/mosh.1 man/mosh-client.1 man/mosh-server.1 "$name/man/"
+          fi
           if [ "${{ matrix.archive }}" = "zip" ]; then
             7z a "$name.zip" "$name"
             asset="$name.zip"
@@ -140,3 +157,142 @@ jobs:
           files: |
             ${{ steps.package.outputs.asset }}
             ${{ steps.package.outputs.asset }}.sha256
+
+  # .deb and .rpm for x86_64 and arm64, made from the static musl archives
+  # above (scripts/build-linux-packages.sh, packaging/nfpm.yaml). Each runs on
+  # its own CPU, so scripts/test-linux-packages.sh installs the packages in
+  # clean Ubuntu 24.04, Debian 12 and Fedora containers, runs a real mosh
+  # session between two of them, removes the package, and checks that it
+  # refuses to install over the distribution's mosh.
+  linux-packages:
+    name: deb and rpm (${{ matrix.arch }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            os: ubuntu-24.04
+            nfpm: nfpm_2.49.0_Linux_x86_64.tar.gz
+            nfpm_sha256: 2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7
+          - arch: aarch64
+            os: ubuntu-24.04-arm
+            nfpm: nfpm_2.49.0_Linux_arm64.tar.gz
+            nfpm_sha256: d4eee71839e92c68cbd3b101640bad32d2856fc551acae0635be9118e48c9d9c
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Name the archive
+        id: archive
+        shell: bash
+        run: |
+          ref="${GITHUB_REF_NAME//\//-}"
+          echo "name=mosh-rs-${ref}-${{ matrix.arch }}-unknown-linux-musl" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.archive.outputs.name }}.tar.gz
+          path: archive
+
+      - name: Install nfpm
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/nfpm.tar.gz "https://github.com/goreleaser/nfpm/releases/download/v2.49.0/${{ matrix.nfpm }}"
+          echo "${{ matrix.nfpm_sha256 }}  /tmp/nfpm.tar.gz" | sha256sum -c
+          sudo tar xzf /tmp/nfpm.tar.gz -C /usr/local/bin nfpm
+          nfpm --version | grep -i version
+
+      - name: Build the packages
+        id: build
+        run: |
+          set -euo pipefail
+          cd archive
+          sha256sum -c "${{ steps.archive.outputs.name }}.tar.gz.sha256"
+          tar xzf "${{ steps.archive.outputs.name }}.tar.gz"
+          cd ..
+          dir="archive/${{ steps.archive.outputs.name }}"
+          # The binaries run on this runner, so the version comes from them.
+          version=$("$dir/mosh" --version | head -1 | awk '{ print $2 }')
+          if [[ "$GITHUB_REF" == refs/tags/* ]] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match the built version $version"
+            exit 1
+          fi
+          scripts/build-linux-packages.sh "$dir" "$version" packages
+          ls -l packages
+
+      - name: Test in containers
+        run: scripts/test-linux-packages.sh packages
+
+      - name: Upload as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages-${{ matrix.arch }}
+          path: packages/*
+
+      - name: Upload to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: packages/*
+
+  # After every asset is on the release, point the Homebrew tap and the
+  # Scoop bucket at it (scripts/update-tap-bucket.sh). Tags only. Pushing to
+  # those two repositories needs the PACKAGE_REPOS_TOKEN secret: a
+  # fine-grained personal access token with access to only
+  # Arunjay4213/homebrew-mosh-rs and Arunjay4213/scoop-mosh-rs and the
+  # "Contents: Read and write" permission. Without it the job only prints a
+  # notice and succeeds.
+  tap-and-bucket:
+    name: Homebrew tap and Scoop bucket
+    needs: [build, linux-packages]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check for the token
+        id: token
+        env:
+          PACKAGE_REPOS_TOKEN: ${{ secrets.PACKAGE_REPOS_TOKEN }}
+        run: |
+          if [ -z "$PACKAGE_REPOS_TOKEN" ]; then
+            echo "::notice::PACKAGE_REPOS_TOKEN is not set, so the Homebrew tap and Scoop bucket were not updated. Add the secret (fine-grained token, Contents read and write on homebrew-mosh-rs and scoop-mosh-rs) and re-run this job."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.token.outputs.present == 'true'
+
+      - uses: actions/download-artifact@v4
+        if: steps.token.outputs.present == 'true'
+        with:
+          pattern: mosh-rs-${{ github.ref_name }}-*
+          merge-multiple: true
+          path: assets
+
+      - name: Update and push
+        if: steps.token.outputs.present == 'true'
+        env:
+          PACKAGE_REPOS_TOKEN: ${{ secrets.PACKAGE_REPOS_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          for repo in homebrew-mosh-rs scoop-mosh-rs; do
+            git clone --depth 1 "https://x-access-token:${PACKAGE_REPOS_TOKEN}@github.com/Arunjay4213/${repo}.git" "$repo"
+          done
+          scripts/update-tap-bucket.sh "$version" assets homebrew-mosh-rs scoop-mosh-rs
+          for repo in homebrew-mosh-rs scoop-mosh-rs; do
+            cd "$repo"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            if git diff --cached --quiet; then
+              echo "$repo is already at $version"
+            else
+              git commit -q -m "mosh-rs $version"
+              git push origin HEAD
+              echo "$repo: pushed mosh-rs $version ($(git rev-parse --short HEAD))"
+            fi
+            cd ..
+          done

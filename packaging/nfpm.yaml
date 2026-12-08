@@ -1,0 +1,102 @@
+# nfpm configuration for the mosh-rs .deb and .rpm packages.
+# Built by scripts/build-linux-packages.sh from an extracted Linux release
+# archive (static musl binaries, so the packages depend on no libraries).
+# That script runs nfpm in a staging folder that holds the archive's files
+# (bin/, man/ with gzipped pages, LICENSE, README.md, debian-copyright) and
+# sets ARCH (amd64 or arm64; nfpm writes x86_64 or aarch64 into the .rpm)
+# and VERSION (e.g. 0.1.5).
+#
+# The package is named mosh-rs, not mosh, so it is never taken for the
+# distribution's mosh package or upgraded over it. Both install
+# /usr/bin/mosh, mosh-client and mosh-server and their man pages, so the
+# package conflicts with mosh: apt and dnf refuse to install one while the
+# other is installed, instead of overwriting its files. There is no
+# Replaces (deb) or Obsoletes (rpm): those would let the package manager
+# remove the distribution's mosh without the user asking for it.
+# Provides lets anything that depends on "mosh" accept mosh-rs.
+name: mosh-rs
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+release: 1
+section: net
+priority: optional
+maintainer: Arunjay Agrawal <79047171+Arunjay4213@users.noreply.github.com>
+description: |-
+  Mobile shell (mosh) in Rust, wire-compatible with mosh 1.4
+  mosh-rs is a Rust port of mosh, the mobile shell: a remote terminal that
+  stays connected across sleep and network changes and echoes keystrokes
+  locally on slow links. It is wire-compatible with mosh 1.4.0, so it works
+  with the mosh-server already installed on a host, and adds real
+  scrollback (mosh --scrollback) when both ends run mosh-rs.
+vendor: mosh-rs
+homepage: https://github.com/Arunjay4213/mosh-rs
+license: GPL-3.0-or-later
+
+provides:
+  - mosh
+conflicts:
+  - mosh
+
+overrides:
+  deb:
+    recommends:
+      - openssh-client
+  rpm:
+    recommends:
+      - openssh-clients
+
+contents:
+  - src: bin/mosh
+    dst: /usr/bin/mosh
+    file_info:
+      mode: 0755
+  - src: bin/mosh-client
+    dst: /usr/bin/mosh-client
+    file_info:
+      mode: 0755
+  - src: bin/mosh-server
+    dst: /usr/bin/mosh-server
+    file_info:
+      mode: 0755
+
+  - src: man/mosh.1.gz
+    dst: /usr/share/man/man1/mosh.1.gz
+    file_info:
+      mode: 0644
+  - src: man/mosh-client.1.gz
+    dst: /usr/share/man/man1/mosh-client.1.gz
+    file_info:
+      mode: 0644
+  - src: man/mosh-server.1.gz
+    dst: /usr/share/man/man1/mosh-server.1.gz
+    file_info:
+      mode: 0644
+
+  - src: README.md
+    dst: /usr/share/doc/mosh-rs/README.md
+    file_info:
+      mode: 0644
+  # Debian keeps the license in /usr/share/doc/<package>/copyright.
+  - src: debian-copyright
+    dst: /usr/share/doc/mosh-rs/copyright
+    packager: deb
+    file_info:
+      mode: 0644
+  # rpm: own the two directories, so removing the package removes them.
+  - dst: /usr/share/doc/mosh-rs
+    type: dir
+    packager: rpm
+    file_info:
+      mode: 0755
+  - dst: /usr/share/licenses/mosh-rs
+    type: dir
+    packager: rpm
+    file_info:
+      mode: 0755
+  - src: LICENSE
+    dst: /usr/share/licenses/mosh-rs/LICENSE
+    type: license
+    packager: rpm
+    file_info:
+      mode: 0644
