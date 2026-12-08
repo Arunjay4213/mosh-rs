@@ -14,6 +14,22 @@ keywords = ["mosh", "ssh", "terminal", "remote-shell", "udp"]
 categories = ["command-line-utilities", "network-programming"]
 include = ["src/**/*.rs", "LICENSE"]
 
+# `cargo binstall mosh` downloads the release archive for the target instead of
+# building: mosh-rs-v<version>-<target>.tar.gz (.zip on Windows), which unpacks
+# to a folder of the same name holding the programs. The Windows zip has no
+# mosh-server (Unix only); binstall skips a missing binary only if it has
+# required-features, which is why mosh-server needs the `server` feature below.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/mosh-rs-v{ version }-{ target }{ archive-suffix }"
+bin-dir = "mosh-rs-v{ version }-{ target }/{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-fmt = "zip"
+
+[package.metadata.binstall.overrides.aarch64-pc-windows-msvc]
+pkg-fmt = "zip"
+
 [dependencies]
 mosh-terminal.workspace = true
 mosh-network.workspace = true
@@ -21,6 +37,13 @@ mosh-platform.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+
+[features]
+# `server` only marks the mosh-server binary as optional for cargo-binstall
+# (see above). It is on by default, so `cargo install mosh` and `cargo build`
+# build all three programs as before.
+default = ["server"]
+server = []
 
 [lib]
 name = "mosh"
@@ -33,6 +56,7 @@ path = "src/bin/mosh.rs"
 [[bin]]
 name = "mosh-server"
 path = "src/bin/mosh-server.rs"
+required-features = ["server"]
 
 [[bin]]
 name = "mosh-client"
