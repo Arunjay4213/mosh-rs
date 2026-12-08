@@ -55,17 +55,18 @@ jobs:
           # deprecations), so it is checked too. The Android targets are what
           # Termux builds (PLAN.md 9.20); no NDK is needed, because libz-sys
           # links the system libz on Android and compiles no C there.
-          targets: armv7-unknown-linux-musleabihf, aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android, i686-linux-android
+          targets: armv7-unknown-linux-musleabihf, arm-unknown-linux-musleabihf, aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android, i686-linux-android
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-      # C compiler for the bundled zlib on armv7 (.cargo/config.toml [env])
+      # C compiler for the bundled zlib on 32-bit ARM (.cargo/config.toml [env])
       - name: Install ARM gcc
         run: sudo apt-get update && sudo apt-get install -y gcc-arm-linux-gnueabihf
       - run: |
           {
             cargo clippy --workspace --all-targets -- -D warnings &&
             cargo clippy --workspace --all-targets --target armv7-unknown-linux-musleabihf -- -D warnings &&
+            cargo clippy --workspace --all-targets --target arm-unknown-linux-musleabihf -- -D warnings &&
             for t in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android; do
               cargo clippy -p mosh --target "$t" -- -D warnings || exit 1
             done

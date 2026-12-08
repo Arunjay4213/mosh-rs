@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Release builds for 32-bit ARMv6 Linux (`arm-unknown-linux-musleabihf`: Raspberry Pi 1, Zero and Zero W): a static archive, and the `armhf` .deb is now built from it, so the one armhf package runs on every Raspberry Pi with 32-bit Raspberry Pi OS (which calls its ARMv6 userland armhf) as well as on Debian and Ubuntu armhf; the armhf .deb of v0.1.5 held ARMv7 binaries and stopped with "Illegal instruction" on ARMv6 boards. The armv7 archive stays, because on a 64-bit ARM kernel the ARMv6 build's CP15 barriers are emulated, which made bulk output about 30% slower in a measurement (none on a 32-bit kernel). The Release workflow runs the ARMv6 binaries under `qemu-arm -cpu arm1176` (the Pi Zero CPU), including a loopback session, and tests the .deb in a Raspberry Pi OS (Raspbian 12) container too. The README `uname -m` case picks the ARMv6 archive for `armv6l`.
+
 ## [0.1.5] - 2026-12-08
 
 ### Added

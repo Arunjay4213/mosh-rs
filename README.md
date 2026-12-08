@@ -28,7 +28,7 @@ Install mosh-rs on the computer you type on (details and checksums in [Install](
 | macOS, Linux with Homebrew | `brew install Arunjay4213/mosh-rs/mosh-rs` |
 | Debian, Ubuntu, Fedora, RHEL | the `.deb` or `.rpm` package, see [Debian and Ubuntu](#debian-and-ubuntu-deb) and [Fedora and RHEL](#fedora-and-rhel-rpm) |
 | Arch Linux | `yay -S mosh-rs` (community package, see [Arch Linux](#arch-linux-aur)) |
-| Other Linux (x86_64, arm64, 32-bit ARM) | the static archive, see [Linux archives](#linux-archives) |
+| Other Linux (x86_64, arm64, 32-bit ARM; ARMv6 from v0.1.6) | the static archive, see [Linux archives](#linux-archives) |
 | Windows | `scoop bucket add mosh-rs https://github.com/Arunjay4213/scoop-mosh-rs` then `scoop install mosh-rs`, see [Scoop](#scoop-windows) |
 | Anywhere with Rust 1.89 or later and a C compiler | `cargo install --locked mosh` |
 
@@ -167,7 +167,9 @@ mosh --version   # first line: mosh-rs 0.1.5 [build 0.1.5]
 man mosh
 ```
 
-The `armhf` package is for 32-bit ARM systems such as 32-bit Raspberry Pi OS on a Raspberry Pi 2 or newer; it needs an ARMv7 CPU, so it does not run on a Raspberry Pi 1, Zero or Zero W (ARMv6), even though their Raspberry Pi OS also reports `armhf`.
+The `armhf` package is for 32-bit ARM systems: 32-bit Raspberry Pi OS on any Raspberry Pi, and Debian or Ubuntu armhf.
+From v0.1.6 it holds ARMv6 binaries, so it also runs on a Raspberry Pi 1, Zero and Zero W, whose Raspberry Pi OS reports `armhf` too.
+The v0.1.5 `armhf` package needs an ARMv7 CPU (a Raspberry Pi 2 or newer) and stops with "Illegal instruction" on those boards.
 
 The package is named `mosh-rs` and conflicts with the distribution's `mosh` package, because both install `/usr/bin/mosh`, `mosh-client`, `mosh-server` and their man pages.
 If `mosh` is installed, apt asks before it removes it, and `dpkg -i` refuses with "conflicting packages".
@@ -195,14 +197,14 @@ It is maintained outside this project, so it can lag behind the latest release.
 ### Linux archives
 
 The archives hold static binaries for `mosh`, `mosh-client`, and `mosh-server`.
-There are Linux builds for x86_64, for 64-bit ARM (aarch64, arm64), and for 32-bit ARM (`armv7-unknown-linux-musleabihf`: ARMv7 or later, such as 32-bit Raspberry Pi OS on a Raspberry Pi 2 or newer).
-On other CPUs, including ARMv6 boards (Raspberry Pi 1, Zero and Zero W), build from source [with cargo](#with-cargo).
+There are Linux builds for x86_64, for 64-bit ARM (aarch64, arm64), for 32-bit ARMv7 (`armv7-unknown-linux-musleabihf`: ARMv7 or later, such as 32-bit Raspberry Pi OS on a Raspberry Pi 2 or newer), and from v0.1.6 for 32-bit ARMv6 (`arm-unknown-linux-musleabihf`: Raspberry Pi 1, Zero and Zero W; it runs on every later 32-bit ARM CPU too).
+On other CPUs, build from source [with cargo](#with-cargo).
 
 The commands below pick the archive from `uname -m` and stop at the first step that fails, so nothing is installed if the download or the checksum check fails:
 
 ```sh
 v=v0.1.5; m=$(uname -m)
-case $m in x86_64 | aarch64) t=$m-unknown-linux-musl ;; armv7l | armv8l) t=armv7-unknown-linux-musleabihf ;; *) t=; echo "no mosh-rs build for $m" ;; esac
+case $m in x86_64 | aarch64) t=$m-unknown-linux-musl ;; armv7l | armv8l) t=armv7-unknown-linux-musleabihf ;; armv6l) t=arm-unknown-linux-musleabihf ;; *) t=; echo "no mosh-rs build for $m" ;; esac
 [ -n "$t" ] &&
 curl -fLO https://github.com/Arunjay4213/mosh-rs/releases/download/$v/mosh-rs-$v-$t.tar.gz &&
 curl -fLO https://github.com/Arunjay4213/mosh-rs/releases/download/$v/mosh-rs-$v-$t.tar.gz.sha256 &&
@@ -212,6 +214,7 @@ sudo install mosh-rs-$v-$t/mosh mosh-rs-$v-$t/mosh-client mosh-rs-$v-$t/mosh-ser
 mosh --version   # first line: mosh-rs 0.1.5 [build 0.1.5]
 ```
 
+The ARMv6 archive (`armv6l`) first ships with v0.1.6, so for it set `v=v0.1.6` once that release is out; with v0.1.5 the download stops with a 404.
 The archives also hold the man pages in `man/` and the bash completion in `bash-completion/mosh`.
 Install them with `sudo install -m 644 mosh-rs-$v-$t/man/*.1 /usr/local/share/man/man1/` and `sudo install -m 644 mosh-rs-$v-$t/bash-completion/mosh /usr/local/share/bash-completion/completions/`.
 
