@@ -4,7 +4,8 @@
 # That script runs nfpm in a staging folder that holds the archive's files
 # (bin/, man/ with gzipped pages, bash-completion/, LICENSE, README.md,
 # debian-copyright) and
-# sets ARCH (amd64 or arm64; nfpm writes x86_64 or aarch64 into the .rpm)
+# sets ARCH (amd64, arm64 or armhf; nfpm writes x86_64 or aarch64 into the
+# .rpm, and armhf gets only a .deb)
 # and VERSION (e.g. 0.1.5).
 #
 # The package is named mosh-rs, not mosh, so it is never taken for the

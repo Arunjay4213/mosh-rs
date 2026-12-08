@@ -274,9 +274,14 @@ impl Select {
 
         let ts;
         let tsp = if timeout >= 0 {
+            // timeout is 0 or more here, and tv_sec (time_t) and tv_nsec
+            // (long) are at least 32 bits (32 on armv7 musl, 64 on 64-bit
+            // targets), so both casts only widen, as upstream's implicit
+            // conversions do. `as _` because libc deprecates the name
+            // time_t on 32-bit musl.
             ts = libc::timespec {
-                tv_sec: (timeout / 1000).into(),
-                tv_nsec: (1_000_000 * (timeout % 1000)).into(),
+                tv_sec: (timeout / 1000) as _,
+                tv_nsec: (1_000_000 * (timeout % 1000)) as _,
             };
             &ts as *const libc::timespec
         } else {

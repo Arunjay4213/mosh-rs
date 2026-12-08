@@ -12,11 +12,13 @@ A manual run (`gh workflow run release.yml --ref <branch>`) builds and tests the
 | --- | --- | --- |
 | `mosh-rs-v<ver>-x86_64-unknown-linux-musl.tar.gz` | ubuntu-latest | static `mosh`, `mosh-client`, `mosh-server`, `man/*.1`, `bash-completion/mosh`, LICENSE, README.md |
 | `mosh-rs-v<ver>-aarch64-unknown-linux-musl.tar.gz` | ubuntu-latest (cross) | the same |
+| `mosh-rs-v<ver>-armv7-unknown-linux-musleabihf.tar.gz` | ubuntu-latest (cross) | the same, for 32-bit ARM (ARMv7 and later with hard float) |
 | `mosh-rs-v<ver>-aarch64-apple-darwin.tar.gz` | macos-latest | the same, for Apple silicon |
 | `mosh-rs-v<ver>-x86_64-apple-darwin.tar.gz` | macos-15-intel | the same, for Intel Macs |
 | `mosh-rs-v<ver>-x86_64-pc-windows-msvc.zip` | windows-latest | `mosh.exe`, `mosh-client.exe`, LICENSE, README.md |
 | `mosh-rs-v<ver>-aarch64-pc-windows-msvc.zip` | windows-11-arm | the same, native ARM64 |
 | `mosh-rs_<ver>-1_amd64.deb`, `mosh-rs_<ver>-1_arm64.deb` | ubuntu-24.04, ubuntu-24.04-arm | the Linux archive's files under `/usr` |
+| `mosh-rs_<ver>-1_armhf.deb` | ubuntu-24.04 (tested under qemu-arm) | the same, from the armv7 archive |
 | `mosh-rs-<ver>-1.x86_64.rpm`, `mosh-rs-<ver>-1.aarch64.rpm` | ubuntu-24.04, ubuntu-24.04-arm | the same |
 
 Every asset has a `.sha256` file next to it.
@@ -43,18 +45,21 @@ The man pages in `man/` are upstream's (master decd9b7) with minimal changes: a 
 The packages install them gzipped under `/usr/share/man/man1`, and the tarballs ship them in `man/`.
 The bash completion in `conf/bash-completion/completions/mosh` is upstream's with `--scrollback` added; the packages install it as `/usr/share/bash-completion/completions/mosh`, the tarballs ship it as `bash-completion/mosh`, and the Homebrew formula installs it with `bash_completion.install`.
 
-## Targets not built
+## 32-bit ARM
 
-32-bit ARM Linux (`armv7-unknown-linux-musleabihf`, for example 32-bit Raspberry Pi OS) compiles, but is not released yet, for two reasons found on 2026-12-08.
-`cargo clippy -D warnings` fails on that target (a deprecated `libc::getutxent` and two `.into()` calls that are no-ops where `time_t` is 32 bits).
-More importantly, `crates/platform/src/server.rs` reads the utmp file directly only on x86_64 and aarch64; on other Linux CPUs it calls musl's `getutxent`, which is a stub, so a static armv7 `mosh-server` would never print the "detached session" warning.
-Adding the target needs the armhf utmp record layout measured and added there, then a matrix entry with `cross` and an `armhf` .deb tested under qemu (`docker/setup-qemu-action`).
-Fedora no longer ships 32-bit ARM, so there would be no armv7 .rpm.
+`armv7-unknown-linux-musleabihf` (32-bit Raspberry Pi OS on a Pi 2 or newer, and other ARMv7 hard-float Linux systems) is released from v0.1.5 as a static archive and an `armhf` .deb.
+There is no .rpm, because Fedora and RHEL no longer support 32-bit ARM.
+ARMv6 boards (Raspberry Pi 1, Zero and Zero W; the Zero 2 W is fine) are not covered: the armv7 binaries use instructions those CPUs lack, although 32-bit Raspberry Pi OS calls them `armhf` too.
+A Pi running 32-bit Raspberry Pi OS with a 64-bit kernel (`uname -m` says `aarch64`) can use either the armhf .deb or the aarch64 archive.
+
+The static `mosh-server` reads the utmp file with glibc's armhf `struct utmpx` layout (PLAN.md 9.15), which is the same 384-byte record as on x86_64, so the detached-session warning works as with upstream.
+The release workflow builds the archive with `cross` and tests the .deb on the x86_64 runner under qemu-arm (`docker/setup-qemu-action`), in `linux/arm/v7` Ubuntu 24.04 and Debian 12 containers.
+On a 64-bit ARM machine whose CPU still runs 32-bit code (devbox, a Graviton3), `linux/arm/v7` containers and the armv7 binaries run natively without qemu, and `.cargo/config.toml` links the target with `rust-lld`, so `cargo build --target armv7-unknown-linux-musleabihf` needs no ARM gcc.
 
 ## How the packages are tested
 
-`scripts/test-linux-packages.sh PKG_DIR [IMAGE...]` runs in the Release workflow on an x86_64 and an arm64 runner, so each package is tested on its own CPU.
-For each of `ubuntu:24.04`, `debian:12` and `fedora:latest` it does four things in containers on a private docker network:
+`scripts/test-linux-packages.sh PKG_DIR [IMAGE...]` runs in the Release workflow on an x86_64 and an arm64 runner, so each package is tested on its own CPU, and with `PKGTEST_ARCH=armhf` under qemu-arm on the x86_64 runner.
+For each of `ubuntu:24.04`, `debian:12` and `fedora:latest` (for armhf `arm32v7/ubuntu:24.04` and `arm32v7/debian:12`) it does four things in containers on a private docker network:
 
 1. Install the package file with apt or dnf in a clean container, then run `mosh --version`, `mosh-server --version`, `mosh-client -c`, `man mosh` and `man mosh-server`, and load the bash completion.
 2. Start a second container with the package and sshd, and run `mosh --scrollback` from the first one over ssh; the remote command prints `mosh-server --version`, which must reach the client's terminal history, and mosh must exit 0.
@@ -63,7 +68,7 @@ For each of `ubuntu:24.04`, `debian:12` and `fedora:latest` it does four things 
 
 Installs of test dependencies are retried up to three times with fresh metadata, because a Fedora mirror served metadata that failed its checksum during the first dry run.
 The script removes its containers and network when it exits.
-It needs only docker, so it also runs on a developer machine: `scripts/test-linux-packages.sh <dir with the packages>`.
+It needs only docker, so it also runs on a developer machine: `scripts/test-linux-packages.sh <dir with the packages>` (add `PKGTEST_ARCH=armhf` for the armhf .deb).
 
 ## Homebrew tap and Scoop bucket
 
@@ -91,7 +96,7 @@ Its maintainer could add `install -Dm0644 -t "$pkgdir/usr/share/man/man1" man/*.
 
 Today a `.deb` user installs each release by hand, and `apt upgrade` does not see new versions.
 A signed apt repository fixes that.
-Because the binaries are static, one repository serves every Debian and Ubuntu release on amd64 and arm64.
+Because the binaries are static, one repository serves every Debian and Ubuntu release on amd64, arm64 and armhf.
 
 ### Option A: a signed repository on GitHub Pages (recommended)
 
@@ -108,9 +113,9 @@ What Arunjay does once:
 
 What the workflow does for each tag (a new job after `linux-packages`, skipped when `APT_SIGNING_KEY` is absent):
 
-1. Clone `Arunjay4213/apt` with `PACKAGE_REPOS_TOKEN`, copy the two new `.deb` files into `pool/main/m/mosh-rs/`.
-2. For each of `amd64` and `arm64`: `apt-ftparchive --arch <arch> packages pool > dists/stable/main/binary-<arch>/Packages`, then `gzip -9k` it.
-3. `apt-ftparchive -o APT::FTPArchive::Release::Origin=mosh-rs -o APT::FTPArchive::Release::Suite=stable -o APT::FTPArchive::Release::Codename=stable -o APT::FTPArchive::Release::Architectures="amd64 arm64" -o APT::FTPArchive::Release::Components=main release dists/stable > dists/stable/Release`.
+1. Clone `Arunjay4213/apt` with `PACKAGE_REPOS_TOKEN`, copy the three new `.deb` files into `pool/main/m/mosh-rs/`.
+2. For each of `amd64`, `arm64` and `armhf`: `apt-ftparchive --arch <arch> packages pool > dists/stable/main/binary-<arch>/Packages`, then `gzip -9k` it.
+3. `apt-ftparchive -o APT::FTPArchive::Release::Origin=mosh-rs -o APT::FTPArchive::Release::Suite=stable -o APT::FTPArchive::Release::Codename=stable -o APT::FTPArchive::Release::Architectures="amd64 arm64 armhf" -o APT::FTPArchive::Release::Components=main release dists/stable > dists/stable/Release`.
 4. Import the key and sign: `gpg --clearsign -o dists/stable/InRelease dists/stable/Release` and `gpg -abs -o dists/stable/Release.gpg dists/stable/Release`; export the public key to `mosh-rs.gpg` (`gpg --export`, binary).
 5. Commit and push; Pages serves it at `https://arunjay4213.github.io/apt/`.
 6. Test it like the packages: in clean `ubuntu:24.04` and `debian:12` containers, add the repository, `apt-get update`, `apt-get install mosh-rs`, `mosh --version`.

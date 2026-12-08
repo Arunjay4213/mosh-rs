@@ -4,12 +4,15 @@
 # Usage: scripts/test-linux-packages.sh PKG_DIR [IMAGE...]
 #   PKG_DIR  holds the packages from scripts/build-linux-packages.sh
 #   IMAGE    container images to test (default: ubuntu:24.04 debian:12
-#            fedora:latest); images with apt-get get the .deb, images with
-#            dnf get the .rpm
+#            fedora:latest; for armhf arm32v7/ubuntu:24.04 arm32v7/debian:12,
+#            as Fedora has no 32-bit ARM); images with apt-get get the .deb,
+#            images with dnf get the .rpm
 #
 # Environment:
-#   PKGTEST_ARCH         amd64 or arm64 (default: the host's); picks the
-#                        packages and the container platform
+#   PKGTEST_ARCH         amd64, arm64 or armhf (default: the host's); picks
+#                        the packages and the container platform (armhf:
+#                        linux/arm/v7, which needs a CPU that runs 32-bit
+#                        ARM code or qemu-arm registered with binfmt_misc)
 #   PKGTEST_DOCKER_ARGS  extra `docker run` arguments, e.g. a -v that mounts
 #                        a static qemu for running amd64 images on arm64
 #
@@ -33,10 +36,23 @@ set -euo pipefail
 pkgdir=$(cd "$1" && pwd)
 shift
 images=("$@")
-[ ${#images[@]} -gt 0 ] || images=(ubuntu:24.04 debian:12 fedora:latest)
 
 arch=${PKGTEST_ARCH:-$(case $(uname -m) in x86_64) echo amd64 ;; aarch64) echo arm64 ;; *) uname -m ;; esac)}
-rpm_arch=$([ "$arch" = amd64 ] && echo x86_64 || echo aarch64)
+case $arch in
+    amd64) platform=linux/amd64 rpm_arch=x86_64 ;;
+    arm64) platform=linux/arm64 rpm_arch=aarch64 ;;
+    armhf) platform=linux/arm/v7 rpm_arch=none ;;
+    *) echo "test-linux-packages: unknown PKGTEST_ARCH $arch" >&2; exit 2 ;;
+esac
+# The armhf defaults name the arm32v7 repositories, so pulling them never
+# retags a host-architecture ubuntu:24.04 or debian:12 on a shared machine.
+if [ ${#images[@]} -eq 0 ]; then
+    if [ "$arch" = armhf ]; then
+        images=(arm32v7/ubuntu:24.04 arm32v7/debian:12)
+    else
+        images=(ubuntu:24.04 debian:12 fedora:latest)
+    fi
+fi
 read -r -a extra <<< "${PKGTEST_DOCKER_ARGS:-}"
 
 deb=$(cd "$pkgdir" && compgen -G "mosh-rs_*_$arch.deb" | head -1) || true
@@ -57,7 +73,7 @@ fail() { echo "FAIL [$image] $*"; failures+=("[$image] $*"); }
 
 start() { # start NAME: a container from $image that stays up
     containers+=("$1")
-    docker run -d --name "$1" --hostname "$1" --network "$net" --platform "linux/$arch" \
+    docker run -d --name "$1" --hostname "$1" --network "$net" --platform "$platform" \
         -v "$pkgdir:/pkg:ro" "${extra[@]}" "$image" sleep infinity >/dev/null
 }
 run() { docker exec "$@"; }

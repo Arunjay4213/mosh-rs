@@ -231,22 +231,25 @@ pub struct UtmpxEntry {
 ///
 /// Record layout, glibc `struct utmpx` from `<utmpx.h>`, measured on devbox
 /// with `offsetof`/`sizeof` (gcc for aarch64, x86_64-linux-gnu-gcc run under
-/// qemu-x86_64): `ut_type` short at 0, `ut_line` char[32] at 8, `ut_user`
-/// char[32] at 44, `ut_host` char[256] at 76, identical on both. The record
-/// size differs: x86_64 keeps 32-bit `ut_session` and `ut_tv` for
-/// compatibility with 32-bit programs (`__WORDSIZE_TIME64_COMPAT32`), so its
-/// record is 384 bytes; aarch64 has a 64-bit `long` session and `timeval`,
-/// so its record is 400 bytes (devbox's `/run/utmp` parses as 48 records of
-/// 400 bytes, all with a valid `ut_type`). The file is written in the
-/// machine's byte order. A file whose size is not a whole number of records
+/// qemu-x86_64, and gcc in armhf Debian 12 and 13 containers for 32-bit ARM):
+/// `ut_type` short at 0, `ut_line` char[32] at 8, `ut_user` char[32] at 44,
+/// `ut_host` char[256] at 76, identical on all three. The record size
+/// differs: x86_64 keeps 32-bit `ut_session` and `ut_tv` for compatibility
+/// with 32-bit programs (`__WORDSIZE_TIME64_COMPAT32`), so its record is 384
+/// bytes; armhf has the same 32-bit fields (`__WORDSIZE_TIME64_COMPAT32` is 1
+/// there too, and `_TIME_BITS=64`, Debian 13's default, leaves the record
+/// unchanged), so its record is 384 bytes as well; aarch64 has a 64-bit
+/// `long` session and `timeval`, so its record is 400 bytes (devbox's
+/// `/run/utmp` parses as 48 records of 400 bytes, all with a valid
+/// `ut_type`). The file is written in the machine's byte order. A file whose size is not a whole number of records
 /// was not written with this layout, so it yields no records, as
 /// `getutxent` yields none for a file it cannot use (PLAN 9 item 15).
 #[cfg(all(
     target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+    any(target_arch = "x86_64", target_arch = "aarch64", target_arch = "arm")
 ))]
 pub fn getutxent_all() -> Vec<UtmpxEntry> {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "arm"))]
     const RECORD: usize = 384;
     #[cfg(target_arch = "aarch64")]
     const RECORD: usize = 400;
@@ -286,7 +289,7 @@ pub fn getutxent_all() -> Vec<UtmpxEntry> {
 /// whose utmp file layout is not known here (see the Linux version above).
 #[cfg(not(all(
     target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+    any(target_arch = "x86_64", target_arch = "aarch64", target_arch = "arm")
 )))]
 pub fn getutxent_all() -> Vec<UtmpxEntry> {
     // c_char is i8 on x86_64 and u8 on aarch64, so the cast is needed on one.

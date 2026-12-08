@@ -33,7 +33,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
-      - run: cargo fmt --all --check 2>&1 | tee fmt.log; exit ${PIPESTATUS[0]}
+      - run: cargo fmt --all --check 2>&1 | tee fmt.log; exit "${PIPESTATUS[0]}"
         shell: bash
       - uses: actions/upload-artifact@v7
         if: always()
@@ -50,10 +50,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+          # 32-bit ARM is a release target and differs from the host where
+          # it matters to clippy (32-bit time_t and long, musl-only libc
+          # deprecations), so it is checked too.
+          targets: armv7-unknown-linux-musleabihf
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-      - run: cargo clippy --workspace --all-targets -- -D warnings 2>&1 | tee clippy.log; exit ${PIPESTATUS[0]}
+      - run: |
+          {
+            cargo clippy --workspace --all-targets -- -D warnings &&
+            cargo clippy --workspace --all-targets --target armv7-unknown-linux-musleabihf -- -D warnings
+          } 2>&1 | tee clippy.log; exit "${PIPESTATUS[0]}"
         shell: bash
       - uses: actions/upload-artifact@v7
         if: always()
