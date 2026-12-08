@@ -4,8 +4,8 @@ on:
   push:
     tags: ['v*']
   # Manual run: builds, smoke-tests and packages every target, builds and
-  # tests the .deb and .rpm, uploads them as workflow artifacts, and
-  # publishes nothing. Every step that publishes is gated on a tag.
+  # tests the .deb and .rpm, writes the release notes, uploads all of them
+  # as workflow artifacts, and publishes nothing. Every step that publishes is gated on a tag.
   workflow_dispatch:
 
 permissions:
@@ -17,8 +17,43 @@ env:
   CARGO_PROFILE_RELEASE_STRIP: symbols
 
 jobs:
+  # The release body: packaging/release-notes-head.md (intro and install
+  # table) followed by the CHANGELOG.md section for the version
+  # (scripts/release-notes.sh). Every build waits for this job, so a tag
+  # whose version has no CHANGELOG section stops before anything is
+  # published. A manual run writes the notes for the version in Cargo.toml
+  # and keeps them as the release-notes workflow artifact; on a tag the
+  # publish-notes job below puts them on the release.
+  release-notes:
+    name: Release notes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write the notes
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          fi
+          if ! scripts/release-notes.sh "$version" > release-notes.md; then
+            echo "::error::CHANGELOG.md has no section '## [$version]' for $GITHUB_REF_NAME. Add one (move the [Unreleased] entries under it), then delete and push the tag again."
+            exit 1
+          fi
+          echo "Release notes for $version:"
+          cat release-notes.md
+
+      - name: Upload as workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: release-notes.md
+
   build:
     name: ${{ matrix.target }}
+    needs: release-notes
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -375,3 +410,20 @@ jobs:
             fi
             cd ..
           done
+
+  # Sets the release body once every asset is on the release (the first
+  # upload above creates the release). Tags only.
+  publish-notes:
+    name: Publish the release notes
+    needs: [release-notes, build, linux-packages]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+
+      - name: Set the release body
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file release-notes.md

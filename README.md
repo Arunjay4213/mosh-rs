@@ -28,9 +28,11 @@ Install mosh-rs on the computer you type on (details and checksums in [Install](
 | macOS, Linux with Homebrew | `brew install Arunjay4213/mosh-rs/mosh-rs` |
 | Debian, Ubuntu, Fedora, RHEL | the `.deb` or `.rpm` package, see [Debian and Ubuntu](#debian-and-ubuntu-deb) and [Fedora and RHEL](#fedora-and-rhel-rpm) |
 | Arch Linux | `yay -S mosh-rs` (community package, see [Arch Linux](#arch-linux-aur)) |
-| Other Linux (x86_64, arm64, 32-bit ARM; ARMv6 from v0.1.6) | the static archive, see [Linux archives](#linux-archives) |
+| Other Linux (x86_64, arm64, 32-bit ARM; ARMv6 from v0.1.6), macOS without Homebrew | `curl -fsSL https://raw.githubusercontent.com/Arunjay4213/mosh-rs/main/scripts/install.sh \| sh`, see [Install script](#install-script-linux-and-macos) |
 | Windows | `scoop bucket add mosh-rs https://github.com/Arunjay4213/scoop-mosh-rs` then `scoop install mosh-rs`, see [Scoop](#scoop-windows) |
 | Anywhere with Rust 1.89 or later and a C compiler | `cargo install --locked mosh` |
+
+The install script downloads the release archive for your system, checks its SHA-256, and installs `mosh`, `mosh-client` and `mosh-server` into `/usr/local/bin` (or `~/.local/bin` without sudo); [read the script](scripts/install.sh) before you run it.
 
 The server only needs a `mosh-server`, either upstream mosh 1.4 or mosh-rs (mosh-rs is needed there for `--scrollback`).
 Then connect as you would with ssh:
@@ -193,6 +195,32 @@ A dnf repository (Fedora COPR), so that `dnf upgrade` picks up new releases, is 
 Velocifyer maintains the community package [`mosh-rs`](https://aur.archlinux.org/packages/mosh-rs) in the AUR, which builds mosh-rs from the release source.
 Install it with your AUR helper, for example `yay -S mosh-rs`, or with `git clone https://aur.archlinux.org/mosh-rs.git && cd mosh-rs && makepkg -si`.
 It is maintained outside this project, so it can lag behind the latest release.
+
+### Install script (Linux and macOS)
+
+[`scripts/install.sh`](scripts/install.sh) installs the static release archive for your OS and CPU:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Arunjay4213/mosh-rs/main/scripts/install.sh | sh
+```
+
+It prints what it will do, then downloads the latest release's archive and its `.sha256`, and stops before installing anything if a download or the checksum check fails.
+It installs `mosh`, `mosh-client` and `mosh-server` into `/usr/local/bin`, using sudo when that is needed and available, and otherwise into `~/.local/bin`.
+It also installs the man pages and the bash completion under the same prefix.
+It never asks questions, so it works through the pipe, and it leaves a distribution's `mosh` in `/usr/bin` alone (`/usr/local/bin` comes first on `PATH`).
+It needs `curl` or `wget`, `tar`, and `sha256sum` or `shasum`.
+It has been tested on Ubuntu, Debian, Fedora and Alpine Linux (x86_64, arm64 and 32-bit ARM); the macOS path has not been tested yet.
+
+Options go after `sh -s --`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Arunjay4213/mosh-rs/main/scripts/install.sh | sh -s -- --version v0.1.5
+curl -fsSL https://raw.githubusercontent.com/Arunjay4213/mosh-rs/main/scripts/install.sh | sh -s -- --uninstall
+```
+
+`--version` installs a given release (the `MOSH_RS_VERSION` environment variable works too), `--uninstall` removes what the script installed, and `--help` lists the options.
+When it installs into `~/.local/bin` on a server, connect with `mosh --server=~/.local/bin/mosh-server host`, for the reason given at the end of [Linux archives](#linux-archives).
+On a Mac used as a server, use `mosh --server=/usr/local/bin/mosh-server host`, because ssh's `PATH` on macOS does not include `/usr/local/bin`.
 
 ### Linux archives
 
