@@ -5,7 +5,7 @@ It explains what a mosh session is made of, how mosh-rs splits that into crates,
 The code is ported from mosh master (decd9b7, March 2026).
 The authoritative plan is [PLAN.md](../PLAN.md); section numbers below refer to it.
 
-mosh-rs is pre-alpha, and v0.1.0 is its first pre-release.
+mosh-rs is a young project (v0.1, first released as v0.1.0).
 Everything described here is built and checked by the test suite, and the results are recorded in [STATUS.md](../STATUS.md).
 
 ## The big picture
@@ -147,6 +147,7 @@ PLAN.md section 6 has every detail; this is the summary of what is implemented.
    `Complete` equality includes `scrolled_total` and the announcement, so publishing lines without a screen change is still sent.
 5. **Client rendering.**
    The client starts in the alternate screen as upstream; when the first frame carries the announcement it leaves it, scrolls the host's existing screen into history, and from then on draws on the host's main screen with `new_frame`'s scroll shortcut off.
+   A first frame without the announcement can still come from a mosh-rs server, when the client's first datagrams were lost (PLAN.md 6.4), so a later announcement makes the same switch.
    Before each render, for each received line it moves to row 1, writes the line (re-rendered through a one-row emulator at the host's width, so nothing from the server reaches the host unparsed), moves to the last row, and writes a line feed; the host moves row 1 into its history.
    Missing lines become one dim `[mosh: N lines of history were dropped]` line in their place.
    When the server's `ScreenMode` turns on, the client writes `CSI ?1049h` and repaints, so vim and less run in the host's own alternate screen; when it turns off, `CSI ?1049l` brings the host's main screen back.

@@ -37,7 +37,7 @@
 # tests/scrollback.sh --list
 # SCROLLBACK_VARIANTS=clean,vim tests/scrollback.sh
 #
-# VARIANT is one of clean loss30 vim clear altscreen resize shrink grow oldserver dropped (default:
+# VARIANT is one of clean loss30 vim clear altscreen resize shrink grow oldserver dropped startloss (default:
 # all of them, in that order). Variants come from the arguments, else from
 # SCROLLBACK_VARIANTS (comma- or space-separated); `--list` prints the names,
 # one per line. Each variant sets up and tears down its own session, so any
@@ -84,6 +84,16 @@
 #             client cut off for 8 s during `seq`: the dropped lines are
 #             replaced by one dim notice line with their count, in place, and
 #             every other line is exact.
+#   startloss the client's first datagrams are lost and its first frame
+#             predates the capability: the proxy blacks out the link before
+#             the client starts, a 150-byte paste is sent once the first
+#             datagram is dropped, and the blackout ends (with Enter typed at
+#             once) once that one is dropped too. The client's next diff is
+#             then from a state the server never got (the paste makes the
+#             resend from state 0 too long), so the server's first frame is
+#             an empty ack sent before it saw the capability. The client must
+#             still end up in scrollback mode (it leaves the alternate
+#             screen), and `seq 1 3000` must reach history exactly.
 # Every variant also fails if mosh's notification bar text ("mosh:",
 # "[To quit", ...) is found in the host's history.
 #
@@ -103,7 +113,7 @@ out_dir=$root/target/scrollback
 bin=$root/target/release
 PORT_FIRST=61500
 PORT_LAST=61599
-ALL=(clean loss30 vim clear altscreen resize shrink grow oldserver dropped)
+ALL=(clean loss30 vim clear altscreen resize shrink grow oldserver dropped startloss)
 
 if [ "${1:-}" = --list ]; then
     printf '%s\n' "${ALL[@]}"
@@ -356,8 +366,9 @@ start_launcher() {
         "env LANG=C.UTF-8 '$bin/mosh' --scrollback --server='$bin/mosh-server' $* --client='$bin/mosh-client' -p $PORT_FIRST:$((PORT_FIRST + 9)) localhost -- sh; echo '[client exited with status '\$?']'; exec sleep 1000000"
 }
 
-# Starts `mosh-server new` directly and the client through udp-impair.
-# start_direct 'SERVER ARGS' 'PROXY ARGS'
+# Starts `mosh-server new` directly and the client through udp-impair,
+# sending the proxy the control command CONTROL (if given) before the client starts.
+# start_direct 'SERVER ARGS' 'PROXY ARGS' [CONTROL]
 start_direct() {
     local port key
     env LANG=C.UTF-8 "$bin/mosh-server" new $1 -p $((PORT_FIRST + 10)):$((PORT_FIRST + 19)) -- sh > "$tmp/server.out" 2>&1
@@ -369,6 +380,11 @@ start_direct() {
         --control "127.0.0.1:$ctl_port" $2 > "$tmp/proxy.out" 2>&1 &
     proxy_pid=$!
     for _ in $(seq 50); do grep -qs '^udp-impair listen=' "$tmp/proxy.out" && break; sleep 0.1; done
+    if [ -n "${3:-}" ]; then
+        local reply
+        reply=$(control "$3")
+        [ "$reply" = ok ] || { why="proxy refused $3: $reply"; return 1; }
+    fi
     new_tmux \
         "env MOSH_KEY='$key' MOSH_SCROLLBACK=1 LANG=C.UTF-8 '$bin/mosh-client' 127.0.0.1 $listen_port; echo '[client exited with status '\$?']'; exec sleep 1000000"
 }
@@ -638,6 +654,42 @@ v_dropped() {
         return 1
     fi
     summary="$summary; notice: $(cat -v <<< "$notice")"
+}
+
+# c2s_dropped: the proxy's count of dropped client-to-server datagrams.
+c2s_dropped() {
+    control stats | sed -n 's/^c2s forwarded=[0-9]* dropped=\([0-9]*\).*/\1/p'
+}
+# wait_c2s_dropped SECONDS N: until the proxy has dropped N client datagrams.
+wait_c2s_dropped() {
+    local end=$(($(now_ms) + $1 * 1000)) n
+    while [ "$(now_ms)" -lt $end ]; do
+        n=$(c2s_dropped)
+        [ "${n:-0}" -ge "$2" ] && return 0
+        sleep 0.05
+    done
+    why="the proxy dropped ${n:-0} client datagrams, expected $2 within $1 s"
+    return 1
+}
+
+v_startloss() {
+    start_direct "" "" "blackout 60000" || return 1
+    # State 1 (the capability and the size) is lost.
+    wait_c2s_dropped 60 1 || return 1
+    keys -l "echo $(printf 'x%.0s' $(seq 150))"
+    # The paste's state, a diff from state 0 (still short enough), is lost.
+    wait_c2s_dropped 30 2 || return 1
+    local reply
+    reply=$(control "blackout 0")
+    [ "$reply" = ok ] || { why="proxy refused blackout 0: $reply"; return 1; }
+    # Within the client's 1.1 s assumption window: a diff from the paste's state.
+    keys Enter
+    wait_alt 30 0 "the client must switch to scrollback mode" || return 1
+    wait_line 120 '$' || return 1
+    keys 'seq 1 3000; echo DONE-SEQ' Enter
+    wait_line 120 DONE-SEQ || return 1
+    wait_history 60 3000 exact || return 1
+    summary="$summary; proxy: $(control stats)"
 }
 
 failed=0

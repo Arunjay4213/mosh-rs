@@ -48,7 +48,9 @@
 //! showed above the cursor into the host's history, and from then on draws
 //! on the main screen, where history lines are injected at the top and
 //! scrolled into the host's history before each frame; otherwise it stays in
-//! the alternate screen and shows a notice.
+//! the alternate screen and shows a notice. A server's first frame can
+//! predate the capability (the client's first datagrams lost), so an
+//! announcement in a later frame still switches to scrollback mode then.
 
 use mosh_platform::{errln, errp, outp};
 use std::cell::RefCell;
@@ -329,7 +331,8 @@ impl STMClient {
         b"\r\n".repeat(usize::from(self.window_size.1))
     }
 
-    /// mosh-rs scrollback: the first frame has arrived; pick the mode.
+    /// mosh-rs scrollback: the first frame has arrived, or a later one
+    /// announced scrollback after the first did not; pick the mode.
     /// Returns what to write before that frame (in the same synchronized
     /// output).
     fn decide_scrollback(&mut self, announced: bool) -> Vec<u8> {
@@ -343,6 +346,13 @@ impl STMClient {
             return Vec::new();
         }
         self.scrollback = Scrollback::On;
+        /* a late announcement: the old-server notice no longer applies */
+        if self.notice_until.take().is_some() {
+            let notifications = self.overlays.get_notification_engine();
+            if notifications.get_notification_string() == SCROLLBACK_NOTICE {
+                notifications.set_notification_string("", false, true);
+            }
+        }
         /* leave the alternate screen (the cursor goes back to where it was
         before mosh started) and keep the host's screen above the cursor */
         let mut out = self.display.close();
@@ -684,11 +694,22 @@ impl STMClient {
             return;
         };
 
-        /* mosh-rs scrollback: the first frame tells whether the server keeps history */
+        /* mosh-rs scrollback: the first frame tells whether the server keeps
+        history. A server frame can predate the capability: when the client's
+        first datagrams are lost and its next diff is from a state the server
+        never got, the server drops that diff but now knows the client's
+        address and sends an empty ack. So a later announcement still turns
+        scrollback on (only for a client that asked for it). */
         let mut out = Vec::new();
-        if self.scrollback == Scrollback::Pending && network.get_remote_state_num() != 0 {
+        if network.get_remote_state_num() != 0 {
             let announced = network.get_latest_remote_state().state.get_scrollback_on();
-            out = self.decide_scrollback(announced);
+            match self.scrollback {
+                Scrollback::Pending => out = self.decide_scrollback(announced),
+                Scrollback::Off if announced && self.received.is_some() => {
+                    out = self.decide_scrollback(true)
+                }
+                _ => {}
+            }
         }
         let network = self.network.as_ref().expect("network initialized");
 

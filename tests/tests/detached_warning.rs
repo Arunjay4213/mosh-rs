@@ -50,6 +50,14 @@
 // as detached, so the test holds /tmp/mosh-rs-interop.lock (the lock of
 // tests/interop.sh and tools/bench) to keep their sessions away.
 //
+// The second test checks the utmp records themselves, which mosh-rs writes
+// through libutempter's helper program (PLAN 9.2): the C++ server and ours
+// run side by side, and for each `who` must show `mosh [PID]` while no client
+// is attached, `127.0.0.1 via mosh [PID]` once one is, `mosh [PID]` again 30
+// seconds after the client is killed (so a new login warns about both
+// sessions), and nothing after the server exits. It skips when the helper
+// is not installed (apt install libutempter0).
+//
 // Linux only (utmp layout, utempter). UDP ports 61400-61409.
 
 #![cfg(target_os = "linux")]
@@ -115,7 +123,7 @@ fn stop(pid: i32, grace: Duration) {
     unsafe { libc::kill(pid, libc::SIGKILL) };
 }
 
-/// A detached C++ session (no client ever attaches) that stops on drop.
+/// A detached session (no client attached) that stops on drop.
 struct Detached {
     pid: i32,
 }
@@ -184,15 +192,7 @@ fn warning_seen(name: &str, server: &str, port: u16) -> Vec<String> {
     sleep(Duration::from_millis(500));
     screen = capture();
 
-    // Client first (SIGKILL: no shutdown packets), then the server.
-    let pane = Command::new("tmux")
-        .arg("-S")
-        .arg(&socket)
-        .args(["list-panes", "-F", "#{pane_pid}"])
-        .output()
-        .expect("run tmux");
-    let pane = String::from_utf8_lossy(&pane.stdout).trim().to_string();
-    let _ = Command::new("pkill").args(["-KILL", "-P", &pane]).status();
+    // Client first (tmux hangs it up), then the server.
     let _ = Command::new("tmux")
         .arg("-S")
         .arg(&socket)
@@ -234,7 +234,7 @@ fn detached_session_is_reported() {
             "-i",
             "127.0.0.1",
             "-p",
-            "61500",
+            "61400",
             "--",
             "sleep",
             "600",
@@ -296,5 +296,272 @@ fn detached_session_is_reported() {
         );
     }
     drop(detached);
+    drop(lock);
+}
+
+/// Where libutempter installs its helper on the distributions mosh-rs
+/// looks at (`mosh_platform::server::utempter_add_record`).
+fn utempter_helper_installed() -> bool {
+    let triplet = format!("{}-linux-gnu", std::env::consts::ARCH);
+    [
+        format!("/usr/lib/{triplet}/utempter/utempter"),
+        "/usr/libexec/utempter/utempter".to_string(),
+        "/usr/lib/utempter/utempter".to_string(),
+        "/usr/lib64/utempter/utempter".to_string(),
+    ]
+    .iter()
+    .any(|p| Path::new(p).is_file())
+}
+
+/// The host field of the live utmp record whose host ends in `mosh [PID]`.
+fn record_of(pid: i32) -> Option<String> {
+    let tail = format!("mosh [{pid}]");
+    mosh_platform::server::getutxent_all()
+        .into_iter()
+        .find(|e| e.user_process && e.host.ends_with(&tail))
+        .map(|e| e.host)
+}
+
+/// The lines of `who` naming `mosh [PID]`.
+fn who_lines(pid: i32) -> Vec<String> {
+    let out = Command::new("who").output().expect("run who");
+    let tail = format!("mosh [{pid}])");
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|l| l.ends_with(&tail))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Waits up to `limit` for the record of `pid` to have host `want`
+/// (None: no record); returns the time it took, or None on timeout.
+fn wait_record(pid: i32, want: Option<&str>, limit: Duration) -> Option<Duration> {
+    let start = Instant::now();
+    loop {
+        if record_of(pid).as_deref() == want {
+            return Some(start.elapsed());
+        }
+        if start.elapsed() > limit {
+            return None;
+        }
+        sleep(Duration::from_millis(200));
+    }
+}
+
+/// SIGTERM, then wait up to `limit` for the process to exit (a server
+/// whose client is gone waits for its shutdown to time out). True if it
+/// exited; otherwise it is SIGKILLed.
+fn stop_gracefully(pid: i32, limit: Duration) -> bool {
+    // SAFETY: kill(2) on a pid this test started.
+    unsafe { libc::kill(pid, libc::SIGTERM) };
+    let start = Instant::now();
+    while start.elapsed() < limit {
+        if !Path::new(&format!("/proc/{pid}")).exists() {
+            return true;
+        }
+        sleep(Duration::from_millis(100));
+    }
+    // SAFETY: as above.
+    unsafe { libc::kill(pid, libc::SIGKILL) };
+    false
+}
+
+/// A tmux server holding one `mosh-client` session; killed on drop.
+struct Client {
+    socket: PathBuf,
+}
+
+impl Client {
+    /// Attaches the real `mosh-client` to 127.0.0.1:`port` in a tmux pane.
+    fn attach(name: &str, key: &str, port: u16) -> Client {
+        let socket =
+            std::env::temp_dir().join(format!("mosh-rs-utmp-{name}-{}.sock", std::process::id()));
+        let status = Command::new("tmux")
+            .args(["-f", "/dev/null", "-S"])
+            .arg(&socket)
+            .args(["new-session", "-d", "-x", "80", "-y", "24"])
+            .args([
+                "env",
+                &format!("MOSH_KEY={key}"),
+                "TERM=xterm-256color",
+                "LANG=C.UTF-8",
+                &mosh_tests::upstream::get().client,
+                "127.0.0.1",
+                &port.to_string(),
+            ])
+            .status()
+            .expect("run tmux");
+        assert!(status.success(), "tmux new-session failed");
+        Client { socket }
+    }
+
+    /// SIGKILL to the client, as when a laptop dies: no shutdown packets.
+    /// The pane's process is the client (`env` execs it).
+    fn kill(&self) {
+        let pane = Command::new("tmux")
+            .arg("-S")
+            .arg(&self.socket)
+            .args(["list-panes", "-F", "#{pane_pid}"])
+            .output()
+            .expect("run tmux");
+        if let Ok(pid) = String::from_utf8_lossy(&pane.stdout).trim().parse::<i32>() {
+            // SAFETY: kill(2) on the client this test started.
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        self.kill();
+        let _ = Command::new("tmux")
+            .arg("-S")
+            .arg(&self.socket)
+            .arg("kill-server")
+            .status();
+    }
+}
+
+#[test]
+fn utmp_records_match_upstream() {
+    let Some(up) = mosh_tests::upstream::require() else {
+        return;
+    };
+    if !utempter_helper_installed() {
+        println!("SKIPPED: libutempter's helper is not installed (apt install libutempter0)");
+        return;
+    }
+    let lock = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("/tmp/mosh-rs-interop.lock")
+        .expect("open /tmp/mosh-rs-interop.lock");
+    // SAFETY: flock on a descriptor we own; released when `lock` drops.
+    assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) }, 0);
+
+    let mut servers = vec![
+        ("cxx", up.server.clone()),
+        (
+            "rust",
+            release_dir().join("mosh-server").display().to_string(),
+        ),
+    ];
+    let musl = root().join(format!(
+        "target/{}-unknown-linux-musl/release/mosh-server",
+        std::env::consts::ARCH
+    ));
+    if musl.exists() {
+        servers.push(("rust-musl", musl.display().to_string()));
+    } else {
+        eprintln!(
+            "{} not built (scripts/build-release.sh); the static build is not checked",
+            musl.display()
+        );
+    }
+
+    // Start every server, detached: `mosh [PID]`.
+    let mut sessions = Vec::new();
+    for (i, (name, server)) in servers.iter().enumerate() {
+        let port = 61404 + i as u16;
+        let out = Command::new(server)
+            .args(["new", "-i", "127.0.0.1", "-p", &port.to_string()])
+            .args(["--", "sleep", "600"])
+            .env("LANG", "C.UTF-8")
+            .stdin(Stdio::null())
+            .output()
+            .expect("run mosh-server");
+        let err = String::from_utf8_lossy(&out.stderr);
+        let text = String::from_utf8_lossy(&out.stdout);
+        let pid = detached_pid(&err).unwrap_or_else(|| panic!("[{name}] no pid: {err}"));
+        let key = connect_key(&text).unwrap_or_else(|| panic!("[{name}] no MOSH CONNECT: {text}"));
+        sessions.push((*name, Detached { pid }, key, port));
+    }
+    for (name, d, _, _) in &sessions {
+        let entry = format!("mosh [{}]", d.pid);
+        assert!(
+            wait_record(d.pid, Some(&entry), Duration::from_secs(10)).is_some(),
+            "[{name}] no utmp record {entry:?} before a client attached; record: {:?}",
+            record_of(d.pid)
+        );
+        eprintln!("[{name}] detached: who: {:?}", who_lines(d.pid));
+    }
+
+    // Attach a client: `127.0.0.1 via mosh [PID]`.
+    let clients: Vec<Client> = sessions
+        .iter()
+        .map(|(name, _, key, port)| Client::attach(name, key, *port))
+        .collect();
+    for (name, d, _, _) in &sessions {
+        let entry = format!("127.0.0.1 via mosh [{}]", d.pid);
+        assert!(
+            wait_record(d.pid, Some(&entry), Duration::from_secs(15)).is_some(),
+            "[{name}] no utmp record {entry:?} with a client attached; record: {:?}",
+            record_of(d.pid)
+        );
+        let who = who_lines(d.pid);
+        eprintln!("[{name}] attached: who: {who:?}");
+        assert!(
+            who.iter().any(|l| l.ends_with(&format!("({entry})"))),
+            "[{name}] who does not show ({entry}): {who:?}"
+        );
+    }
+
+    // Kill the clients: after 30 s without the client, `mosh [PID]` again.
+    for c in &clients {
+        c.kill();
+    }
+    let killed = Instant::now();
+    for (name, d, _, _) in &sessions {
+        let entry = format!("mosh [{}]", d.pid);
+        let back = wait_record(d.pid, Some(&entry), Duration::from_secs(90));
+        eprintln!(
+            "[{name}] back to {entry:?} {:.1} s after the client was killed",
+            killed.elapsed().as_secs_f64()
+        );
+        assert!(
+            back.is_some(),
+            "[{name}] record not back to {entry:?} 90 s after the client died; record: {:?}",
+            record_of(d.pid)
+        );
+    }
+    drop(clients);
+
+    // A new login warns about every one of them, the same from each server.
+    let mut blocks = Vec::new();
+    for (i, (name, server)) in servers.iter().enumerate() {
+        let block = warning_seen(&format!("{name}-login"), server, 61407 + i as u16);
+        for (_, d, _, _) in &sessions {
+            assert!(
+                block
+                    .iter()
+                    .any(|l| l.trim() == format!("- mosh [{}]", d.pid)),
+                "[{name}] login warning does not name mosh [{}]: {block:?}",
+                d.pid
+            );
+        }
+        blocks.push((name, block));
+    }
+    for (name, block) in &blocks[1..] {
+        assert_eq!(
+            block, &blocks[0].1,
+            "[{name}] warning differs from the real mosh-server's"
+        );
+    }
+
+    // Stop the servers: the records are gone.
+    for (name, d, _, _) in &sessions {
+        assert!(
+            stop_gracefully(d.pid, Duration::from_secs(60)),
+            "[{name}] server did not exit within 60 s of SIGTERM"
+        );
+        assert_eq!(record_of(d.pid), None, "[{name}] record left after exit");
+        assert_eq!(
+            who_lines(d.pid),
+            Vec::<String>::new(),
+            "[{name}] who still shows it"
+        );
+        eprintln!("[{name}] exited: no record, who shows nothing");
+    }
+    drop(sessions);
     drop(lock);
 }

@@ -35,11 +35,13 @@
 //! Ported from upstream `src/frontend/mosh-server.cc`, top to bottom, with
 //! the same function names. Unix only, as upstream.
 //!
-//! Not ported, as the devbox upstream build (`config.h`) has them off or
-//! PLAN section 9 item 2 excludes them: syslog (`HAVE_SYSLOG` undefined),
-//! utmp records (`HAVE_UTEMPTER` undefined, PLAN 9.2), `pledge`
-//! (OpenBSD only). `warn_unattached` (`HAVE_UTMPX_H`, which only reads
-//! utmp) is ported.
+//! Not ported, as the devbox upstream build (`config.h`) has them off:
+//! syslog (`HAVE_SYSLOG` undefined), `pledge` (OpenBSD only).
+//! utmp records (`HAVE_UTEMPTER`) are ported with upstream's calls in
+//! upstream's places, but `utempter_add_record` and
+//! `utempter_remove_record` run libutempter's helper program directly
+//! instead of linking the library (PLAN 9.2). `warn_unattached`
+//! (`HAVE_UTMPX_H`) is ported.
 //!
 //! Upstream's `try`/`catch` inside the `serve` loop is `serve_iteration`
 //! returning `Result`: an error skips the rest of the iteration, as a
@@ -51,13 +53,16 @@ use mosh_platform::{errln, errp, outln, outp};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::fd::{AsRawFd, OwnedFd, RawFd};
+use std::net::SocketAddr;
+use std::os::fd::{AsFd, AsRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use mosh_network::crypto::myatoi;
-use mosh_network::{freeze_timestamp, timestamp, Connection, Error, State, Transport};
+use mosh_network::{
+    freeze_timestamp, timestamp, Connection, Error, NetworkError, State, Transport,
+};
 use mosh_platform::coredump::{disable_dumping_core, reenable_dumping_core};
 use mosh_platform::locale::{
     clear_locale_variables, get_ctype, is_utf8_locale, locale_charset, set_native_locale,
@@ -65,7 +70,7 @@ use mosh_platform::locale::{
 use mosh_platform::pty::{self, Fork};
 use mosh_platform::select::{Select, SIGHUP, SIGINT, SIGPIPE, SIGTERM, SIGUSR1};
 use mosh_platform::server as sys;
-use mosh_platform::socket::strerror;
+use mosh_platform::socket::{getnameinfo_numerichost, strerror};
 
 use crate::statesync::{Complete, UserAction, UserStream};
 
@@ -746,6 +751,9 @@ fn run_server(
         exit(1);
     }
 
+    /* make utmp entry */
+    sys::utempter_add_record(master.as_fd(), &utmp_entry);
+
     match serve(
         &master,
         pipe_write,
@@ -759,6 +767,8 @@ fn run_server(
         Err(Error::Crypto(e)) => errln!("Crypto exception: {e}"),
     }
 
+    sys::utempter_remove_record(master.as_fd());
+
     if let Err(e) = sys::close(master) {
         perror("close", &e);
         exit(1);
@@ -768,6 +778,12 @@ fn run_server(
     let _ = io::stdout().flush();
 
     Ok(0)
+}
+
+/// `throw NetworkException( std::string( "serve: getnameinfo: " ) +
+/// gai_strerror( errcode ), 0 )`.
+fn getnameinfo_error(gai_strerror: &str) -> Error {
+    NetworkError::new(format!("serve: getnameinfo: {gai_strerror}"), 0).into()
 }
 
 /// swrite( fd, str, len ): write everything or fail; `perror( "write" )` on
@@ -807,6 +823,9 @@ struct Serve<'a> {
     /* mosh-rs scrollback: acknowledged scrolled-line count, and when it last grew */
     acked_scrolled: u64,
     backlog_progress: u64,
+    connected_utmp: bool,
+    force_connection_change_evt: bool,
+    saved_addr: Option<SocketAddr>,
 }
 
 /// What one loop iteration asks for.
@@ -847,6 +866,9 @@ fn serve(
         host_eof: false,
         acked_scrolled: 0,
         backlog_progress: timestamp(),
+        connected_utmp: false,
+        force_connection_change_evt: false,
+        saved_addr: None,
     };
 
     loop {
@@ -990,6 +1012,27 @@ impl Serve<'_> {
                 if !network.shutdown_in_progress() {
                     network.set_current_state(terminal);
                 }
+                self.force_connection_change_evt = !self.connected_utmp;
+
+                /* update utmp entry if we have become "connected" */
+                if self.force_connection_change_evt || self.saved_addr != network.get_remote_addr()
+                {
+                    self.saved_addr = network.get_remote_addr();
+
+                    /* a remote state arrived, so the address is set; upstream's
+                    getnameinfo would fail on an empty one, as this does */
+                    let host = match self.saved_addr.as_ref().map(getnameinfo_numerichost) {
+                        Some(Ok(host)) => host,
+                        Some(Err(e)) => return Err(getnameinfo_error(&e)),
+                        None => return Err(getnameinfo_error("no remote address")),
+                    };
+
+                    sys::utempter_remove_record(host_fd.as_fd());
+                    let tmp = format!("{host} via mosh [{}]", std::process::id());
+                    sys::utempter_add_record(host_fd.as_fd(), &tmp);
+
+                    self.connected_utmp = true;
+                }
 
                 /* Tell child to start login session. */
                 if !self.child_released {
@@ -1088,6 +1131,16 @@ impl Serve<'_> {
         /* quit if we received and acknowledged a shutdown request */
         if network.counterparty_shutdown_ack_sent() {
             return Ok(Next::Break);
+        }
+
+        /* update utmp if has been more than 30 seconds since heard from client */
+        if self.connected_utmp && time_since_remote_state > 30000 {
+            sys::utempter_remove_record(host_fd.as_fd());
+
+            let tmp = format!("mosh [{}]", std::process::id());
+            sys::utempter_add_record(host_fd.as_fd(), &tmp);
+
+            self.connected_utmp = false;
         }
 
         if terminal.set_echo_ack(now) && !network.shutdown_in_progress() {

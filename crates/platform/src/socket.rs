@@ -127,7 +127,7 @@ pub fn strerror(e: i32) -> String {
 }
 
 #[cfg(unix)]
-pub use unix::{bind, new_socket, recv_raw, resolve};
+pub use unix::{bind, getnameinfo_numerichost, new_socket, recv_raw, resolve};
 #[cfg(windows)]
 pub use windows::{bind, new_socket, recv_raw, resolve};
 
@@ -276,6 +276,38 @@ mod unix {
             }
         };
         (ss, len)
+    }
+
+    /// `getnameinfo( &addr.sa, len, host, sizeof( host ), NULL, 0,
+    /// NI_NUMERICHOST )`, as mosh-server.cc line 830: the numeric address
+    /// (with the `%scope` of a link-local IPv6 address), or the
+    /// `gai_strerror` text of the failure.
+    pub fn getnameinfo_numerichost(addr: &SocketAddr) -> Result<String, String> {
+        let (ss, len) = to_sockaddr(addr);
+        /* NI_MAXHOST */
+        let mut host = [0 as libc::c_char; 1025];
+        // SAFETY: ss holds a socket address of len bytes; host is a writable
+        // buffer of the length passed; no service buffer is asked for.
+        let errcode = unsafe {
+            libc::getnameinfo(
+                std::ptr::from_ref(&ss).cast::<libc::sockaddr>(),
+                len,
+                host.as_mut_ptr(),
+                /* 1025: fits socklen_t */
+                host.len() as libc::socklen_t,
+                std::ptr::null_mut(),
+                0,
+                libc::NI_NUMERICHOST,
+            )
+        };
+        if errcode != 0 {
+            // SAFETY: gai_strerror returns a static NUL-terminated string.
+            let text = unsafe { CStr::from_ptr(libc::gai_strerror(errcode)) };
+            return Err(text.to_string_lossy().into_owned());
+        }
+        // SAFETY: on success getnameinfo NUL-terminated host within its length.
+        let text = unsafe { CStr::from_ptr(host.as_ptr()) };
+        Ok(text.to_string_lossy().into_owned())
     }
 
     /// Decodes a `sockaddr_in` or `sockaddr_in6` through libc's structs, so
