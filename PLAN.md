@@ -73,7 +73,7 @@ One Cargo workspace, four crates, plus tooling that is not shipped.
 - `tools/`: `udp-impair` (a UDP proxy with loss, delay, reordering, and client-address change), corpus recorder, perf bench. Not shipped.
 - `tests/`: the end-to-end and conformance tests described in section 3, run with `cargo test --release` plus shell drivers.
 
-Dependencies: `aes` (with its `zeroize` feature), `ocb3`, `rand`, `prost`, `flate2` (with the `zlib-rs` backend), `nix` (unix only), `libc`, `windows-sys` (Windows only), and `zeroize` (wipes the session key copy without `unsafe`, review F23).
+Dependencies: `aes` (with its `zeroize` feature), `ocb3`, `rand`, `prost`, `flate2` (with its `zlib` backend: the C zlib that libz-sys bundles, built from source and linked statically on every target, so compressed frames are byte-identical to upstream's; the pure-Rust `zlib-rs` backend used before made scrolling frames 2-3 bytes larger, docs/BENCHMARKS.md), `nix` (unix only), `libc`, `windows-sys` (Windows only), and `zeroize` (wipes the session key copy without `unsafe`, review F23).
 `unicode-width` was replaced by a width table generated from glibc `wcwidth` (INTERVENTIONS.md, Phase 0) and is no longer declared.
 `lexopt` is not used and no longer declared: the launcher ports mosh.pl's Getopt::Long parsing by hand (section 8), and `mosh-client` and `mosh-server` port upstream's `getopt`.
 Nothing else without a reason written in the PR.

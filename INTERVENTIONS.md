@@ -447,3 +447,9 @@ Evidence came from the `ci-status` branch (every run's failure excerpt) and the 
 - `.cargo/config.toml` links `armv7-unknown-linux-musleabihf` with rust-lld (no ARM gcc on devbox); CI clippy also checks that target; the armhf .deb is tested under qemu-arm on the x86_64 runner.
 - Pitfall found: `docker run --platform linux/arm/v7 debian:12` on devbox retagged the shared `debian:12` to the armhf image (it was absent before, and was removed again at once). Scripts and agents use `arm32v7/<image>` names for armhf; `scripts/test-linux-packages.sh` does so by default.
 - `.github/workflows` changes pushed over https with the gh token, as before.
+
+## 2026-12-08 flate2 backend changed from zlib-rs to the C zlib (agent/bytes)
+
+- PLAN.md section 2 dependencies changed: flate2 now uses its `zlib` backend with libz-sys's bundled zlib built statically (`static` feature), instead of `zlib-rs`. Reason: zlib-rs level 6 produces different and larger deflate output than zlib (2.7 bytes per stream frame, measured, STATUS.md same date); the C zlib makes compressed frames byte-identical to upstream's.
+- Cost: building now compiles C on every target. Devbox needs `gcc-arm-linux-gnueabihf` (installed with apt) for armv7, and can no longer `cargo check` the `x86_64-pc-windows-msvc` and `aarch64-apple-darwin` targets (cc-rs has no compiler for them here); the Release workflow builds both on native runners. `cargo install mosh` needs a C compiler (README says so).
+- The CI clippy job installs `gcc-arm-linux-gnueabihf` (workflow change pushed over https with the gh token, as before).

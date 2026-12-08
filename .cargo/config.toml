@@ -20,3 +20,11 @@ linker = "rust-lld"
 # 0.1.3, 2026-11-05: STATUS_DLL_NOT_FOUND).
 [target.'cfg(all(target_os = "windows", target_env = "msvc"))']
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# C compiler for the bundled zlib (libz-sys) when building or checking the
+# armv7 target outside cross (CI's clippy job, devbox): apt's
+# gcc-arm-linux-gnueabihf. cross sets its own CC through the environment,
+# which takes precedence over this.
+[env]
+CC_armv7_unknown_linux_musleabihf = "arm-linux-gnueabihf-gcc"
+AR_armv7_unknown_linux_musleabihf = "arm-linux-gnueabihf-ar"

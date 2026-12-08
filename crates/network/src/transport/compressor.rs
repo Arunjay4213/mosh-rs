@@ -34,6 +34,10 @@
 //! zlib `compress()` / `uncompress()` with upstream's fixed 4 MiB output
 //! buffer as the size limit. Upstream keeps one static `Compressor` to
 //! reuse that buffer; here the functions allocate per call instead.
+//!
+//! flate2 runs the C zlib (libz-sys's bundled source, linked statically), so
+//! the compressed bytes are the ones upstream's `compress()` produces; the
+//! pure-Rust zlib-rs made frames 2-3 bytes larger at the same level.
 
 use flate2::write::ZlibEncoder;
 use flate2::{Compression, Decompress, FlushDecompress, Status};

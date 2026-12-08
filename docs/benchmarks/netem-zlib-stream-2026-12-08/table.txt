@@ -1,0 +1,18 @@
+machine: 8 cpus, Neoverse-V1, aarch64 kernel 7.0.0-1018-aws
+commit:  1307e45 (with uncommitted changes)
+mosh-rs: /home/ubuntu/wt/mosh-bytes/target/release (binary_size: /home/ubuntu/wt/mosh-bytes/target/aarch64-unknown-linux-musl/release)
+mosh 1.4.0: /usr/bin/mosh-client, /usr/bin/mosh-server
+mode:    --netem profiles clean,rate1mbit; keys 100 per cell; runs setup 10, burst 10, blackout 16; stream 60 s
+load:    20.74 16.48 10.47 at the start
+load:    15.22 15.92 11.06 at the end
+
+metric                              samples  mosh-rs            mosh 1.4.0         verdict
+----------------------------------  -------  -----------------  -----------------  --------------------------------------------------
+clean stream: client CPU            6+6      0.65 / 0.67 %      0.73 / 0.74 %      same (diff -0.08, 95% CI -0.10..-0.06)
+clean stream: server CPU            6+6      1.44 / 1.51 %      1.58 / 1.60 %      mosh-rs better (diff -0.14, 95% CI -0.18..-0.09)
+clean stream: server to client      6+6      10386 / 10508 B/s  10013 / 10221 B/s  mosh-rs WORSE (diff +372.6, 95% CI +253.9..+392.0)
+clean stream: client to server      6+6      1071 / 1081 B/s    1054 / 1065 B/s    same (diff +16.9, 95% CI +8.97..+55.0)
+rate1mbit stream: client CPU        6+6      0.53 / 0.54 %      0.62 / 0.63 %      same (diff -0.09, 95% CI -0.12..-0.05)
+rate1mbit stream: server CPU        6+6      1.22 / 1.24 %      1.24 / 1.26 %      same (diff -0.02, 95% CI -0.12..+0.11)
+rate1mbit stream: server to client  6+6      8144 / 8220 B/s    7892 / 7952 B/s    mosh-rs WORSE (diff +252.1, 95% CI +99.9..+398.2)
+rate1mbit stream: client to server  6+6      1050 / 1065 B/s    1053 / 1073 B/s    same (diff -2.89, 95% CI -11.7..+23.3)
