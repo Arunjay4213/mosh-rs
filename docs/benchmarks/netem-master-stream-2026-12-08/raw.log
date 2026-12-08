@@ -1,0 +1,50 @@
+machine: 8 cpus, Neoverse-V1, aarch64 kernel 7.0.0-1018-aws
+commit:  833ab8d (with uncommitted changes)
+mosh-rs: /home/ubuntu/moshbench-master (binary_size: /home/ubuntu/moshbench-master)
+mosh 1.4.0: /usr/bin/mosh-client, /usr/bin/mosh-server
+mode:    --netem profiles clean,rate1mbit; keys 100 per cell; runs setup 10, burst 10, blackout 16; stream 60 s
+load:    9.24 5.52 4.96 at the start
+== profile clean: netem delay 0ms on every veth end (load 9.24 5.52 4.96)
+raw qdisc profile=clean ns=moshbench-cli qdisc noqueue 0: dev lo root refcnt 2 
+raw qdisc profile=clean ns=moshbench-cli qdisc netem 8029: dev mbc1 root refcnt 9 limit 1000
+raw qdisc profile=clean ns=moshbench-cli qdisc netem 802b: dev mbc2 root refcnt 9 limit 1000
+raw qdisc profile=clean ns=moshbench-srv qdisc noqueue 0: dev lo root refcnt 2 
+raw qdisc profile=clean ns=moshbench-srv qdisc netem 802a: dev mbs1 root refcnt 9 limit 1000
+raw qdisc profile=clean ns=moshbench-srv qdisc netem 802c: dev mbs2 root refcnt 9 limit 1000
+== clean stream (load 9.24 5.52 4.96)
+raw stream profile=clean impl=mosh-rs window=1 secs=10.004 client_cpu_pct=0.823 server_cpu_pct=1.602 bps_s2c=10628 bps_c2s=1048 packets_s2c=502 packets_c2s=96
+raw stream profile=clean impl=mosh-1.4.0 window=1 secs=10.002 client_cpu_pct=0.698 server_cpu_pct=1.428 bps_s2c=10265 bps_c2s=1081 packets_s2c=502 packets_c2s=99
+raw stream profile=clean impl=mosh-rs window=2 secs=9.998 client_cpu_pct=0.817 server_cpu_pct=1.561 bps_s2c=10737 bps_c2s=1079 packets_s2c=498 packets_c2s=96
+raw stream profile=clean impl=mosh-1.4.0 window=2 secs=9.998 client_cpu_pct=0.708 server_cpu_pct=1.458 bps_s2c=10356 bps_c2s=1072 packets_s2c=498 packets_c2s=95
+raw stream profile=clean impl=mosh-rs window=3 secs=9.998 client_cpu_pct=0.848 server_cpu_pct=1.637 bps_s2c=10798 bps_c2s=1109 packets_s2c=497 packets_c2s=97
+raw stream profile=clean impl=mosh-1.4.0 window=3 secs=9.997 client_cpu_pct=0.712 server_cpu_pct=1.458 bps_s2c=10389 bps_c2s=1090 packets_s2c=497 packets_c2s=95
+raw stream profile=clean impl=mosh-rs window=4 secs=10.000 client_cpu_pct=0.838 server_cpu_pct=1.614 bps_s2c=10745 bps_c2s=1073 packets_s2c=499 packets_c2s=96
+raw stream profile=clean impl=mosh-1.4.0 window=4 secs=10.000 client_cpu_pct=0.705 server_cpu_pct=1.453 bps_s2c=10358 bps_c2s=1084 packets_s2c=498 packets_c2s=96
+raw stream profile=clean impl=mosh-rs window=5 secs=10.000 client_cpu_pct=0.812 server_cpu_pct=1.573 bps_s2c=10777 bps_c2s=1069 packets_s2c=497 packets_c2s=94
+raw stream profile=clean impl=mosh-1.4.0 window=5 secs=10.001 client_cpu_pct=0.705 server_cpu_pct=1.439 bps_s2c=10388 bps_c2s=1064 packets_s2c=497 packets_c2s=93
+raw stream profile=clean impl=mosh-rs window=6 secs=10.000 client_cpu_pct=0.845 server_cpu_pct=1.634 bps_s2c=10786 bps_c2s=1088 packets_s2c=498 packets_c2s=96
+raw stream profile=clean impl=mosh-1.4.0 window=6 secs=9.999 client_cpu_pct=0.704 server_cpu_pct=1.438 bps_s2c=10373 bps_c2s=1089 packets_s2c=497 packets_c2s=95
+raw stream profile=clean impl=mosh-rs done_on_screen_s=61.136
+raw stream profile=clean impl=mosh-1.4.0 done_on_screen_s=61.136
+== profile rate1mbit: netem delay 25ms rate 1mbit on every veth end (load 7.98 5.90 5.13)
+raw qdisc profile=rate1mbit ns=moshbench-cli qdisc noqueue 0: dev lo root refcnt 2 
+raw qdisc profile=rate1mbit ns=moshbench-cli qdisc netem 8029: dev mbc1 root refcnt 9 limit 1000 delay 25ms rate 1Mbit
+raw qdisc profile=rate1mbit ns=moshbench-cli qdisc netem 802b: dev mbc2 root refcnt 9 limit 1000 delay 25ms rate 1Mbit
+raw qdisc profile=rate1mbit ns=moshbench-srv qdisc noqueue 0: dev lo root refcnt 2 
+raw qdisc profile=rate1mbit ns=moshbench-srv qdisc netem 802a: dev mbs1 root refcnt 9 limit 1000 delay 25ms rate 1Mbit
+raw qdisc profile=rate1mbit ns=moshbench-srv qdisc netem 802c: dev mbs2 root refcnt 9 limit 1000 delay 25ms rate 1Mbit
+== rate1mbit stream (load 7.98 5.90 5.13)
+raw stream profile=rate1mbit impl=mosh-rs window=1 secs=10.000 client_cpu_pct=0.698 server_cpu_pct=1.256 bps_s2c=8042 bps_c2s=1057 packets_s2c=369 packets_c2s=95
+raw stream profile=rate1mbit impl=mosh-1.4.0 window=1 secs=10.000 client_cpu_pct=0.596 server_cpu_pct=1.140 bps_s2c=7767 bps_c2s=1046 packets_s2c=368 packets_c2s=95
+raw stream profile=rate1mbit impl=mosh-rs window=2 secs=10.000 client_cpu_pct=0.704 server_cpu_pct=1.298 bps_s2c=8210 bps_c2s=1052 packets_s2c=370 packets_c2s=93
+raw stream profile=rate1mbit impl=mosh-1.4.0 window=2 secs=10.000 client_cpu_pct=0.600 server_cpu_pct=1.166 bps_s2c=7916 bps_c2s=1037 packets_s2c=369 packets_c2s=93
+raw stream profile=rate1mbit impl=mosh-rs window=3 secs=10.000 client_cpu_pct=0.698 server_cpu_pct=1.264 bps_s2c=8208 bps_c2s=1057 packets_s2c=368 packets_c2s=92
+raw stream profile=rate1mbit impl=mosh-1.4.0 window=3 secs=10.002 client_cpu_pct=0.603 server_cpu_pct=1.158 bps_s2c=7935 bps_c2s=1052 packets_s2c=369 packets_c2s=92
+raw stream profile=rate1mbit impl=mosh-rs window=4 secs=10.012 client_cpu_pct=0.694 server_cpu_pct=1.291 bps_s2c=8210 bps_c2s=1072 packets_s2c=370 packets_c2s=94
+raw stream profile=rate1mbit impl=mosh-1.4.0 window=4 secs=10.016 client_cpu_pct=0.603 server_cpu_pct=1.157 bps_s2c=7884 bps_c2s=1058 packets_s2c=368 packets_c2s=93
+raw stream profile=rate1mbit impl=mosh-rs window=5 secs=9.988 client_cpu_pct=0.710 server_cpu_pct=1.302 bps_s2c=8120 bps_c2s=1042 packets_s2c=364 packets_c2s=91
+raw stream profile=rate1mbit impl=mosh-1.4.0 window=5 secs=9.984 client_cpu_pct=0.609 server_cpu_pct=1.205 bps_s2c=7819 bps_c2s=1049 packets_s2c=363 packets_c2s=91
+raw stream profile=rate1mbit impl=mosh-rs window=6 secs=10.000 client_cpu_pct=0.692 server_cpu_pct=1.254 bps_s2c=8205 bps_c2s=1059 packets_s2c=368 packets_c2s=93
+raw stream profile=rate1mbit impl=mosh-1.4.0 window=6 secs=9.998 client_cpu_pct=0.600 server_cpu_pct=1.139 bps_s2c=7942 bps_c2s=1055 packets_s2c=370 packets_c2s=93
+raw stream profile=rate1mbit impl=mosh-rs done_on_screen_s=61.425
+raw stream profile=rate1mbit impl=mosh-1.4.0 done_on_screen_s=61.429

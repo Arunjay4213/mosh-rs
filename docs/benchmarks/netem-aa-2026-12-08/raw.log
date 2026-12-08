@@ -1,0 +1,1002 @@
+machine: 8 cpus, Neoverse-V1, aarch64 kernel 7.0.0-1018-aws
+commit:  c1e28f4 (with uncommitted changes)
+mosh-rs: /home/ubuntu/moshbench-aa (binary_size: /home/ubuntu/moshbench-aa)
+mosh 1.4.0: /usr/bin/mosh-client, /usr/bin/mosh-server
+mode:    --netem profiles clean,rtt300-loss15; keys 100 per cell; runs setup 10, burst 10, blackout 16; stream 60 s
+load:    7.77 7.19 6.29 at the start
+== profile clean: netem delay 0ms on every veth end (load 7.77 7.19 6.29)
+raw qdisc profile=clean ns=moshbench-cli qdisc noqueue 0: dev lo root refcnt 2 
+raw qdisc profile=clean ns=moshbench-cli qdisc netem 8025: dev mbc1 root refcnt 9 limit 1000
+raw qdisc profile=clean ns=moshbench-cli qdisc netem 8027: dev mbc2 root refcnt 9 limit 1000
+raw qdisc profile=clean ns=moshbench-srv qdisc noqueue 0: dev lo root refcnt 2 
+raw qdisc profile=clean ns=moshbench-srv qdisc netem 8026: dev mbs1 root refcnt 9 limit 1000
+raw qdisc profile=clean ns=moshbench-srv qdisc netem 8028: dev mbs2 root refcnt 9 limit 1000
+== clean setup (load 7.77 7.19 6.29)
+raw setup profile=clean impl=mosh-rs run=0 ms=459.825
+raw setup profile=clean impl=mosh-1.4.0 run=0 ms=461.512
+raw setup profile=clean impl=mosh-1.4.0 run=1 ms=512.381
+raw setup profile=clean impl=mosh-rs run=1 ms=514.224
+raw setup profile=clean impl=mosh-rs run=2 ms=507.921
+raw setup profile=clean impl=mosh-1.4.0 run=2 ms=463.106
+raw setup profile=clean impl=mosh-1.4.0 run=3 ms=501.878
+raw setup profile=clean impl=mosh-rs run=3 ms=496.208
+raw setup profile=clean impl=mosh-rs run=4 ms=493.994
+raw setup profile=clean impl=mosh-1.4.0 run=4 ms=456.306
+raw setup profile=clean impl=mosh-1.4.0 run=5 ms=491.794
+raw setup profile=clean impl=mosh-rs run=5 ms=497.326
+raw setup profile=clean impl=mosh-rs run=6 ms=496.051
+raw setup profile=clean impl=mosh-1.4.0 run=6 ms=458.505
+raw setup profile=clean impl=mosh-1.4.0 run=7 ms=493.581
+raw setup profile=clean impl=mosh-rs run=7 ms=453.211
+raw setup profile=clean impl=mosh-rs run=8 ms=492.198
+raw setup profile=clean impl=mosh-1.4.0 run=8 ms=463.584
+raw setup profile=clean impl=mosh-1.4.0 run=9 ms=500.169
+raw setup profile=clean impl=mosh-rs run=9 ms=505.609
+== clean keystroke (load 7.24 7.11 6.28)
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=0 ms=9.875
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=0 ms=13.442
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=1 ms=9.823
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=1 ms=9.739
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=2 ms=9.778
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=2 ms=15.533
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=3 ms=9.753
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=3 ms=9.634
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=4 ms=9.723
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=4 ms=9.719
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=5 ms=9.758
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=5 ms=9.731
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=6 ms=9.770
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=6 ms=9.701
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=7 ms=9.783
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=7 ms=9.741
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=8 ms=9.769
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=8 ms=9.754
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=9 ms=10.019
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=9 ms=10.121
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=10 ms=11.098
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=10 ms=9.793
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=11 ms=9.708
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=11 ms=9.662
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=12 ms=9.770
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=12 ms=10.172
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=13 ms=9.740
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=13 ms=9.644
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=14 ms=9.773
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=14 ms=9.730
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=15 ms=9.777
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=15 ms=9.665
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=16 ms=9.809
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=16 ms=9.764
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=17 ms=9.763
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=17 ms=9.686
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=18 ms=9.736
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=18 ms=9.763
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=19 ms=9.723
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=19 ms=9.735
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=20 ms=10.218
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=20 ms=9.749
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=21 ms=9.713
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=21 ms=9.738
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=22 ms=9.770
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=22 ms=9.682
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=23 ms=9.716
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=23 ms=9.736
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=24 ms=9.729
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=24 ms=9.689
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=25 ms=9.818
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=25 ms=9.645
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=26 ms=9.707
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=26 ms=9.694
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=27 ms=9.826
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=27 ms=9.734
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=28 ms=9.827
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=28 ms=9.707
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=29 ms=10.204
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=29 ms=10.187
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=30 ms=12.294
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=30 ms=9.897
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=31 ms=10.186
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=31 ms=9.732
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=32 ms=10.890
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=32 ms=12.503
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=33 ms=9.773
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=33 ms=9.740
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=34 ms=9.762
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=34 ms=9.813
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=35 ms=9.762
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=35 ms=9.700
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=36 ms=11.322
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=36 ms=9.953
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=37 ms=9.850
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=37 ms=9.882
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=38 ms=10.788
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=38 ms=9.692
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=39 ms=12.187
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=39 ms=9.922
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=40 ms=11.607
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=40 ms=9.852
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=41 ms=9.850
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=41 ms=9.667
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=42 ms=10.070
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=42 ms=9.781
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=43 ms=10.709
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=43 ms=9.756
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=44 ms=9.743
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=44 ms=9.735
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=45 ms=9.728
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=45 ms=9.748
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=46 ms=9.786
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=46 ms=9.723
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=47 ms=9.749
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=47 ms=9.701
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=48 ms=9.908
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=48 ms=9.971
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=49 ms=10.643
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=49 ms=13.315
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=50 ms=9.766
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=50 ms=9.716
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=51 ms=11.974
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=51 ms=9.749
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=52 ms=9.772
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=52 ms=9.735
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=53 ms=9.744
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=53 ms=9.721
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=54 ms=9.809
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=54 ms=9.617
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=55 ms=9.752
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=55 ms=9.697
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=56 ms=9.768
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=56 ms=9.682
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=57 ms=9.770
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=57 ms=9.892
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=58 ms=13.841
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=58 ms=10.661
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=59 ms=10.686
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=59 ms=9.704
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=60 ms=11.069
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=60 ms=9.691
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=61 ms=9.842
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=61 ms=12.491
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=62 ms=10.030
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=62 ms=9.666
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=63 ms=9.759
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=63 ms=13.447
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=64 ms=10.846
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=64 ms=9.734
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=65 ms=10.041
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=65 ms=9.780
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=66 ms=9.778
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=66 ms=9.786
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=67 ms=9.748
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=67 ms=9.703
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=68 ms=9.798
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=68 ms=9.709
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=69 ms=9.800
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=69 ms=12.444
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=70 ms=12.381
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=70 ms=9.832
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=71 ms=9.836
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=71 ms=9.785
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=72 ms=9.847
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=72 ms=9.765
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=73 ms=9.824
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=73 ms=9.818
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=74 ms=9.805
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=74 ms=14.690
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=75 ms=10.395
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=75 ms=9.788
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=76 ms=10.691
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=76 ms=10.793
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=77 ms=12.100
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=77 ms=10.449
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=78 ms=10.071
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=78 ms=14.657
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=79 ms=9.975
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=79 ms=9.788
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=80 ms=9.785
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=80 ms=9.755
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=81 ms=9.776
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=81 ms=9.642
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=82 ms=10.474
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=82 ms=11.739
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=83 ms=10.026
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=83 ms=10.079
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=84 ms=9.792
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=84 ms=11.910
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=85 ms=10.657
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=85 ms=9.689
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=86 ms=9.771
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=86 ms=9.663
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=87 ms=9.775
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=87 ms=9.680
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=88 ms=10.032
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=88 ms=10.124
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=89 ms=9.769
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=89 ms=10.006
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=90 ms=9.797
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=90 ms=9.796
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=91 ms=9.792
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=91 ms=9.583
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=92 ms=9.797
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=92 ms=9.737
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=93 ms=9.750
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=93 ms=9.689
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=94 ms=11.111
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=94 ms=9.879
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=95 ms=13.249
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=95 ms=10.115
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=96 ms=9.767
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=96 ms=9.760
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=97 ms=9.810
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=97 ms=9.629
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=98 ms=9.781
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=98 ms=9.698
+raw keystroke profile=clean predict=adaptive impl=mosh-1.4.0 key=99 ms=9.804
+raw keystroke profile=clean predict=adaptive impl=mosh-rs key=99 ms=9.801
+raw keystroke profile=clean predict=never impl=mosh-rs key=0 ms=9.762
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=0 ms=10.945
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=1 ms=10.190
+raw keystroke profile=clean predict=never impl=mosh-rs key=1 ms=9.665
+raw keystroke profile=clean predict=never impl=mosh-rs key=2 ms=9.763
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=2 ms=9.787
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=3 ms=10.055
+raw keystroke profile=clean predict=never impl=mosh-rs key=3 ms=10.563
+raw keystroke profile=clean predict=never impl=mosh-rs key=4 ms=9.747
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=4 ms=9.609
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=5 ms=9.664
+raw keystroke profile=clean predict=never impl=mosh-rs key=5 ms=9.657
+raw keystroke profile=clean predict=never impl=mosh-rs key=6 ms=9.724
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=6 ms=9.620
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=7 ms=9.789
+raw keystroke profile=clean predict=never impl=mosh-rs key=7 ms=9.688
+raw keystroke profile=clean predict=never impl=mosh-rs key=8 ms=9.748
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=8 ms=9.705
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=9 ms=9.738
+raw keystroke profile=clean predict=never impl=mosh-rs key=9 ms=9.627
+raw keystroke profile=clean predict=never impl=mosh-rs key=10 ms=9.742
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=10 ms=9.693
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=11 ms=10.735
+raw keystroke profile=clean predict=never impl=mosh-rs key=11 ms=9.777
+raw keystroke profile=clean predict=never impl=mosh-rs key=12 ms=9.735
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=12 ms=9.789
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=13 ms=9.785
+raw keystroke profile=clean predict=never impl=mosh-rs key=13 ms=9.738
+raw keystroke profile=clean predict=never impl=mosh-rs key=14 ms=9.703
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=14 ms=9.717
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=15 ms=9.763
+raw keystroke profile=clean predict=never impl=mosh-rs key=15 ms=9.643
+raw keystroke profile=clean predict=never impl=mosh-rs key=16 ms=9.747
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=16 ms=9.648
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=17 ms=11.912
+raw keystroke profile=clean predict=never impl=mosh-rs key=17 ms=9.745
+raw keystroke profile=clean predict=never impl=mosh-rs key=18 ms=10.154
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=18 ms=9.776
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=19 ms=9.762
+raw keystroke profile=clean predict=never impl=mosh-rs key=19 ms=10.425
+raw keystroke profile=clean predict=never impl=mosh-rs key=20 ms=9.735
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=20 ms=9.732
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=21 ms=9.805
+raw keystroke profile=clean predict=never impl=mosh-rs key=21 ms=9.726
+raw keystroke profile=clean predict=never impl=mosh-rs key=22 ms=9.702
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=22 ms=9.697
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=23 ms=9.704
+raw keystroke profile=clean predict=never impl=mosh-rs key=23 ms=9.668
+raw keystroke profile=clean predict=never impl=mosh-rs key=24 ms=9.792
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=24 ms=9.648
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=25 ms=9.813
+raw keystroke profile=clean predict=never impl=mosh-rs key=25 ms=9.604
+raw keystroke profile=clean predict=never impl=mosh-rs key=26 ms=12.642
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=26 ms=9.680
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=27 ms=9.741
+raw keystroke profile=clean predict=never impl=mosh-rs key=27 ms=9.651
+raw keystroke profile=clean predict=never impl=mosh-rs key=28 ms=9.690
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=28 ms=9.721
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=29 ms=9.759
+raw keystroke profile=clean predict=never impl=mosh-rs key=29 ms=9.717
+raw keystroke profile=clean predict=never impl=mosh-rs key=30 ms=9.811
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=30 ms=9.775
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=31 ms=9.793
+raw keystroke profile=clean predict=never impl=mosh-rs key=31 ms=10.199
+raw keystroke profile=clean predict=never impl=mosh-rs key=32 ms=9.724
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=32 ms=9.646
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=33 ms=9.767
+raw keystroke profile=clean predict=never impl=mosh-rs key=33 ms=9.626
+raw keystroke profile=clean predict=never impl=mosh-rs key=34 ms=11.577
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=34 ms=9.707
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=35 ms=9.788
+raw keystroke profile=clean predict=never impl=mosh-rs key=35 ms=9.698
+raw keystroke profile=clean predict=never impl=mosh-rs key=36 ms=9.720
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=36 ms=10.389
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=37 ms=9.766
+raw keystroke profile=clean predict=never impl=mosh-rs key=37 ms=9.640
+raw keystroke profile=clean predict=never impl=mosh-rs key=38 ms=9.767
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=38 ms=9.684
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=39 ms=9.740
+raw keystroke profile=clean predict=never impl=mosh-rs key=39 ms=9.655
+raw keystroke profile=clean predict=never impl=mosh-rs key=40 ms=9.733
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=40 ms=9.667
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=41 ms=9.709
+raw keystroke profile=clean predict=never impl=mosh-rs key=41 ms=9.704
+raw keystroke profile=clean predict=never impl=mosh-rs key=42 ms=9.715
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=42 ms=9.608
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=43 ms=9.809
+raw keystroke profile=clean predict=never impl=mosh-rs key=43 ms=9.972
+raw keystroke profile=clean predict=never impl=mosh-rs key=44 ms=9.784
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=44 ms=9.675
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=45 ms=9.822
+raw keystroke profile=clean predict=never impl=mosh-rs key=45 ms=9.777
+raw keystroke profile=clean predict=never impl=mosh-rs key=46 ms=9.748
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=46 ms=9.807
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=47 ms=9.737
+raw keystroke profile=clean predict=never impl=mosh-rs key=47 ms=9.715
+raw keystroke profile=clean predict=never impl=mosh-rs key=48 ms=9.782
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=48 ms=9.725
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=49 ms=9.715
+raw keystroke profile=clean predict=never impl=mosh-rs key=49 ms=9.706
+raw keystroke profile=clean predict=never impl=mosh-rs key=50 ms=9.824
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=50 ms=10.655
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=51 ms=9.787
+raw keystroke profile=clean predict=never impl=mosh-rs key=51 ms=9.781
+raw keystroke profile=clean predict=never impl=mosh-rs key=52 ms=9.760
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=52 ms=9.692
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=53 ms=9.773
+raw keystroke profile=clean predict=never impl=mosh-rs key=53 ms=9.613
+raw keystroke profile=clean predict=never impl=mosh-rs key=54 ms=9.969
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=54 ms=9.722
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=55 ms=9.730
+raw keystroke profile=clean predict=never impl=mosh-rs key=55 ms=9.631
+raw keystroke profile=clean predict=never impl=mosh-rs key=56 ms=9.776
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=56 ms=9.702
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=57 ms=10.412
+raw keystroke profile=clean predict=never impl=mosh-rs key=57 ms=9.709
+raw keystroke profile=clean predict=never impl=mosh-rs key=58 ms=9.867
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=58 ms=9.748
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=59 ms=9.758
+raw keystroke profile=clean predict=never impl=mosh-rs key=59 ms=11.333
+raw keystroke profile=clean predict=never impl=mosh-rs key=60 ms=9.746
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=60 ms=9.614
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=61 ms=9.802
+raw keystroke profile=clean predict=never impl=mosh-rs key=61 ms=9.846
+raw keystroke profile=clean predict=never impl=mosh-rs key=62 ms=9.741
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=62 ms=10.288
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=63 ms=9.756
+raw keystroke profile=clean predict=never impl=mosh-rs key=63 ms=9.628
+raw keystroke profile=clean predict=never impl=mosh-rs key=64 ms=9.751
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=64 ms=9.674
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=65 ms=9.694
+raw keystroke profile=clean predict=never impl=mosh-rs key=65 ms=9.666
+raw keystroke profile=clean predict=never impl=mosh-rs key=66 ms=9.674
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=66 ms=9.697
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=67 ms=9.710
+raw keystroke profile=clean predict=never impl=mosh-rs key=67 ms=9.704
+raw keystroke profile=clean predict=never impl=mosh-rs key=68 ms=10.495
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=68 ms=9.716
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=69 ms=9.762
+raw keystroke profile=clean predict=never impl=mosh-rs key=69 ms=9.651
+raw keystroke profile=clean predict=never impl=mosh-rs key=70 ms=9.779
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=70 ms=9.677
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=71 ms=9.757
+raw keystroke profile=clean predict=never impl=mosh-rs key=71 ms=9.646
+raw keystroke profile=clean predict=never impl=mosh-rs key=72 ms=9.764
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=72 ms=9.634
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=73 ms=9.744
+raw keystroke profile=clean predict=never impl=mosh-rs key=73 ms=9.724
+raw keystroke profile=clean predict=never impl=mosh-rs key=74 ms=9.694
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=74 ms=9.591
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=75 ms=9.677
+raw keystroke profile=clean predict=never impl=mosh-rs key=75 ms=9.622
+raw keystroke profile=clean predict=never impl=mosh-rs key=76 ms=11.485
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=76 ms=10.939
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=77 ms=9.679
+raw keystroke profile=clean predict=never impl=mosh-rs key=77 ms=9.641
+raw keystroke profile=clean predict=never impl=mosh-rs key=78 ms=9.757
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=78 ms=9.658
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=79 ms=10.414
+raw keystroke profile=clean predict=never impl=mosh-rs key=79 ms=9.968
+raw keystroke profile=clean predict=never impl=mosh-rs key=80 ms=9.694
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=80 ms=9.695
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=81 ms=9.725
+raw keystroke profile=clean predict=never impl=mosh-rs key=81 ms=9.743
+raw keystroke profile=clean predict=never impl=mosh-rs key=82 ms=9.796
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=82 ms=9.663
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=83 ms=9.698
+raw keystroke profile=clean predict=never impl=mosh-rs key=83 ms=9.749
+raw keystroke profile=clean predict=never impl=mosh-rs key=84 ms=9.893
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=84 ms=9.713
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=85 ms=9.738
+raw keystroke profile=clean predict=never impl=mosh-rs key=85 ms=9.707
+raw keystroke profile=clean predict=never impl=mosh-rs key=86 ms=9.757
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=86 ms=9.687
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=87 ms=10.886
+raw keystroke profile=clean predict=never impl=mosh-rs key=87 ms=9.686
+raw keystroke profile=clean predict=never impl=mosh-rs key=88 ms=9.854
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=88 ms=9.735
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=89 ms=9.772
+raw keystroke profile=clean predict=never impl=mosh-rs key=89 ms=9.658
+raw keystroke profile=clean predict=never impl=mosh-rs key=90 ms=9.775
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=90 ms=9.673
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=91 ms=9.701
+raw keystroke profile=clean predict=never impl=mosh-rs key=91 ms=9.698
+raw keystroke profile=clean predict=never impl=mosh-rs key=92 ms=10.725
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=92 ms=9.732
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=93 ms=9.792
+raw keystroke profile=clean predict=never impl=mosh-rs key=93 ms=9.742
+raw keystroke profile=clean predict=never impl=mosh-rs key=94 ms=9.752
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=94 ms=9.673
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=95 ms=9.774
+raw keystroke profile=clean predict=never impl=mosh-rs key=95 ms=9.779
+raw keystroke profile=clean predict=never impl=mosh-rs key=96 ms=9.697
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=96 ms=9.589
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=97 ms=9.794
+raw keystroke profile=clean predict=never impl=mosh-rs key=97 ms=9.580
+raw keystroke profile=clean predict=never impl=mosh-rs key=98 ms=9.741
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=98 ms=10.188
+raw keystroke profile=clean predict=never impl=mosh-1.4.0 key=99 ms=9.734
+raw keystroke profile=clean predict=never impl=mosh-rs key=99 ms=9.686
+== clean burst (load 5.89 6.69 6.22)
+raw burst profile=clean impl=mosh-rs run=0 ms=112.435 client_cpu_ms=1.649 server_cpu_ms=106.199 bytes_s2c=1409 bytes_c2s=342 packets_s2c=6 packets_c2s=3
+raw burst profile=clean impl=mosh-1.4.0 run=0 ms=131.555 client_cpu_ms=1.792 server_cpu_ms=106.946 bytes_s2c=1526 bytes_c2s=319 packets_s2c=7 packets_c2s=3
+raw burst profile=clean impl=mosh-1.4.0 run=1 ms=151.825 client_cpu_ms=1.798 server_cpu_ms=107.127 bytes_s2c=2140 bytes_c2s=341 packets_s2c=8 packets_c2s=3
+raw burst profile=clean impl=mosh-rs run=1 ms=130.895 client_cpu_ms=1.721 server_cpu_ms=106.497 bytes_s2c=1898 bytes_c2s=336 packets_s2c=7 packets_c2s=3
+raw burst profile=clean impl=mosh-rs run=2 ms=133.785 client_cpu_ms=1.672 server_cpu_ms=106.738 bytes_s2c=1910 bytes_c2s=347 packets_s2c=7 packets_c2s=3
+raw burst profile=clean impl=mosh-1.4.0 run=2 ms=150.803 client_cpu_ms=1.702 server_cpu_ms=106.706 bytes_s2c=2117 bytes_c2s=367 packets_s2c=9 packets_c2s=4
+raw burst profile=clean impl=mosh-1.4.0 run=3 ms=150.616 client_cpu_ms=1.761 server_cpu_ms=106.243 bytes_s2c=2047 bytes_c2s=346 packets_s2c=8 packets_c2s=3
+raw burst profile=clean impl=mosh-rs run=3 ms=131.184 client_cpu_ms=1.594 server_cpu_ms=106.795 bytes_s2c=1779 bytes_c2s=338 packets_s2c=7 packets_c2s=3
+raw burst profile=clean impl=mosh-rs run=4 ms=152.487 client_cpu_ms=1.795 server_cpu_ms=107.658 bytes_s2c=2031 bytes_c2s=349 packets_s2c=8 packets_c2s=3
+raw burst profile=clean impl=mosh-1.4.0 run=4 ms=175.245 client_cpu_ms=1.923 server_cpu_ms=108.669 bytes_s2c=2259 bytes_c2s=327 packets_s2c=9 packets_c2s=3
+raw burst profile=clean impl=mosh-1.4.0 run=5 ms=130.300 client_cpu_ms=1.559 server_cpu_ms=109.077 bytes_s2c=1856 bytes_c2s=343 packets_s2c=7 packets_c2s=3
+raw burst profile=clean impl=mosh-rs run=5 ms=130.057 client_cpu_ms=1.420 server_cpu_ms=108.333 bytes_s2c=1646 bytes_c2s=330 packets_s2c=7 packets_c2s=3
+raw burst profile=clean impl=mosh-rs run=6 ms=129.945 client_cpu_ms=1.533 server_cpu_ms=106.646 bytes_s2c=1870 bytes_c2s=344 packets_s2c=7 packets_c2s=3
+raw burst profile=clean impl=mosh-1.4.0 run=6 ms=154.586 client_cpu_ms=1.735 server_cpu_ms=106.478 bytes_s2c=2108 bytes_c2s=377 packets_s2c=9 packets_c2s=4
+raw burst profile=clean impl=mosh-1.4.0 run=7 ms=129.445 client_cpu_ms=1.711 server_cpu_ms=108.647 bytes_s2c=1734 bytes_c2s=345 packets_s2c=7 packets_c2s=3
+raw burst profile=clean impl=mosh-rs run=7 ms=150.451 client_cpu_ms=1.664 server_cpu_ms=109.312 bytes_s2c=1962 bytes_c2s=344 packets_s2c=8 packets_c2s=3
+raw burst profile=clean impl=mosh-rs run=8 ms=152.037 client_cpu_ms=1.826 server_cpu_ms=111.731 bytes_s2c=2075 bytes_c2s=349 packets_s2c=8 packets_c2s=3
+raw burst profile=clean impl=mosh-1.4.0 run=8 ms=131.098 client_cpu_ms=1.543 server_cpu_ms=105.333 bytes_s2c=1834 bytes_c2s=323 packets_s2c=7 packets_c2s=3
+raw burst profile=clean impl=mosh-1.4.0 run=9 ms=149.583 client_cpu_ms=1.764 server_cpu_ms=112.381 bytes_s2c=2086 bytes_c2s=334 packets_s2c=8 packets_c2s=3
+raw burst profile=clean impl=mosh-rs run=9 ms=171.570 client_cpu_ms=1.987 server_cpu_ms=115.628 bytes_s2c=2399 bytes_c2s=331 packets_s2c=9 packets_c2s=3
+== clean stream (load 6.07 6.66 6.23)
+raw stream profile=clean impl=mosh-rs window=1 secs=9.999 client_cpu_pct=0.693 server_cpu_pct=1.464 bps_s2c=10247 bps_c2s=1025 packets_s2c=498 packets_c2s=93
+raw stream profile=clean impl=mosh-1.4.0 window=1 secs=10.001 client_cpu_pct=0.677 server_cpu_pct=1.411 bps_s2c=10225 bps_c2s=1065 packets_s2c=496 packets_c2s=96
+raw stream profile=clean impl=mosh-rs window=2 secs=10.000 client_cpu_pct=0.727 server_cpu_pct=1.491 bps_s2c=10321 bps_c2s=1076 packets_s2c=496 packets_c2s=95
+raw stream profile=clean impl=mosh-1.4.0 window=2 secs=10.001 client_cpu_pct=0.701 server_cpu_pct=1.482 bps_s2c=10342 bps_c2s=1038 packets_s2c=498 packets_c2s=92
+raw stream profile=clean impl=mosh-rs window=3 secs=10.002 client_cpu_pct=0.690 server_cpu_pct=1.487 bps_s2c=10381 bps_c2s=1049 packets_s2c=498 packets_c2s=92
+raw stream profile=clean impl=mosh-1.4.0 window=3 secs=10.002 client_cpu_pct=0.696 server_cpu_pct=1.468 bps_s2c=10359 bps_c2s=1058 packets_s2c=496 packets_c2s=92
+raw stream profile=clean impl=mosh-rs window=4 secs=9.998 client_cpu_pct=0.692 server_cpu_pct=1.493 bps_s2c=10388 bps_c2s=1046 packets_s2c=498 packets_c2s=92
+raw stream profile=clean impl=mosh-1.4.0 window=4 secs=10.000 client_cpu_pct=0.671 server_cpu_pct=1.442 bps_s2c=10388 bps_c2s=1071 packets_s2c=499 packets_c2s=94
+raw stream profile=clean impl=mosh-rs window=5 secs=10.000 client_cpu_pct=0.674 server_cpu_pct=1.444 bps_s2c=10363 bps_c2s=1067 packets_s2c=497 packets_c2s=94
+raw stream profile=clean impl=mosh-1.4.0 window=5 secs=9.998 client_cpu_pct=0.694 server_cpu_pct=1.446 bps_s2c=10387 bps_c2s=1062 packets_s2c=497 packets_c2s=93
+raw stream profile=clean impl=mosh-rs window=6 secs=10.001 client_cpu_pct=0.686 server_cpu_pct=1.461 bps_s2c=10367 bps_c2s=1062 packets_s2c=497 packets_c2s=93
+raw stream profile=clean impl=mosh-1.4.0 window=6 secs=10.001 client_cpu_pct=0.670 server_cpu_pct=1.423 bps_s2c=10362 bps_c2s=1063 packets_s2c=497 packets_c2s=92
+raw stream profile=clean impl=mosh-rs done_on_screen_s=61.250
+raw stream profile=clean impl=mosh-1.4.0 done_on_screen_s=61.271
+== clean blackout (load 5.94 6.52 6.21)
+raw blackout profile=clean impl=mosh-rs run=0 ms=659.929
+raw blackout profile=clean impl=mosh-1.4.0 run=0 ms=980.362
+raw blackout profile=clean impl=mosh-rs run=1 ms=1437.482
+raw blackout profile=clean impl=mosh-1.4.0 run=1 ms=1807.409
+raw blackout profile=clean impl=mosh-rs run=2 ms=453.637
+raw blackout profile=clean impl=mosh-1.4.0 run=2 ms=818.734
+raw blackout profile=clean impl=mosh-rs run=3 ms=264.066
+raw blackout profile=clean impl=mosh-1.4.0 run=3 ms=283.961
+raw blackout profile=clean impl=mosh-rs run=4 ms=919.291
+raw blackout profile=clean impl=mosh-1.4.0 run=4 ms=930.042
+raw blackout profile=clean impl=mosh-rs run=5 ms=1446.963
+raw blackout profile=clean impl=mosh-1.4.0 run=5 ms=1463.277
+raw blackout profile=clean impl=mosh-rs run=6 ms=318.585
+raw blackout profile=clean impl=mosh-1.4.0 run=6 ms=1256.517
+raw blackout profile=clean impl=mosh-rs run=7 ms=595.999
+raw blackout profile=clean impl=mosh-1.4.0 run=7 ms=1539.753
+raw blackout profile=clean impl=mosh-rs run=8 ms=337.425
+raw blackout profile=clean impl=mosh-1.4.0 run=8 ms=296.653
+raw blackout profile=clean impl=mosh-rs run=9 ms=1233.535
+raw blackout profile=clean impl=mosh-1.4.0 run=9 ms=167.309
+raw blackout profile=clean impl=mosh-rs run=10 ms=33.146
+raw blackout profile=clean impl=mosh-1.4.0 run=10 ms=987.135
+raw blackout profile=clean impl=mosh-rs run=11 ms=1098.174
+raw blackout profile=clean impl=mosh-1.4.0 run=11 ms=1.308
+raw blackout profile=clean impl=mosh-rs run=12 ms=382.770
+raw blackout profile=clean impl=mosh-1.4.0 run=12 ms=802.132
+raw blackout profile=clean impl=mosh-rs run=13 ms=613.540
+raw blackout profile=clean impl=mosh-1.4.0 run=13 ms=1041.943
+raw blackout profile=clean impl=mosh-rs run=14 ms=1025.864
+raw blackout profile=clean impl=mosh-1.4.0 run=14 ms=1448.569
+raw blackout profile=clean impl=mosh-rs run=15 ms=517.528
+raw blackout profile=clean impl=mosh-1.4.0 run=15 ms=944.689
+== profile rtt300-loss15: netem delay 150ms loss 15% on every veth end (load 5.18 5.95 6.06)
+raw qdisc profile=rtt300-loss15 ns=moshbench-cli qdisc noqueue 0: dev lo root refcnt 2 
+raw qdisc profile=rtt300-loss15 ns=moshbench-cli qdisc netem 8025: dev mbc1 root refcnt 9 limit 1000 delay 150ms loss 15%
+raw qdisc profile=rtt300-loss15 ns=moshbench-cli qdisc netem 8027: dev mbc2 root refcnt 9 limit 1000 delay 150ms loss 15%
+raw qdisc profile=rtt300-loss15 ns=moshbench-srv qdisc noqueue 0: dev lo root refcnt 2 
+raw qdisc profile=rtt300-loss15 ns=moshbench-srv qdisc netem 8026: dev mbs1 root refcnt 9 limit 1000 delay 150ms loss 15%
+raw qdisc profile=rtt300-loss15 ns=moshbench-srv qdisc netem 8028: dev mbs2 root refcnt 9 limit 1000 delay 150ms loss 15%
+== rtt300-loss15 setup (load 5.18 5.95 6.06)
+raw setup profile=rtt300-loss15 impl=mosh-rs run=0 ms=9041.668
+raw setup profile=rtt300-loss15 impl=mosh-1.4.0 run=0 ms=10831.714
+raw setup profile=rtt300-loss15 impl=mosh-1.4.0 run=1 ms=6308.839
+raw setup profile=rtt300-loss15 impl=mosh-rs run=1 ms=6075.557
+raw setup profile=rtt300-loss15 impl=mosh-rs run=2 ms=4385.718
+raw setup profile=rtt300-loss15 impl=mosh-1.4.0 run=2 ms=8238.914
+raw setup profile=rtt300-loss15 impl=mosh-1.4.0 run=3 ms=9294.245
+raw setup profile=rtt300-loss15 impl=mosh-rs run=3 ms=5005.285
+raw setup profile=rtt300-loss15 impl=mosh-rs run=4 ms=11545.787
+raw setup profile=rtt300-loss15 impl=mosh-1.4.0 run=4 ms=10813.525
+raw setup profile=rtt300-loss15 impl=mosh-1.4.0 run=5 ms=15771.231
+raw setup profile=rtt300-loss15 impl=mosh-rs run=5 ms=9718.533
+raw setup profile=rtt300-loss15 impl=mosh-rs run=6 ms=6425.366
+raw setup profile=rtt300-loss15 impl=mosh-1.4.0 run=6 ms=5318.097
+raw setup profile=rtt300-loss15 impl=mosh-1.4.0 run=7 ms=11175.198
+raw setup profile=rtt300-loss15 impl=mosh-rs run=7 ms=7916.025
+raw setup profile=rtt300-loss15 impl=mosh-rs run=8 ms=9143.502
+raw setup profile=rtt300-loss15 impl=mosh-1.4.0 run=8 ms=7313.294
+raw setup profile=rtt300-loss15 impl=mosh-1.4.0 run=9 ms=5328.916
+raw setup profile=rtt300-loss15 impl=mosh-rs run=9 ms=10169.588
+== rtt300-loss15 keystroke (load 2.05 4.39 5.45)
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=0 ms=0.097
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=0 ms=0.080
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=1 ms=0.129
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=1 ms=0.072
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=2 ms=0.097
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=2 ms=0.093
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=3 ms=0.093
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=3 ms=0.097
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=4 ms=0.093
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=4 ms=0.095
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=5 ms=0.063
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=5 ms=0.055
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=6 ms=0.089
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=6 ms=0.069
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=7 ms=0.086
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=7 ms=0.080
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=8 ms=0.062
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=8 ms=0.060
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=9 ms=0.091
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=9 ms=0.075
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=10 ms=0.106
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=10 ms=0.067
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=11 ms=0.113
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=11 ms=0.091
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=12 ms=0.094
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=12 ms=0.077
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=13 ms=0.063
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=13 ms=0.091
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=14 ms=0.100
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=14 ms=0.077
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=15 ms=0.105
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=15 ms=0.064
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=16 ms=0.096
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=16 ms=0.075
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=17 ms=0.098
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=17 ms=0.075
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=18 ms=0.097
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=18 ms=0.067
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=19 ms=0.104
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=19 ms=0.075
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=20 ms=0.099
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=20 ms=0.083
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=21 ms=0.096
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=21 ms=0.068
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=22 ms=0.071
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=22 ms=0.056
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=23 ms=0.101
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=23 ms=0.081
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=24 ms=0.098
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=24 ms=0.076
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=25 ms=0.099
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=25 ms=0.079
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=26 ms=0.084
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=26 ms=0.079
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=27 ms=0.094
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=27 ms=0.077
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=28 ms=0.093
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=28 ms=0.072
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=29 ms=0.088
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=29 ms=0.078
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=30 ms=0.091
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=30 ms=0.082
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=31 ms=0.097
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=31 ms=0.072
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=32 ms=0.087
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=32 ms=0.106
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=33 ms=0.094
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=33 ms=0.075
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=34 ms=0.101
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=34 ms=0.084
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=35 ms=0.202
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=35 ms=0.090
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=36 ms=0.117
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=36 ms=0.085
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=37 ms=0.059
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=37 ms=0.096
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=38 ms=0.093
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=38 ms=0.069
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=39 ms=0.102
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=39 ms=0.084
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=40 ms=0.099
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=40 ms=0.085
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=41 ms=0.078
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=41 ms=0.076
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=42 ms=0.101
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=42 ms=0.088
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=43 ms=0.102
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=43 ms=0.065
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=44 ms=0.101
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=44 ms=2.261
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=45 ms=0.094
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=45 ms=0.090
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=46 ms=0.068
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=46 ms=0.068
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=47 ms=0.090
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=47 ms=0.086
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=48 ms=0.087
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=48 ms=0.079
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=49 ms=4.223
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=49 ms=0.717
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=50 ms=0.085
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=50 ms=0.074
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=51 ms=0.107
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=51 ms=0.086
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=52 ms=0.108
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=52 ms=0.086
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=53 ms=0.102
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=53 ms=0.069
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=54 ms=0.082
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=54 ms=0.072
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=55 ms=0.093
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=55 ms=0.070
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=56 ms=0.103
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=56 ms=0.059
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=57 ms=0.074
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=57 ms=0.071
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=58 ms=0.098
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=58 ms=0.079
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=59 ms=0.093
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=59 ms=0.058
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=60 ms=0.120
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=60 ms=0.073
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=61 ms=0.086
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=61 ms=0.069
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=62 ms=0.104
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=62 ms=0.061
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=63 ms=0.086
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=63 ms=0.081
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=64 ms=0.082
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=64 ms=0.070
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=65 ms=0.104
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=65 ms=0.082
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=66 ms=0.095
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=66 ms=0.082
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=67 ms=0.091
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=67 ms=0.083
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=68 ms=0.094
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=68 ms=0.074
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=69 ms=0.093
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=69 ms=0.062
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=70 ms=0.093
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=70 ms=0.076
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=71 ms=0.074
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=71 ms=0.065
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=72 ms=0.083
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=72 ms=0.080
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=73 ms=0.107
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=73 ms=0.085
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=74 ms=0.070
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=74 ms=0.073
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=75 ms=0.123
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=75 ms=0.085
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=76 ms=0.063
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=76 ms=0.065
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=77 ms=0.046
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=77 ms=0.062
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=78 ms=0.093
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=78 ms=0.072
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=79 ms=0.093
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=79 ms=0.058
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=80 ms=0.091
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=80 ms=0.085
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=81 ms=0.093
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=81 ms=0.069
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=82 ms=0.100
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=82 ms=0.077
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=83 ms=0.112
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=83 ms=0.087
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=84 ms=0.096
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=84 ms=0.074
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=85 ms=0.095
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=85 ms=0.063
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=86 ms=0.091
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=86 ms=0.049
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=87 ms=0.089
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=87 ms=0.063
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=88 ms=0.100
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=88 ms=0.080
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=89 ms=0.089
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=89 ms=0.071
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=90 ms=0.098
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=90 ms=0.073
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=91 ms=0.086
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=91 ms=0.080
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=92 ms=0.091
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=92 ms=0.088
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=93 ms=0.093
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=93 ms=0.078
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=94 ms=0.085
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=94 ms=0.080
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=95 ms=0.083
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=95 ms=0.051
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=96 ms=0.092
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=96 ms=0.054
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=97 ms=0.077
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=97 ms=0.079
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=98 ms=0.077
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=98 ms=0.076
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-1.4.0 key=99 ms=0.087
+raw keystroke profile=rtt300-loss15 predict=adaptive impl=mosh-rs key=99 ms=0.065
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=0 ms=616.347
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=0 ms=309.718
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=1 ms=309.847
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=1 ms=463.043
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=2 ms=309.835
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=2 ms=910.849
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=3 ms=309.857
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=3 ms=309.705
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=4 ms=784.406
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=4 ms=309.673
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=5 ms=309.813
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=5 ms=309.688
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=6 ms=309.757
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=6 ms=309.692
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=7 ms=309.816
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=7 ms=309.669
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=8 ms=460.190
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=8 ms=309.698
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=9 ms=309.797
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=9 ms=309.716
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=10 ms=309.789
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=10 ms=309.725
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=11 ms=309.762
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=11 ms=309.692
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=12 ms=459.998
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=12 ms=612.311
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=13 ms=309.725
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=13 ms=309.815
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=14 ms=309.854
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=14 ms=309.707
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=15 ms=309.725
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=15 ms=309.699
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=16 ms=309.779
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=16 ms=795.382
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=17 ms=461.112
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=17 ms=309.717
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=18 ms=309.800
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=18 ms=309.707
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=19 ms=309.713
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=19 ms=400.818
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=20 ms=309.757
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=20 ms=309.717
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=21 ms=309.800
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=21 ms=309.697
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=22 ms=461.153
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=22 ms=309.690
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=23 ms=309.753
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=23 ms=309.653
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=24 ms=309.776
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=24 ms=803.631
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=25 ms=309.886
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=25 ms=309.665
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=26 ms=385.881
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=26 ms=309.719
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=27 ms=309.707
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=27 ms=461.010
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=28 ms=309.756
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=28 ms=310.159
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=29 ms=309.769
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=29 ms=309.666
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=30 ms=309.724
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=30 ms=309.709
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=31 ms=309.716
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=31 ms=460.979
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=32 ms=712.233
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=32 ms=401.770
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=33 ms=309.808
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=33 ms=460.940
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=34 ms=309.773
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=34 ms=1058.104
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=35 ms=804.777
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=35 ms=309.709
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=36 ms=309.731
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=36 ms=309.623
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=37 ms=309.768
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=37 ms=460.913
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=38 ms=309.795
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=38 ms=309.750
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=39 ms=309.800
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=39 ms=309.688
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=40 ms=309.738
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=40 ms=309.632
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=41 ms=309.795
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=41 ms=1211.985
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=42 ms=309.824
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=42 ms=309.752
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=43 ms=460.962
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=43 ms=460.865
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=44 ms=309.766
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=44 ms=460.827
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=45 ms=309.834
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=45 ms=309.660
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=46 ms=309.797
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=46 ms=309.670
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=47 ms=309.717
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=47 ms=310.505
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=48 ms=309.758
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=48 ms=309.687
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=49 ms=309.800
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=49 ms=309.676
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=50 ms=309.779
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=50 ms=461.043
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=51 ms=310.457
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=51 ms=460.923
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=52 ms=309.830
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=52 ms=309.741
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=53 ms=461.143
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=53 ms=309.783
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=54 ms=1032.274
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=54 ms=541.720
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=55 ms=637.646
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=55 ms=464.269
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=56 ms=461.159
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=56 ms=310.239
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=57 ms=461.107
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=57 ms=309.716
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=58 ms=309.828
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=58 ms=309.858
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=59 ms=310.522
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=59 ms=461.019
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=60 ms=755.424
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=60 ms=309.688
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=61 ms=713.058
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=61 ms=309.922
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=62 ms=309.790
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=62 ms=461.863
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=63 ms=461.256
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=63 ms=461.161
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=64 ms=309.844
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=64 ms=311.502
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=65 ms=309.849
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=65 ms=461.061
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=66 ms=309.843
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=66 ms=309.702
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=67 ms=713.386
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=67 ms=309.772
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=68 ms=612.429
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=68 ms=309.680
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=69 ms=310.407
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=69 ms=311.125
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=70 ms=309.732
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=70 ms=309.709
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=71 ms=461.000
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=71 ms=460.952
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=72 ms=714.397
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=72 ms=460.957
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=73 ms=371.913
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=73 ms=309.730
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=74 ms=309.849
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=74 ms=309.703
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=75 ms=309.813
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=75 ms=461.047
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=76 ms=309.781
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=76 ms=309.651
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=77 ms=309.786
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=77 ms=612.289
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=78 ms=309.749
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=78 ms=461.012
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=79 ms=309.789
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=79 ms=309.682
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=80 ms=461.074
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=80 ms=461.043
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=81 ms=309.784
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=81 ms=309.780
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=82 ms=493.766
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=82 ms=460.991
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=83 ms=309.827
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=83 ms=309.719
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=84 ms=309.826
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=84 ms=309.708
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=85 ms=863.383
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=85 ms=309.657
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=86 ms=309.780
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=86 ms=309.725
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=87 ms=713.290
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=87 ms=459.912
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=88 ms=309.835
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=88 ms=309.631
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=89 ms=309.734
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=89 ms=461.017
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=90 ms=309.768
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=90 ms=309.658
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=91 ms=309.772
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=91 ms=309.733
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=92 ms=461.058
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=92 ms=460.844
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=93 ms=461.086
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=93 ms=309.694
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=94 ms=309.807
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=94 ms=309.705
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=95 ms=713.360
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=95 ms=612.147
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=96 ms=309.807
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=96 ms=309.678
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=97 ms=309.829
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=97 ms=309.741
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=98 ms=309.811
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=98 ms=309.756
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-1.4.0 key=99 ms=309.726
+raw keystroke profile=rtt300-loss15 predict=never impl=mosh-rs key=99 ms=776.349
+== rtt300-loss15 burst (load 2.05 3.13 4.66)
+raw burst profile=rtt300-loss15 impl=mosh-rs run=0 ms=461.223 client_cpu_ms=1.387 server_cpu_ms=127.373 bytes_s2c=437 bytes_c2s=580 packets_s2c=2 packets_c2s=5
+raw burst profile=rtt300-loss15 impl=mosh-1.4.0 run=0 ms=460.626 client_cpu_ms=0.883 server_cpu_ms=132.419 bytes_s2c=531 bytes_c2s=118 packets_s2c=3 packets_c2s=1
+raw burst profile=rtt300-loss15 impl=mosh-1.4.0 run=1 ms=544.829 client_cpu_ms=1.280 server_cpu_ms=131.954 bytes_s2c=365 bytes_c2s=606 packets_s2c=2 packets_c2s=5
+raw burst profile=rtt300-loss15 impl=mosh-rs run=1 ms=461.062 client_cpu_ms=1.087 server_cpu_ms=130.891 bytes_s2c=420 bytes_c2s=466 packets_s2c=2 packets_c2s=4
+raw burst profile=rtt300-loss15 impl=mosh-rs run=2 ms=552.102 client_cpu_ms=1.460 server_cpu_ms=132.480 bytes_s2c=1139 bytes_c2s=225 packets_s2c=6 packets_c2s=2
+raw burst profile=rtt300-loss15 impl=mosh-1.4.0 run=2 ms=460.977 client_cpu_ms=0.980 server_cpu_ms=130.105 bytes_s2c=409 bytes_c2s=435 packets_s2c=2 packets_c2s=4
+raw burst profile=rtt300-loss15 impl=mosh-1.4.0 run=3 ms=460.020 client_cpu_ms=1.110 server_cpu_ms=131.570 bytes_s2c=416 bytes_c2s=617 packets_s2c=3 packets_c2s=6
+raw burst profile=rtt300-loss15 impl=mosh-rs run=3 ms=460.970 client_cpu_ms=1.055 server_cpu_ms=134.056 bytes_s2c=446 bytes_c2s=575 packets_s2c=2 packets_c2s=5
+raw burst profile=rtt300-loss15 impl=mosh-rs run=4 ms=461.001 client_cpu_ms=1.091 server_cpu_ms=135.221 bytes_s2c=443 bytes_c2s=340 packets_s2c=2 packets_c2s=3
+raw burst profile=rtt300-loss15 impl=mosh-1.4.0 run=4 ms=460.888 client_cpu_ms=0.877 server_cpu_ms=137.021 bytes_s2c=404 bytes_c2s=472 packets_s2c=2 packets_c2s=4
+raw burst profile=rtt300-loss15 impl=mosh-1.4.0 run=5 ms=1332.420 client_cpu_ms=1.227 server_cpu_ms=136.248 bytes_s2c=651 bytes_c2s=569 packets_s2c=2 packets_c2s=5
+raw burst profile=rtt300-loss15 impl=mosh-rs run=5 ms=461.284 client_cpu_ms=0.546 server_cpu_ms=130.189 bytes_s2c=294 bytes_c2s=350 packets_s2c=2 packets_c2s=3
+raw burst profile=rtt300-loss15 impl=mosh-rs run=6 ms=1029.334 client_cpu_ms=1.165 server_cpu_ms=129.896 bytes_s2c=551 bytes_c2s=585 packets_s2c=2 packets_c2s=5
+raw burst profile=rtt300-loss15 impl=mosh-1.4.0 run=6 ms=460.826 client_cpu_ms=1.150 server_cpu_ms=133.683 bytes_s2c=555 bytes_c2s=460 packets_s2c=3 packets_c2s=4
+raw burst profile=rtt300-loss15 impl=mosh-1.4.0 run=7 ms=1689.488 client_cpu_ms=1.097 server_cpu_ms=130.834 bytes_s2c=533 bytes_c2s=446 packets_s2c=2 packets_c2s=4
+raw burst profile=rtt300-loss15 impl=mosh-rs run=7 ms=612.103 client_cpu_ms=0.984 server_cpu_ms=130.188 bytes_s2c=423 bytes_c2s=577 packets_s2c=2 packets_c2s=5
+raw burst profile=rtt300-loss15 impl=mosh-rs run=8 ms=461.374 client_cpu_ms=1.113 server_cpu_ms=134.158 bytes_s2c=580 bytes_c2s=349 packets_s2c=4 packets_c2s=3
+raw burst profile=rtt300-loss15 impl=mosh-1.4.0 run=8 ms=460.823 client_cpu_ms=0.826 server_cpu_ms=132.623 bytes_s2c=403 bytes_c2s=560 packets_s2c=2 packets_c2s=5
+raw burst profile=rtt300-loss15 impl=mosh-1.4.0 run=9 ms=755.433 client_cpu_ms=1.081 server_cpu_ms=140.575 bytes_s2c=926 bytes_c2s=580 packets_s2c=3 packets_c2s=5
+raw burst profile=rtt300-loss15 impl=mosh-rs run=9 ms=611.030 client_cpu_ms=1.222 server_cpu_ms=131.059 bytes_s2c=797 bytes_c2s=557 packets_s2c=4 packets_c2s=5
+== rtt300-loss15 stream (load 1.50 2.86 4.50)
+raw stream profile=rtt300-loss15 impl=mosh-rs window=1 secs=10.000 client_cpu_pct=0.171 server_cpu_pct=0.385 bps_s2c=1971 bps_c2s=495 packets_s2c=54 packets_c2s=45
+raw stream profile=rtt300-loss15 impl=mosh-1.4.0 window=1 secs=10.000 client_cpu_pct=0.177 server_cpu_pct=0.377 bps_s2c=1948 bps_c2s=503 packets_s2c=53 packets_c2s=46
+raw stream profile=rtt300-loss15 impl=mosh-rs window=2 secs=10.000 client_cpu_pct=0.189 server_cpu_pct=0.438 bps_s2c=2184 bps_c2s=511 packets_s2c=61 packets_c2s=48
+raw stream profile=rtt300-loss15 impl=mosh-1.4.0 window=2 secs=10.000 client_cpu_pct=0.190 server_cpu_pct=0.410 bps_s2c=2183 bps_c2s=500 packets_s2c=59 packets_c2s=46
+raw stream profile=rtt300-loss15 impl=mosh-rs window=3 secs=10.000 client_cpu_pct=0.176 server_cpu_pct=0.380 bps_s2c=2149 bps_c2s=539 packets_s2c=57 packets_c2s=47
+raw stream profile=rtt300-loss15 impl=mosh-1.4.0 window=3 secs=10.000 client_cpu_pct=0.168 server_cpu_pct=0.376 bps_s2c=2033 bps_c2s=464 packets_s2c=53 packets_c2s=41
+raw stream profile=rtt300-loss15 impl=mosh-rs window=4 secs=10.000 client_cpu_pct=0.202 server_cpu_pct=0.383 bps_s2c=2404 bps_c2s=646 packets_s2c=65 packets_c2s=57
+raw stream profile=rtt300-loss15 impl=mosh-1.4.0 window=4 secs=10.000 client_cpu_pct=0.165 server_cpu_pct=0.331 bps_s2c=2114 bps_c2s=485 packets_s2c=54 packets_c2s=42
+raw stream profile=rtt300-loss15 impl=mosh-rs window=5 secs=10.000 client_cpu_pct=0.166 server_cpu_pct=0.374 bps_s2c=2151 bps_c2s=465 packets_s2c=56 packets_c2s=41
+raw stream profile=rtt300-loss15 impl=mosh-1.4.0 window=5 secs=10.000 client_cpu_pct=0.188 server_cpu_pct=0.317 bps_s2c=2212 bps_c2s=582 packets_s2c=59 packets_c2s=52
+raw stream profile=rtt300-loss15 impl=mosh-rs window=6 secs=10.000 client_cpu_pct=0.161 server_cpu_pct=0.408 bps_s2c=2059 bps_c2s=539 packets_s2c=55 packets_c2s=47
+raw stream profile=rtt300-loss15 impl=mosh-1.4.0 window=6 secs=10.000 client_cpu_pct=0.181 server_cpu_pct=0.337 bps_s2c=2181 bps_c2s=511 packets_s2c=57 packets_c2s=45
+raw stream profile=rtt300-loss15 impl=mosh-rs done_on_screen_s=61.043
+raw stream profile=rtt300-loss15 impl=mosh-1.4.0 done_on_screen_s=61.043
+== rtt300-loss15 blackout (load 0.85 2.44 4.25)
+raw blackout profile=rtt300-loss15 impl=mosh-rs run=0 ms=895.969
+raw blackout profile=rtt300-loss15 impl=mosh-1.4.0 run=0 ms=553.980
+raw blackout profile=rtt300-loss15 impl=mosh-rs run=1 ms=1467.061
+raw blackout profile=rtt300-loss15 impl=mosh-1.4.0 run=1 ms=1171.232
+raw blackout profile=rtt300-loss15 impl=mosh-rs run=2 ms=1049.838
+raw blackout profile=rtt300-loss15 impl=mosh-1.4.0 run=2 ms=1050.234
+raw blackout profile=rtt300-loss15 impl=mosh-rs run=3 ms=478.125
+raw blackout profile=rtt300-loss15 impl=mosh-1.4.0 run=3 ms=577.666
+raw blackout profile=rtt300-loss15 impl=mosh-rs run=4 ms=700.760
+raw blackout profile=rtt300-loss15 impl=mosh-1.4.0 run=4 ms=1642.220
+raw blackout profile=rtt300-loss15 impl=mosh-rs run=5 ms=442.698
+raw blackout profile=rtt300-loss15 impl=mosh-1.4.0 run=5 ms=2250.735
+raw blackout profile=rtt300-loss15 impl=mosh-rs run=6 ms=2980.417
+raw blackout profile=rtt300-loss15 impl=mosh-1.4.0 run=6 ms=1976.160
+raw blackout profile=rtt300-loss15 impl=mosh-rs run=7 ms=959.445
+raw blackout profile=rtt300-loss15 impl=mosh-1.4.0 run=7 ms=5132.177
+raw blackout profile=rtt300-loss15 impl=mosh-rs run=8 ms=600.827
+raw blackout profile=rtt300-loss15 impl=mosh-1.4.0 run=8 ms=1762.003
+raw blackout profile=rtt300-loss15 impl=mosh-rs run=9 ms=203.789
+raw blackout profile=rtt300-loss15 impl=mosh-1.4.0 run=9 ms=533.601
+raw blackout profile=rtt300-loss15 impl=mosh-rs run=10 ms=421.092
+raw blackout profile=rtt300-loss15 impl=mosh-1.4.0 run=10 ms=741.971
+raw blackout profile=rtt300-loss15 impl=mosh-rs run=11 ms=3095.562
+raw blackout profile=rtt300-loss15 impl=mosh-1.4.0 run=11 ms=435.520
+raw blackout profile=rtt300-loss15 impl=mosh-rs run=12 ms=1548.350
+raw blackout profile=rtt300-loss15 impl=mosh-1.4.0 run=12 ms=1896.679
+raw blackout profile=rtt300-loss15 impl=mosh-rs run=13 ms=742.175
+raw blackout profile=rtt300-loss15 impl=mosh-1.4.0 run=13 ms=1407.832
+raw blackout profile=rtt300-loss15 impl=mosh-rs run=14 ms=1513.071
+raw blackout profile=rtt300-loss15 impl=mosh-1.4.0 run=14 ms=1279.409
+raw blackout profile=rtt300-loss15 impl=mosh-rs run=15 ms=1652.020
+raw blackout profile=rtt300-loss15 impl=mosh-1.4.0 run=15 ms=548.384
