@@ -2,13 +2,15 @@
 # Built by scripts/build-linux-packages.sh from an extracted Linux release
 # archive (static musl binaries, so the packages depend on no libraries).
 # That script runs nfpm in a staging folder that holds the archive's files
-# (bin/, man/ with gzipped pages, LICENSE, README.md, debian-copyright) and
+# (bin/, man/ with gzipped pages, bash-completion/, LICENSE, README.md,
+# debian-copyright) and
 # sets ARCH (amd64 or arm64; nfpm writes x86_64 or aarch64 into the .rpm)
 # and VERSION (e.g. 0.1.5).
 #
 # The package is named mosh-rs, not mosh, so it is never taken for the
 # distribution's mosh package or upgraded over it. Both install
-# /usr/bin/mosh, mosh-client and mosh-server and their man pages, so the
+# /usr/bin/mosh, mosh-client and mosh-server, their man pages and the bash
+# completion, so the
 # package conflicts with mosh: apt and dnf refuse to install one while the
 # other is installed, instead of overwriting its files. There is no
 # Replaces (deb) or Obsoletes (rpm): those would let the package manager
@@ -70,6 +72,11 @@ contents:
       mode: 0644
   - src: man/mosh-server.1.gz
     dst: /usr/share/man/man1/mosh-server.1.gz
+    file_info:
+      mode: 0644
+
+  - src: bash-completion/mosh
+    dst: /usr/share/bash-completion/completions/mosh
     file_info:
       mode: 0644
 

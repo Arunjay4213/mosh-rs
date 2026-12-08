@@ -16,7 +16,8 @@ BuildRequires:  cargo >= 1.89
 BuildRequires:  rust >= 1.89
 BuildRequires:  gcc
 Recommends:     openssh-clients
-# Both install /usr/bin/mosh, mosh-client, mosh-server and their man pages.
+# Both install /usr/bin/mosh, mosh-client, mosh-server, their man pages and
+# the bash completion.
 Provides:       mosh
 Conflicts:      mosh
 
@@ -38,6 +39,7 @@ cargo build --release --locked -p mosh
 %install
 install -Dm0755 -t %{buildroot}%{_bindir} target/release/mosh target/release/mosh-client target/release/mosh-server
 install -Dm0644 -t %{buildroot}%{_mandir}/man1 man/mosh.1 man/mosh-client.1 man/mosh-server.1
+install -Dm0644 -t %{buildroot}%{bash_completions_dir} conf/bash-completion/completions/mosh
 
 %check
 %{buildroot}%{_bindir}/mosh --version | grep -q '^mosh-rs %{version} '
@@ -51,6 +53,7 @@ install -Dm0644 -t %{buildroot}%{_mandir}/man1 man/mosh.1 man/mosh-client.1 man/
 %{_mandir}/man1/mosh.1*
 %{_mandir}/man1/mosh-client.1*
 %{_mandir}/man1/mosh-server.1*
+%{bash_completions_dir}/mosh
 
 %changelog
 * Tue Dec 08 2026 Arunjay Agrawal <79047171+Arunjay4213@users.noreply.github.com> - 0.1.5-1

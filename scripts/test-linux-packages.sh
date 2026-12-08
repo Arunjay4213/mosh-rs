@@ -61,6 +61,21 @@ start() { # start NAME: a container from $image that stays up
         -v "$pkgdir:/pkg:ro" "${extra[@]}" "$image" sleep infinity >/dev/null
 }
 run() { docker exec "$@"; }
+# retry CONTAINER REFRESH COMMAND...: run COMMAND quietly, up to three times,
+# running REFRESH in the container between tries. Mirrors sometimes serve
+# metadata that fails its checksum for a minute (Fedora, 2026-12-08).
+retry() {
+    local c=$1 refresh=$2 i
+    shift 2
+    for i in 1 2 3; do
+        quiet "$@" && return 0
+        [ $i = 3 ] && break
+        echo "retrying after a failed install ($i of 3)"
+        run "$c" sh -c "$refresh" > /dev/null 2>&1 || true
+        sleep 10
+    done
+    return 1
+}
 # Run a command and show its output only if it fails.
 quiet() {
     local log
@@ -84,17 +99,18 @@ detect() {
             fi'
         run "$1" sh -c 'apt-get update -qq'
         install_local() { run -e DEBIAN_FRONTEND=noninteractive "$1" apt-get install -y -qq "/pkg/$pkg"; }
-        install_deps() { local c=$1; shift; quiet run -e DEBIAN_FRONTEND=noninteractive "$c" apt-get install -y -qq "$@"; }
+        install_deps() { local c=$1; shift; retry "$c" 'apt-get update -qq' run -e DEBIAN_FRONTEND=noninteractive "$c" apt-get install -y -qq "$@"; }
         remove_pkg() { run -e DEBIAN_FRONTEND=noninteractive "$1" apt-get purge -y -qq mosh-rs; }
         list_files() { run "$1" dpkg -L mosh-rs; }
-        is_installed() { run "$1" dpkg -s "$2" 2>/dev/null | grep -q '^Status: install ok installed'; }
+        # shellcheck disable=SC2016 # ${Status} is a dpkg-query field, not a shell variable
+        is_installed() { [ "$(run "$1" dpkg-query -W -f '${Status}' "$2" 2>/dev/null)" = "install ok installed" ]; }
         sshd_pkgs=(openssh-server) client_pkgs=(tmux man-db)
     elif run "$1" sh -c 'command -v dnf' >/dev/null; then
         kind=rpm pkg=$rpm
         # The Fedora container image sets tsflags=nodocs; a normal install has docs.
         run "$1" sh -c 'sed -i "/^tsflags=nodocs/d" /etc/dnf/dnf.conf'
         install_local() { run "$1" dnf install -y -q "/pkg/$pkg"; }
-        install_deps() { local c=$1; shift; quiet run "$c" dnf install -y -q "$@"; }
+        install_deps() { local c=$1; shift; retry "$c" 'dnf clean metadata' run "$c" dnf install -y -q "$@"; }
         remove_pkg() { run "$1" dnf remove -y -q mosh-rs; }
         list_files() { run "$1" rpm -ql mosh-rs; }
         is_installed() { run "$1" rpm -q "$2" >/dev/null 2>&1; }
@@ -116,17 +132,23 @@ for image in "${images[@]}"; do
     detect "$c"
     echo "== 1. install $pkg in a clean $image container"
     install_local "$c" | tail -3 || fail "installing $pkg"
-    run "$c" mosh --version | head -1
-    run "$c" mosh --version | head -1 | grep -q '^mosh-rs ' || fail "mosh --version is not mosh-rs"
-    run "$c" mosh-server --version | head -1
+    v=$(run "$c" mosh --version 2>&1 || true)
+    echo "${v%%$'\n'*}"
+    [[ $v == "mosh-rs "* ]] || fail "mosh --version is not mosh-rs"
+    run "$c" mosh-server --version | sed -n 1p
     colors=$(run -e TERM=xterm-256color "$c" mosh-client -c)
     echo "mosh-client -c: $colors"
     [ "$colors" = 256 ] || fail "mosh-client -c printed $colors"
     install_deps "$c" "${client_pkgs[@]}"
     run -e MANWIDTH=80 "$c" man mosh 2>&1 | sed -n '1,4p;/--scrollback$/,/^$/p' | head -16 || true
-    run -e MANWIDTH=80 "$c" man mosh 2>/dev/null | grep -q 'mosh-rs/issues' || fail "man mosh is not the mosh-rs page"
-    run -e MANWIDTH=80 "$c" man mosh-server 2>/dev/null | grep -q -- '--scrollback MIB' || fail "man mosh-server lacks --scrollback"
+    # Read each page whole before searching it: with `man | grep -q` and
+    # pipefail, grep's early exit can kill man with SIGPIPE.
+    page=$(run -e MANWIDTH=80 "$c" man mosh 2>/dev/null || true)
+    grep -q 'mosh-rs/issues' <<< "$page" || fail "man mosh is not the mosh-rs page"
+    page=$(run -e MANWIDTH=80 "$c" man mosh-server 2>/dev/null || true)
+    grep -q -- '--scrollback MIB' <<< "$page" || fail "man mosh-server lacks --scrollback"
     run "$c" man -w mosh-client
+    run "$c" bash -c '. /usr/share/bash-completion/completions/mosh && complete -p mosh' || fail "no bash completion for mosh"
 
     echo "== 2. session: mosh --scrollback from $c to $s (sshd and the package installed)"
     start "$s"
@@ -157,7 +179,7 @@ for image in "${images[@]}"; do
     rc=$(run "$c" cat /tmp/mosh-exit 2>/dev/null || echo "MOSH_EXIT=none (timed out)")
     echo "$rc"
     [ "$rc" = MOSH_EXIT=0 ] || fail "mosh session: $rc"
-    echo "$pane" | grep -q "SESSION-MARKER .*mosh-server (mosh-rs" ||
+    grep -q "SESSION-MARKER .*mosh-server (mosh-rs" <<< "$pane" ||
         fail "the remote command's output did not reach the client"
     docker rm -f "$s" >/dev/null
 
@@ -176,7 +198,7 @@ for image in "${images[@]}"; do
     start "$x"
     detect "$x"
     install_deps "$x" mosh
-    run "$x" mosh --version 2>&1 | head -1
+    run "$x" mosh --version 2>&1 | sed -n 1p
     if [ "$kind" = deb ]; then
         echo "-- apt-get install /pkg/$pkg (no -y; the prompt gets no answer)"
         run -e DEBIAN_FRONTEND=noninteractive "$x" apt-get install "/pkg/$pkg" < /dev/null 2>&1 | grep -v '^\(Reading\|Building\)' && fail "apt-get installed mosh-rs without asking"
@@ -191,7 +213,7 @@ for image in "${images[@]}"; do
     fi
     is_installed "$x" mosh || fail "the distribution's mosh is no longer installed"
     is_installed "$x" mosh-rs && fail "mosh-rs got installed next to mosh"
-    v=$(run "$x" mosh --version 2>&1 | head -1)
+    v=$(run "$x" mosh --version 2>&1 | sed -n 1p)
     echo "after: mosh --version: $v"
     case $v in mosh-rs*) fail "mosh is now mosh-rs" ;; mosh*) ;; *) fail "mosh no longer runs" ;; esac
     docker rm -f "$x" >/dev/null

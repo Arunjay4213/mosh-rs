@@ -150,27 +150,46 @@ It is maintained outside this project, so it can lag behind the latest release.
 ### Linux archives (x86_64 and arm64)
 
 The archives hold static binaries for `mosh`, `mosh-client`, and `mosh-server`.
-The script below picks the archive from `uname -m`, which prints `x86_64` or `aarch64`.
+There are Linux builds for x86_64 and for 64-bit ARM (aarch64, arm64) only.
+On other CPUs, including 32-bit ARM such as 32-bit Raspberry Pi OS, build from source [with cargo](#with-cargo).
+
+The commands below pick the archive from `uname -m` and stop at the first step that fails, so nothing is installed if the download or the checksum check fails:
 
 ```sh
-v=v0.1.4; t=$(uname -m)-unknown-linux-musl
-curl -LO https://github.com/Arunjay4213/mosh-rs/releases/download/$v/mosh-rs-$v-$t.tar.gz
-curl -LO https://github.com/Arunjay4213/mosh-rs/releases/download/$v/mosh-rs-$v-$t.tar.gz.sha256
-sha256sum -c mosh-rs-$v-$t.tar.gz.sha256
-tar xzf mosh-rs-$v-$t.tar.gz
-sudo install mosh-rs-$v-$t/mosh mosh-rs-$v-$t/mosh-client mosh-rs-$v-$t/mosh-server /usr/local/bin/
+v=v0.1.4; m=$(uname -m)
+case $m in x86_64 | aarch64) t=$m-unknown-linux-musl ;; *) t=; echo "no mosh-rs build for $m" ;; esac
+[ -n "$t" ] &&
+curl -fLO https://github.com/Arunjay4213/mosh-rs/releases/download/$v/mosh-rs-$v-$t.tar.gz &&
+curl -fLO https://github.com/Arunjay4213/mosh-rs/releases/download/$v/mosh-rs-$v-$t.tar.gz.sha256 &&
+sha256sum -c mosh-rs-$v-$t.tar.gz.sha256 &&
+tar xzf mosh-rs-$v-$t.tar.gz &&
+sudo install mosh-rs-$v-$t/mosh mosh-rs-$v-$t/mosh-client mosh-rs-$v-$t/mosh-server /usr/local/bin/ &&
 mosh --version   # prints "mosh-rs 0.1.4"
 ```
 
-If you don't have sudo, install into a directory on your `PATH` that you own, such as `~/.local/bin`.
-An archive built for the wrong CPU fails on every program with "cannot execute binary file: Exec format error".
+From v0.1.5 the archives also hold the man pages in `man/` and the bash completion in `bash-completion/mosh`.
+Install them with `sudo install -m 644 mosh-rs-$v-$t/man/*.1 /usr/local/share/man/man1/` and `sudo install -m 644 mosh-rs-$v-$t/bash-completion/mosh /usr/local/share/bash-completion/completions/`.
 
-From v0.1.5 the archives also hold the man pages in `man/`; copy them with `sudo install -m 644 mosh-rs-$v-$t/man/*.1 /usr/local/share/man/man1/`.
+If you don't have sudo, install the programs into a directory you own that is on your `PATH`, such as `~/.local/bin`.
+On a remote host that has `mosh-server` only there, `mosh` cannot find it, because ssh runs the server in a non-interactive shell whose `PATH` does not include `~/.local/bin`, and the session fails with "mosh-server: command not found".
+Give the launcher the path instead: `mosh --server=~/.local/bin/mosh-server host`.
+The remote shell expands the `~`, so it works with or without quotes around the path.
 
 ### macOS (Apple silicon and Intel)
 
-Download `mosh-rs-v0.1.4-aarch64-apple-darwin.tar.gz` and install it the same way, with `shasum -a 256 -c` in place of `sha256sum -c`.
-Intel Macs use `mosh-rs-v0.1.5-x86_64-apple-darwin.tar.gz`, which first ships with v0.1.5.
+The Apple silicon build is in v0.1.4, and the Intel build (`x86_64-apple-darwin`) first ships with v0.1.5.
+The commands stop at the first step that fails:
+
+```sh
+v=v0.1.4; t=aarch64-apple-darwin   # Intel Macs, from v0.1.5: t=x86_64-apple-darwin
+curl -fLO https://github.com/Arunjay4213/mosh-rs/releases/download/$v/mosh-rs-$v-$t.tar.gz &&
+curl -fLO https://github.com/Arunjay4213/mosh-rs/releases/download/$v/mosh-rs-$v-$t.tar.gz.sha256 &&
+shasum -a 256 -c mosh-rs-$v-$t.tar.gz.sha256 &&
+tar xzf mosh-rs-$v-$t.tar.gz &&
+sudo install mosh-rs-$v-$t/mosh mosh-rs-$v-$t/mosh-client mosh-rs-$v-$t/mosh-server /usr/local/bin/ &&
+mosh --version   # prints "mosh-rs 0.1.4"
+```
+
 The v0.1.0 macOS `mosh` launcher could not connect ("Did not find remote IP address"), because it read the address family at the Linux position of a C socket address.
 v0.1.1 fixes this, and the v0.1.1 release archive was used for a real session from an Apple silicon Mac to a Linux server ([INTERVENTIONS.md](INTERVENTIONS.md)).
 The v0.1.0 `mosh-server` was verified on macOS separately, with a Linux client running a full session against it.
@@ -181,13 +200,15 @@ v0.1.4 has only an x86_64 build.
 It also runs on Windows on Arm through the x64 emulation built into Windows 11, and that is how the hand tests below were run, on an ARM64 Windows 11 laptop.
 From v0.1.5 there is also a native ARM64 build, `mosh-rs-v0.1.5-aarch64-pc-windows-msvc.zip`, which installs the same way.
 
-In PowerShell, download the zip and its checksum, compare the hashes, and unzip:
+In PowerShell, download the zip and its checksum, compare the hashes, and unzip.
+`$ErrorActionPreference = "Stop"` makes a failed download stop the commands, and a wrong hash stops them before the zip is unpacked:
 
 ```powershell
-$f = "mosh-rs-v0.1.4-x86_64-pc-windows-msvc"
+$ErrorActionPreference = "Stop"
+$f = "mosh-rs-v0.1.4-x86_64-pc-windows-msvc"   # Windows on Arm, from v0.1.5: aarch64-pc-windows-msvc
 Invoke-WebRequest "https://github.com/Arunjay4213/mosh-rs/releases/download/v0.1.4/$f.zip" -OutFile "$f.zip"
 Invoke-WebRequest "https://github.com/Arunjay4213/mosh-rs/releases/download/v0.1.4/$f.zip.sha256" -OutFile "$f.zip.sha256"
-(Get-FileHash "$f.zip" -Algorithm SHA256).Hash.ToLower() -eq (Get-Content "$f.zip.sha256").Split(" ")[0]   # must print True
+if ((Get-FileHash "$f.zip" -Algorithm SHA256).Hash.ToLower() -ne (Get-Content "$f.zip.sha256").Split(" ")[0]) { throw "checksum mismatch for $f.zip" }
 Expand-Archive "$f.zip" -DestinationPath .
 cd $f
 .\mosh.exe --version   # prints "mosh-rs 0.1.4"
@@ -205,13 +226,17 @@ The escape key is Ctrl-^, which you type as Ctrl+6 in Windows Terminal (Ctrl+6 t
 ### With cargo
 
 The package is on crates.io as [`mosh`](https://crates.io/crates/mosh).
-With Rust 1.89 or later, this builds it and installs `mosh`, `mosh-client`, and `mosh-server` into `~/.cargo/bin`:
+With Rust 1.89 or later, this builds it and installs `mosh`, `mosh-client`, and `mosh-server` into `~/.cargo/bin`.
+Rust links through the system C toolchain, so you also need a C linker: `cc` from `build-essential` on Debian and Ubuntu, `gcc` on Fedora, the Xcode Command Line Tools on macOS, or the Visual Studio C++ build tools on Windows.
 
 ```sh
 cargo install --locked mosh
 ```
 
 Do not run `cargo install mosh-rs`: the crate named `mosh-rs` on crates.io is an unrelated project.
+
+To build a specific commit, use `cargo install --locked --git https://github.com/Arunjay4213/mosh-rs --tag v0.1.4 mosh`.
+On Windows the installed `mosh-server.exe` only prints that the server is not supported there (see [Windows](#windows)).
 
 From v0.1.5, [cargo-binstall](https://github.com/cargo-bins/cargo-binstall) installs the pre-built release binaries instead of compiling them:
 
@@ -220,8 +245,6 @@ cargo binstall mosh
 ```
 
 It downloads the release archive for your platform from this repository's releases page and installs `mosh`, `mosh-client`, and `mosh-server` (on Windows, `mosh.exe` and `mosh-client.exe`) into `~/.cargo/bin`.
-To build a specific commit, use `cargo install --locked --git https://github.com/Arunjay4213/mosh-rs --tag v0.1.4 mosh`.
-On Windows the installed `mosh-server.exe` only prints that the server is not supported there (see [Windows](#windows)).
 
 ### From source
 

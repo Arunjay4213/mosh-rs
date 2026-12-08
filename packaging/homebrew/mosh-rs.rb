@@ -33,6 +33,7 @@ class MoshRs < Formula
   def install
     bin.install "mosh", "mosh-client", "mosh-server"
     man1.install "man/mosh.1", "man/mosh-client.1", "man/mosh-server.1"
+    bash_completion.install "bash-completion/mosh"
   end
 
   test do

@@ -125,8 +125,9 @@ jobs:
           fi
           cp LICENSE README.md "$name/"
           if [ "${{ matrix.archive }}" = "tar.gz" ]; then
-            mkdir "$name/man"
+            mkdir "$name/man" "$name/bash-completion"
             cp man/mosh.1 man/mosh-client.1 man/mosh-server.1 "$name/man/"
+            cp conf/bash-completion/completions/mosh "$name/bash-completion/mosh"
           fi
           if [ "${{ matrix.archive }}" = "zip" ]; then
             7z a "$name.zip" "$name"
