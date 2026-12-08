@@ -226,9 +226,9 @@ impl FragmentAssembly {
 
         let mut encoded = Vec::new();
         /* positive: get_assembly is only called after add_fragment set a total */
-        for i in 0..self.fragments_total as usize {
-            assert!(self.fragments[i].initialized);
-            encoded.extend_from_slice(&self.fragments[i].contents);
+        for fragment in &self.fragments[..self.fragments_total as usize] {
+            assert!(fragment.initialized);
+            encoded.extend_from_slice(&fragment.contents);
         }
 
         /* upstream: fatal_assert( ret.ParseFromString( ... ) ); an error here */

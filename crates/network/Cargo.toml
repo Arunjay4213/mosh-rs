@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 readme.workspace = true
 description = "State Synchronization Protocol, AES-128-OCB crypto and UDP transport of mosh-rs, a Rust port of mosh (the mobile shell)"
 keywords = ["mosh", "ssp", "udp", "ocb", "protocol"]
