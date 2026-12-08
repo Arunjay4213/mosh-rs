@@ -397,6 +397,9 @@ Notes:
 - Where several runs were taken, the number is the median.
   `tools/bench` prints the full output, including p90 values and per-run times.
 
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md) compares the two over networks shaped by the kernel (tc netem: 50-300 ms round trips, jitter, 5% and 15% loss, 1 Mbit/s), with the method, every table and the raw data.
+In short: keystroke latency, burst and blackout recovery times are the same; mosh-rs uses less CPU (mosh-server 19-30% less on streaming output up to 100 ms RTT) and its launcher saves about 66 ms per connection; it sends 4-5% more bytes when the screen scrolls continuously, mostly because of the OSC 8 hyperlink support of mosh master, which mosh-rs ports.
+
 ## How it works
 
 A mosh session has four layers, and mosh-rs ports each one from upstream.

@@ -1,0 +1,36 @@
+machine: 8 cpus, Neoverse-V1, aarch64 kernel 7.0.0-1018-aws
+commit:  c1e28f4 (with uncommitted changes)
+mosh-rs: /home/ubuntu/moshbench-aa (binary_size: /home/ubuntu/moshbench-aa)
+mosh 1.4.0: /usr/bin/mosh-client, /usr/bin/mosh-server
+mode:    --netem profiles clean,rtt300-loss15; keys 100 per cell; runs setup 10, burst 10, blackout 16; stream 60 s
+load:    7.77 7.19 6.29 at the start
+load:    9.02 5.36 4.90 at the end
+
+metric                                             samples  mosh-rs            mosh 1.4.0         verdict
+-------------------------------------------------  -------  -----------------  -----------------  -----------------------------------------
+clean setup: mosh launcher to first frame          10+10    496.1 / 507.9 ms   463.6 / 501.9 ms   same (diff +32.5, 95% CI -6.17..+42.0)
+clean keystroke, predict=adaptive                  100+100  9.78 / 11.1 ms     9.78 / 11.7 ms     same (diff +0.00, 95% CI -0.04..+0.03)
+clean keystroke, predict=never                     100+100  9.74 / 9.97 ms     9.73 / 10.2 ms     same (diff +0.01, 95% CI -0.02..+0.03)
+clean burst: 100000 lines until on screen          10+10    131.2 / 152.5 ms   149.6 / 154.6 ms   same (diff -18.4, 95% CI -20.9..+19.4)
+clean burst: client CPU                            10+10    1.66 / 1.83 ms     1.73 / 1.80 ms     same (diff -0.07, 95% CI -0.20..+0.09)
+clean burst: server CPU                            10+10    106.8 / 111.7 ms   106.9 / 109.1 ms   same (diff -0.15, 95% CI -2.00..+2.37)
+clean burst: bytes server to client                10+10    1898 / 2075 B      2047 / 2140 B      same (diff -149.0, 95% CI -401.0..+175.0)
+clean burst: bytes client to server                10+10    342.0 / 349.0 B    341.0 / 367.0 B    same (diff +1.00, 95% CI -10.0..+19.0)
+clean stream: client CPU                           6+6      0.69 / 0.73 %      0.68 / 0.70 %      same (diff +0.01, 95% CI -0.01..+0.02)
+clean stream: server CPU                           6+6      1.46 / 1.49 %      1.44 / 1.48 %      same (diff +0.02, 95% CI -0.01..+0.08)
+clean stream: server to client                     6+6      10363 / 10388 B/s  10359 / 10388 B/s  same (diff +4.21, 95% CI -111.6..+142.3)
+clean stream: client to server                     6+6      1049 / 1076 B/s    1062 / 1071 B/s    same (diff -13.0, 95% CI -36.3..+12.5)
+clean blackout 10 s: restore to screen             16+16    596.0 / 1437 ms    944.7 / 1540 ms    same (diff -348.7, 95% CI -660.5..+207.1)
+rtt300-loss15 setup: mosh launcher to first frame  10+10    7916 / 10170 ms    8239 / 11175 ms    same (diff -322.9, 95% CI -4738..+2835)
+rtt300-loss15 keystroke, predict=adaptive          100+100  0.09 / 0.10 ms     0.08 / 0.11 ms     same (diff +0.00, 95% CI -0.01..+0.01)
+rtt300-loss15 keystroke, predict=never             100+100  309.8 / 612.1 ms   309.8 / 637.6 ms   same (diff +0.01, 95% CI -0.04..+0.06)
+rtt300-loss15 burst: 100000 lines until on screen  10+10    461.3 / 612.1 ms   460.9 / 1332 ms    same (diff +0.40, 95% CI -294.1..+150.1)
+rtt300-loss15 burst: client CPU                    10+10    1.09 / 1.39 ms     1.08 / 1.23 ms     same (diff +0.01, 95% CI -0.10..+0.28)
+rtt300-loss15 burst: server CPU                    10+10    130.9 / 134.2 ms   132.4 / 137.0 ms   same (diff -1.53, 95% CI -5.36..+1.65)
+rtt300-loss15 burst: bytes server to client        10+10    443.0 / 797.0 B    416.0 / 651.0 B    same (diff +27.0, 95% CI -112.0..+164.0)
+rtt300-loss15 burst: bytes client to server        10+10    466.0 / 580.0 B    472.0 / 606.0 B    same (diff -6.00, 95% CI -229.0..+129.0)
+rtt300-loss15 stream: client CPU                   6+6      0.17 / 0.20 %      0.18 / 0.19 %      same (diff -0.01, 95% CI -0.02..+0.02)
+rtt300-loss15 stream: server CPU                   6+6      0.38 / 0.44 %      0.34 / 0.41 %      same (diff +0.05, 95% CI +0.00..+0.08)
+rtt300-loss15 stream: server to client             6+6      2149 / 2404 B/s    2114 / 2212 B/s    same (diff +34.9, 95% CI -143.0..+203.1)
+rtt300-loss15 stream: client to server             6+6      511.0 / 646.2 B/s  499.8 / 581.8 B/s  same (diff +11.2, 95% CI -37.4..+74.9)
+rtt300-loss15 blackout 10 s: restore to screen     16+16    896.0 / 2980 ms    1171 / 2251 ms     same (diff -275.3, 95% CI -941.5..+501.5)

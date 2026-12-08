@@ -1,0 +1,57 @@
+command: target/release/bench --only startup
+load at start: 7.65 6.18 5.27
+== startup
+startup run 0 mosh-rs: 252.80 ms to the first frame, 1.84 ms to the first write
+startup run 0 mosh 1.4.0: 257.40 ms to the first frame, 3.10 ms to the first write
+startup run 1 mosh-rs: 252.33 ms to the first frame, 1.48 ms to the first write
+startup run 1 mosh 1.4.0: 256.97 ms to the first frame, 2.95 ms to the first write
+startup run 2 mosh-rs: 252.33 ms to the first frame, 1.45 ms to the first write
+startup run 2 mosh 1.4.0: 256.53 ms to the first frame, 2.82 ms to the first write
+startup run 3 mosh-rs: 252.14 ms to the first frame, 1.44 ms to the first write
+startup run 3 mosh 1.4.0: 256.90 ms to the first frame, 3.03 ms to the first write
+startup run 4 mosh-rs: 252.21 ms to the first frame, 1.39 ms to the first write
+startup run 4 mosh 1.4.0: 256.56 ms to the first frame, 2.96 ms to the first write
+startup run 5 mosh-rs: 252.57 ms to the first frame, 1.44 ms to the first write
+startup run 5 mosh 1.4.0: 256.13 ms to the first frame, 2.92 ms to the first write
+startup run 6 mosh-rs: 252.43 ms to the first frame, 1.38 ms to the first write
+startup run 6 mosh 1.4.0: 259.34 ms to the first frame, 4.81 ms to the first write
+startup run 7 mosh-rs: 253.71 ms to the first frame, 1.39 ms to the first write
+startup run 7 mosh 1.4.0: 256.83 ms to the first frame, 3.82 ms to the first write
+startup run 8 mosh-rs: 252.38 ms to the first frame, 1.42 ms to the first write
+startup run 8 mosh 1.4.0: 257.07 ms to the first frame, 3.02 ms to the first write
+startup run 9 mosh-rs: 253.64 ms to the first frame, 2.04 ms to the first write
+startup run 9 mosh 1.4.0: 257.67 ms to the first frame, 3.05 ms to the first write
+startup run 10 mosh-rs: 252.28 ms to the first frame, 1.43 ms to the first write
+startup run 10 mosh 1.4.0: 256.11 ms to the first frame, 3.00 ms to the first write
+startup run 11 mosh-rs: 252.33 ms to the first frame, 1.42 ms to the first write
+startup run 11 mosh 1.4.0: 257.68 ms to the first frame, 2.96 ms to the first write
+startup run 12 mosh-rs: 252.83 ms to the first frame, 1.91 ms to the first write
+startup run 12 mosh 1.4.0: 257.33 ms to the first frame, 4.21 ms to the first write
+startup run 13 mosh-rs: 252.82 ms to the first frame, 1.68 ms to the first write
+startup run 13 mosh 1.4.0: 257.25 ms to the first frame, 2.94 ms to the first write
+startup run 14 mosh-rs: 252.26 ms to the first frame, 1.44 ms to the first write
+startup run 14 mosh 1.4.0: 255.96 ms to the first frame, 3.09 ms to the first write
+startup run 15 mosh-rs: 252.19 ms to the first frame, 1.62 ms to the first write
+startup run 15 mosh 1.4.0: 257.19 ms to the first frame, 2.98 ms to the first write
+startup run 16 mosh-rs: 252.19 ms to the first frame, 1.46 ms to the first write
+startup run 16 mosh 1.4.0: 256.95 ms to the first frame, 2.92 ms to the first write
+startup run 17 mosh-rs: 252.25 ms to the first frame, 1.43 ms to the first write
+startup run 17 mosh 1.4.0: 257.04 ms to the first frame, 3.00 ms to the first write
+startup run 18 mosh-rs: 252.29 ms to the first frame, 1.44 ms to the first write
+startup run 18 mosh 1.4.0: 256.62 ms to the first frame, 3.12 ms to the first write
+startup run 19 mosh-rs: 252.43 ms to the first frame, 1.43 ms to the first write
+startup run 19 mosh 1.4.0: 258.58 ms to the first frame, 2.94 ms to the first write
+machine: 8 cpus, Neoverse-V1, aarch64 kernel 7.0.0-1018-aws
+commit:  833ab8d (with uncommitted changes)
+mosh-rs: /home/ubuntu/wt/mosh-bench/target/release (binary_size: /home/ubuntu/wt/mosh-bench/target/release)
+mosh 1.4.0: /usr/bin/mosh-client, /usr/bin/mosh-server
+mode:    short
+load:    7.65 6.18 5.27 at the start
+
+metric                                    target                   mosh-rs    mosh 1.4.0  verdict
+----------------------------------------  -----------------------  ---------  ----------  -------
+startup to first frame, median (20 runs)  <= C++ + max(5%, 20 ms)  252.33 ms  256.97 ms   PASS
+startup to first frame, p90               -                        252.83 ms  257.68 ms   INFO
+startup to first write, median            < 20 ms                  1.44 ms    3.00 ms     PASS
+startup to first write, p90               -                        1.84 ms    3.82 ms     INFO
+load at end: 6.79 6.10 5.27
