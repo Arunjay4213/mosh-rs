@@ -27,4 +27,3 @@ rustflags = ["-C", "target-feature=+crt-static"]
 # which takes precedence over this.
 [env]
 CC_armv7_unknown_linux_musleabihf = "arm-linux-gnueabihf-gcc"
-AR_armv7_unknown_linux_musleabihf = "arm-linux-gnueabihf-ar"
