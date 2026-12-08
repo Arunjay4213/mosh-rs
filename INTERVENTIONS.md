@@ -420,3 +420,10 @@ Evidence came from the `ci-status` branch (every run's failure excerpt) and the 
 
 - microsoft/winget-pkgs#452393 (0.1.3) failed automatic validation: `mosh.exe` and `mosh-client.exe` returned 0xC0000135 (STATUS_DLL_NOT_FOUND) on the validator's clean Windows image. `objdump -p` on the shipped 0.1.3 executables lists `VCRUNTIME140.dll` plus the `api-ms-win-crt-*` set: the MSVC target links the C runtime dynamically by default. The hand tests on the user's Windows 11 laptop passed because the Visual C++ redistributable was already installed there.
 - Fix: `.cargo/config.toml` sets `-C target-feature=+crt-static` for `x86_64-pc-windows-msvc`. Verified by a manual Release workflow run on the branch (result recorded in STATUS.md), then released as 0.1.4 and the winget PR moved to 0.1.4.
+
+## 2026-12-08 Packaging dry runs (devbox)
+
+- Release dry run 48112792537 (ci/packaging, 20872e2): job "deb and rpm (x86_64)" failed in the last check of its last image: `dnf install mosh` in a fresh fedora:latest container got "Librepo error: Checksum error ... primary.xml.zck: Unable to validate zchunk checksums" from a mirror. Everything before it had passed. Fix: `scripts/test-linux-packages.sh` retries test-dependency installs up to three times, refreshing metadata between tries. Run 48119494688 was green.
+- Found locally on the way: `man mosh-server | grep -q` under `set -o pipefail` failed now and then on debian:12, because grep exits at the first match and man then dies of SIGPIPE. The test reads such output whole before searching it.
+- The coordinator added audit items (first-run audit findings 1, 2, 5, 6, 7, 10, 11) to this branch: safer README install commands, bash completion, armv7 (not added, reason in docs/PACKAGING.md), the Intel URL in the tap, the `~/.local/bin` server path, CHANGELOG link references.
+- `.github/workflows` changes were pushed over https with the gh token (`gh auth setup-git`), which has the workflow scope; the deploy key still lacks it.
