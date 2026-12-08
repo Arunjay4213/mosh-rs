@@ -94,6 +94,11 @@ version_of() {
 	if [ -x "$1" ]; then "$1" --version 2>/dev/null | sed -n '/./{p;q;}'; fi
 }
 
+# Prints the directory of a file with symlinks resolved, or nothing.
+real_dir() {
+	if [ -n "$1" ]; then (cd "$(dirname "$1")" 2>/dev/null && pwd -P); fi
+}
+
 detect_target() {
 	os=$(uname -s)
 	cpu=$(uname -m)
@@ -150,7 +155,7 @@ uninstall() {
 		done
 	done
 	[ -n "$found" ] || say "No mosh-rs installation found in /usr/local/bin or $HOME/.local/bin."
-	if [ -e /usr/bin/mosh ]; then say "/usr/bin/mosh (a distribution package) was not touched."; fi
+	if [ -e /usr/bin/mosh ]; then say "/usr/bin/mosh (from a package) was not touched."; fi
 	return 0
 }
 
@@ -184,7 +189,7 @@ install_mosh_rs() {
 		if [ -n "$v" ]; then say "  replaces: $bindir/$p ($v)"; fi
 	done
 	if [ -e /usr/bin/mosh ]; then
-		say "  note:     /usr/bin/mosh ($(version_of /usr/bin/mosh), from a distribution package) is left as it is."
+		say "  note:     /usr/bin/mosh ($(version_of /usr/bin/mosh), from a package) is left as it is."
 		if [ "$prefix" = /usr/local ]; then
 			say "            /usr/local/bin comes before /usr/bin on PATH, so 'mosh' runs mosh-rs."
 		fi
@@ -239,8 +244,10 @@ install_mosh_rs() {
 	fi
 
 	say "$("$bindir/mosh" --version | head -n 1) is installed."
+	# Compare directories with symlinks resolved: on Fedora /usr/local/sbin
+	# is a link to /usr/local/bin and comes first on PATH.
 	found=$(command -v mosh 2>/dev/null || true)
-	if [ "$found" != "$bindir/mosh" ]; then
+	if [ "$(real_dir "$found")" != "$(real_dir "$bindir/mosh")" ]; then
 		case ":$PATH:" in
 		*":$bindir:"*) say "Note: $found comes before $bindir on your PATH, so 'mosh' runs that one. Run $bindir/mosh, or put $bindir first on PATH." ;;
 		*) say "Note: $bindir is not on your PATH. Add it, for example with: export PATH=\"$bindir:\$PATH\"" ;;
