@@ -144,7 +144,7 @@ jobs:
           echo "asset=$asset" >> "$GITHUB_OUTPUT"
 
       - name: Upload as workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.package.outputs.asset }}
           path: |
@@ -191,7 +191,7 @@ jobs:
           ref="${GITHUB_REF_NAME//\//-}"
           echo "name=mosh-rs-${ref}-${{ matrix.arch }}-unknown-linux-musl" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: ${{ steps.archive.outputs.name }}.tar.gz
           path: archive
@@ -226,7 +226,7 @@ jobs:
         run: scripts/test-linux-packages.sh packages
 
       - name: Upload as workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: linux-packages-${{ matrix.arch }}
           path: packages/*
@@ -265,7 +265,7 @@ jobs:
       - uses: actions/checkout@v4
         if: steps.token.outputs.present == 'true'
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: steps.token.outputs.present == 'true'
         with:
           pattern: mosh-rs-${{ github.ref_name }}-*
