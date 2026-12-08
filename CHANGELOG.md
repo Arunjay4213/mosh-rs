@@ -15,6 +15,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The Release workflow updates the Homebrew tap and Scoop bucket after a tagged release (Intel Macs and Windows ARM64 included), when the `PACKAGE_REPOS_TOKEN` secret is set.
 - README: the archive install commands stop at the first failed step (`curl -f`, `&&`, PowerShell `$ErrorActionPreference = "Stop"` and a checksum `throw`), say which CPUs have builds, explain `--server=~/.local/bin/mosh-server` for a server installed without sudo, and note that `cargo install` needs a C linker.
 - README: install sections for `.deb`, `.rpm`, the AUR package maintained by Velocifyer, `cargo binstall`, Intel Macs and Windows on Arm. `docs/PACKAGING.md` documents the packaging and the plan for an apt repository and a Fedora COPR (`packaging/copr/mosh-rs.spec`).
+- `mosh-server` writes utmp and wtmp login records as upstream's Debian and Ubuntu build does: `who` shows `mosh [PID]` while no client is attached and `<ip> via mosh [PID]` while one is, and the next login warns "Mosh: You have a detached Mosh session on this server" about a session whose client went away. The records are written through libutempter's helper program (`libutempter0` on Debian and Ubuntu), because the static release binary cannot load the library; without the helper nothing is written, as with an upstream server built without utempter (PLAN.md 9.2).
+
+### Fixed
+
+- `mosh --scrollback`: when the client's first datagrams were lost and a paste or fast typing followed at once, the server's first frame could predate the scrollback capability, and the client then stayed in the alternate screen for the whole session as if the server were an old one. A later announcement now switches it to scrollback mode (`tests/scrollback.sh startloss`).
+- README: a Quick start near the top; the project is described as a young v0.1 project with no independent security audit instead of "pre-alpha"; `mosh --local` takes an IP address (`mosh --local 127.0.0.1`); Known limitations lists `--bind-server=IP` (not supported), the mosh-rs version strings, the utempter helper requirement and the unknown-`TERM` fallback.
 
 ## [0.1.4] - 2026-11-05
 

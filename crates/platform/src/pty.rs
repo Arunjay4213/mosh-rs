@@ -30,7 +30,7 @@
 //
 // Ported from: upstream/src/frontend/mosh-server.cc (forkpty call, TIOCSWINSZ,
 // child setenv + execvp) and upstream/src/util/pty_compat.cc (forkpty).
-// Unix only. The utmp code in mosh-server.cc is not ported (PLAN 9.2).
+// Unix only. The utmp records of mosh-server.cc are in server.rs (PLAN 9.2).
 
 //! Pseudoterminal for mosh-server, ported from upstream
 //! `src/frontend/mosh-server.cc` and `src/util/pty_compat.cc`: forkpty,

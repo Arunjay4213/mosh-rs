@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-mosh-rs is pre-alpha, and v0.1.0 is its first pre-release.
+mosh-rs is a young project (v0.1, first released as v0.1.0) and has had no independent security audit.
 
 | Version | Supported |
 | --- | --- |

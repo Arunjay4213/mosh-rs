@@ -30,8 +30,10 @@
 //
 // Ported from: upstream/src/frontend/mosh-server.cc (the system calls it
 // makes directly: sigaction, fork, isatty, tcdrain, the /dev/null redirect,
-// pipe, read, write, close, IUTF8, getpwuid, getutxent). Unix only, as
-// mosh-server is.
+// pipe, read, write, close, IUTF8, getpwuid, getutxent), and
+// utempter_add_record/utempter_remove_record from libutempter's iface.c
+// (libutempter 1.2, LGPL-2.1+), which run its helper program. Unix only,
+// as mosh-server is.
 
 //! System calls that only mosh-server makes, ported from upstream
 //! `src/frontend/mosh-server.cc`. Each is a plain wrapper; the order of the
@@ -315,4 +317,110 @@ pub fn getutxent_all() -> Vec<UtmpxEntry> {
         });
     }
     entries
+}
+
+/// Where libutempter's setgid helper is installed: libutempter runs
+/// `LIBEXECDIR "/utempter/utempter"`, and LIBEXECDIR is chosen when the
+/// distribution builds it. Debian and Ubuntu use the multiarch directory,
+/// Fedora and RHEL `/usr/libexec`, Arch and openSUSE `/usr/lib`, older
+/// 64-bit RPM systems `/usr/lib64`. The first that exists is used, found once.
+#[cfg(target_os = "linux")]
+fn utempter_helper() -> Option<&'static std::path::Path> {
+    use std::path::{Path, PathBuf};
+    use std::sync::OnceLock;
+    static HELPER: OnceLock<Option<PathBuf>> = OnceLock::new();
+    HELPER
+        .get_or_init(|| {
+            /* the Debian multiarch name of this machine's architecture */
+            let triplet = match std::env::consts::ARCH {
+                "x86" => "i386-linux-gnu".to_string(),
+                "arm" => "arm-linux-gnueabihf".to_string(),
+                "powerpc64" if cfg!(target_endian = "little") => {
+                    "powerpc64le-linux-gnu".to_string()
+                }
+                arch => format!("{arch}-linux-gnu"),
+            };
+            [
+                format!("/usr/lib/{triplet}/utempter/utempter"),
+                "/usr/libexec/utempter/utempter".to_string(),
+                "/usr/lib/utempter/utempter".to_string(),
+                "/usr/lib64/utempter/utempter".to_string(),
+            ]
+            .into_iter()
+            .map(PathBuf::from)
+            .find(|p| p.is_file())
+        })
+        .as_deref()
+        .map(Path::new)
+}
+
+/// libutempter's `execute_helper( master_fd, argv )` (iface.c): runs the
+/// helper with the pty master as its stdin and stdout, SIGCHLD set to
+/// SIG_DFL with SA_RESTART while it runs so its status can be collected,
+/// and returns whether it exited 0. The helper records this process
+/// (its parent, `getppid()`) for the pty whose master it is given.
+/// libutempter's retry with the saved group ID after EACCES only matters
+/// for a setgid caller, which mosh-server is not.
+#[cfg(target_os = "linux")]
+fn utempter_execute_helper(master: std::os::fd::BorrowedFd<'_>, args: &[&str]) -> bool {
+    use std::process::{Command, Stdio};
+    let Some(helper) = utempter_helper() else {
+        return false;
+    };
+    // SAFETY: both structs are zero-initialized then filled; SIG_DFL runs no
+    // handler code, and the saved action is restored below.
+    let saved = unsafe {
+        let mut saved: libc::sigaction = std::mem::zeroed();
+        let mut action: libc::sigaction = std::mem::zeroed();
+        action.sa_sigaction = libc::SIG_DFL;
+        action.sa_flags = libc::SA_RESTART;
+        libc::sigemptyset(&mut action.sa_mask);
+        if libc::sigaction(libc::SIGCHLD, &action, &mut saved) < 0 {
+            return false;
+        }
+        saved
+    };
+    let status = (|| {
+        let stdin = master.try_clone_to_owned().ok()?;
+        let stdout = master.try_clone_to_owned().ok()?;
+        Command::new(helper)
+            .args(args)
+            .stdin(Stdio::from(stdin))
+            .stdout(Stdio::from(stdout))
+            .status()
+            .ok()
+    })();
+    // SAFETY: restores the action saved above.
+    unsafe { libc::sigaction(libc::SIGCHLD, &saved, std::ptr::null_mut()) };
+    status.is_some_and(|s| s.success())
+}
+
+/// `utempter_add_record( master_fd, hostname )`: adds a utmp and wtmp
+/// record for the pty of `master` with host field `hostname`, through
+/// libutempter's setgid helper, as the library does (mosh-server cannot
+/// link libutempter: the release build is a static musl binary). Returns
+/// whether the helper succeeded; when no helper is installed nothing is
+/// written and it returns false, as a mosh-server built without utempter
+/// writes nothing (PLAN 9 item 2). Linux only; elsewhere it does nothing.
+pub fn utempter_add_record(master: std::os::fd::BorrowedFd<'_>, hostname: &str) -> bool {
+    #[cfg(target_os = "linux")]
+    return utempter_execute_helper(master, &["add", hostname]);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (master, hostname);
+        false
+    }
+}
+
+/// `utempter_remove_record( master_fd )`: marks the utmp record of the pty
+/// of `master` dead and appends the logout to wtmp, through the helper as
+/// `utempter_add_record`.
+pub fn utempter_remove_record(master: std::os::fd::BorrowedFd<'_>) -> bool {
+    #[cfg(target_os = "linux")]
+    return utempter_execute_helper(master, &["del"]);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = master;
+        false
+    }
 }

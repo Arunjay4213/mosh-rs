@@ -42,7 +42,7 @@ Shards that split it evenly:
 
 ```sh
 SCROLLBACK_VARIANTS=loss30 tests/scrollback.sh
-SCROLLBACK_VARIANTS=clean,vim,clear,altscreen,resize,shrink,grow,oldserver,dropped tests/scrollback.sh
+SCROLLBACK_VARIANTS=clean,vim,clear,altscreen,resize,shrink,grow,oldserver,dropped,startloss tests/scrollback.sh
 ```
 
 ### `tests/tests/scrollback_server.rs` (13 tests)

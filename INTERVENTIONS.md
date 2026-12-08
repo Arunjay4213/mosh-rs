@@ -427,3 +427,16 @@ Evidence came from the `ci-status` branch (every run's failure excerpt) and the 
 - Found locally on the way: `man mosh-server | grep -q` under `set -o pipefail` failed now and then on debian:12, because grep exits at the first match and man then dies of SIGPIPE. The test reads such output whole before searching it.
 - The coordinator added audit items (first-run audit findings 1, 2, 5, 6, 7, 10, 11) to this branch: safer README install commands, bash completion, armv7 (not added, reason in docs/PACKAGING.md), the Intel URL in the tap, the `~/.local/bin` server path, CHANGELOG link references.
 - `.github/workflows` changes were pushed over https with the gh token (`gh auth setup-git`), which has the workflow scope; the deploy key still lacks it.
+## 2026-12-08 utmp records through libutempter's helper; scrollback decision after a lost start (agent/fixes)
+
+- Deviation changed, PLAN 9.2: `mosh-server` now writes utmp and wtmp records where upstream built with utempter does (mosh-server.cc lines 652, 664, 837-840, 928-932), instead of writing none.
+  The first-run audit (finding 3) showed the cost of writing none: `who` did not list mosh-rs sessions and the "You have a detached Mosh session" warning never named one, so abandoned servers piled up unseen.
+  The release `mosh-server` is a static musl binary and cannot load the distribution's libutempter, so `mosh_platform::server::utempter_add_record` and `utempter_remove_record` run libutempter's setgid helper exactly as libutempter's `iface.c` does (argv `add HOST` or `del`, pty master on stdin and stdout, SIGCHLD at SIG_DFL during the call; read from github.com/altlinux/libutempter).
+  Without the helper nothing is written, as with upstream built without utempter.
+- Found while checking the audit's unconfirmed scrollback note: a real race in the client's one-time scrollback decision.
+  When the client's first datagrams are lost and it then sends a diff from a state the server never got (`attempt_prospective_resend_optimization` keeps the diff from the assumed state when the resend from state 0 would be 100 bytes or more longer, for example after a paste), the server drops the diff but learns the client's address and sends an empty ack, a frame without the scrollback announcement; the client then stayed in the alternate screen for the whole session.
+  Reproduced 5 of 5 by hand against our server (udp-impair blackout, 150-byte paste, Enter after the blackout); with a 20-byte paste or no blackout 0 of 5.
+  Fix in the client (PLAN 6.4): a later announcement switches to scrollback mode. The server is unchanged, because its empty ack is upstream transport behavior.
+  New `tests/scrollback.sh startloss` failed on the old client ("pane alternate_on=1, expected 0") and passes with the fix.
+  Whether this is what the audit saw is not known: it needs lost datagrams and 100 bytes of input at the start, which the audit's session did not obviously have.
+- Test fixes on the way: `tests/tests/detached_warning.rs` bound its detached session on UDP 61500, inside `scrollback.sh`'s kill range, although its header said 61400-61409; it now uses 61400. Its client "SIGKILL" was `pkill -P` on the pane process, which is the client itself (`env` execs it), so it killed nothing; the comment now says what happens (tmux hangs the client up).

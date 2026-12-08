@@ -11,13 +11,34 @@
 
 <img src="docs/assets/demo.gif" alt="A real mosh-rs session recorded in tmux: the Rust client connects to the Rust server through a UDP proxy, runs uname -a and ls --color, prints seq 1 300 and scrolls back through it in the local terminal history, keeps the session through a 12-second network blackout while the blue &quot;Last contact N seconds ago&quot; bar counts up, catches up, and quits with Ctrl-^ ." width="720">
 
-[Install](#install) · [Known limitations](#known-limitations) · [Usage](#usage) · [Compatibility](#compatibility) · [How it works](#how-it-works) · [How this was built](#how-this-was-built) · [Contributing](CONTRIBUTING.md)
+[Quick start](#quick-start) · [Install](#install) · [Known limitations](#known-limitations) · [Usage](#usage) · [Compatibility](#compatibility) · [How it works](#how-it-works) · [How this was built](#how-this-was-built) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
 > mosh-rs is an independent project.
 > It is not affiliated with MIT, Keith Winstein, or the mosh maintainers.
 > It is built on their work (see [License and attribution](#license-and-attribution)).
+
+## Quick start
+
+Install mosh-rs on the computer you type on (details and checksums in [Install](#install)):
+
+| Platform | Install |
+| --- | --- |
+| macOS (Apple silicon), Linux with Homebrew | `brew install Arunjay4213/mosh-rs/mosh-rs` |
+| Linux (x86_64, arm64) | the static archive, see [Linux](#linux-x86_64-and-arm64) |
+| Windows (x86_64) | `scoop bucket add mosh-rs https://github.com/Arunjay4213/scoop-mosh-rs` then `scoop install mosh-rs`, see [Scoop](#scoop-windows) |
+| Anywhere with Rust 1.89 or later and a C linker | `cargo install --locked mosh` |
+
+The server only needs a `mosh-server`, either upstream mosh 1.4 or mosh-rs (mosh-rs is needed there for `--scrollback`).
+Then connect as you would with ssh:
+
+```sh
+mosh --version   # first line: mosh-rs 0.1.4 [build 0.1.4]
+mosh user@host
+```
+
+To quit, type Ctrl-^ (Ctrl+6 on most keyboards) and then `.`.
 
 ## What it is
 
@@ -32,8 +53,8 @@ Scrollback is opt-in.
 You get it by running `mosh --scrollback host` against a mosh-rs `mosh-server`, while plain `mosh host` behaves like upstream and keeps no history.
 On Linux, each release program is a single static binary.
 
-The project is pre-alpha.
-The current pre-release is v0.1.4, which you can download from the [Releases page](https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.4) (see [Install](#install)).
+mosh-rs is a young project: the current release is v0.1.4, which you can download from the [Releases page](https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.4) (see [Install](#install)).
+It is tested against upstream mosh as described in [Verification at a glance](#verification-at-a-glance) and [How correctness is checked](#how-correctness-is-checked), but it has had no independent security audit.
 [Known limitations](#known-limitations) lists what has and has not been tested.
 The numbers and compatibility results in this README all come from real measurements, and anything not yet tested is marked.
 
@@ -43,12 +64,17 @@ For security problems, follow [SECURITY.md](SECURITY.md) instead.
 
 ## Known limitations
 
-- Pre-alpha: expect rough edges, and report them in the issue tracker.
+- Young project (v0.1) with no independent security audit yet; please report anything that behaves differently from mosh in the issue tracker.
 - The v0.1.0 macOS client cannot connect (an address lookup bug on macOS); use v0.1.1 or later on a Mac.
 - Windows: there is no native ARM64 build; the x86_64 build runs on Windows on Arm through emulation.
 - Windows: there is no job control, so Ctrl-^ Ctrl-Z does not suspend the client; the Ctrl-Z goes to the remote shell (use `fg` there to resume a stopped program).
   Sleep and wake, network loss, and idle CPU were tested on Windows 11 (see [Windows](#windows)).
 - `mosh-server` is Unix-only, as in upstream.
+- `--bind-server` takes only `ssh` or `any`; the IP address form (`--bind-server=192.0.2.1`) is not supported and stops with "is not supported (use ssh or any)".
+- `mosh --version` and the programs' `--version` name mosh-rs (`mosh-rs 0.1.4 [build 0.1.4]`), not mosh 1.4.0, so a script that checks for upstream's version string sees a different one.
+- Login records (what `who` shows, and the "You have a detached Mosh session" warning at the next login) are written through libutempter's helper program, as upstream does through the library.
+  On a server without libutempter's helper (the `libutempter0` package on Debian and Ubuntu, `libutempter` on Fedora and Arch), `mosh-server` writes none, like an upstream `mosh-server` built without utempter.
+- An unknown `TERM` falls back to xterm's capabilities, where upstream's client refuses to start.
 - No X forwarding, port forwarding, or SOCKS; mosh never had them.
 
 ## Why a rewrite
@@ -261,7 +287,7 @@ To build the Windows client, see [Building for Windows](docs/ARCHITECTURE.md#bui
 
 ## Usage
 
-mosh-rs builds the same three programs as mosh with the same names and flags, so existing scripts still work.
+mosh-rs builds the same three programs as mosh with the same names and flags, so existing scripts still work, apart from the few differences listed in [Known limitations](#known-limitations) (for example `--bind-server=IP`).
 
 ```sh
 mosh user@host                      # connect; type Ctrl-^ then . to quit
@@ -269,7 +295,7 @@ mosh host -- tmux attach            # run a command instead of a login shell
 mosh --ssh="ssh -p 2222" host       # custom ssh command
 mosh -p 60001 host                  # pin the server's UDP port (or a range: 60000:60010)
 mosh --predict=always host          # local echo even on fast links
-mosh --local localhost              # run mosh-server locally, without ssh (a host argument is still required)
+mosh --local 127.0.0.1              # run mosh-server locally, without ssh (takes an IP address, not a name)
 mosh --scrollback host              # keep the session's output in your terminal's history (needs a mosh-rs server)
 ```
 
