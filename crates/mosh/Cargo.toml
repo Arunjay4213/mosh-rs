@@ -8,7 +8,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 readme.workspace = true
 description = "The mobile shell (mosh) in Rust: wire-compatible with mosh 1.4, with a native Windows client and real scrollback. Installs mosh, mosh-client and mosh-server."
 keywords = ["mosh", "ssh", "terminal", "remote-shell", "udp"]
@@ -19,6 +18,8 @@ include = ["src/**/*.rs", "LICENSE"]
 mosh-terminal.workspace = true
 mosh-network.workspace = true
 mosh-platform.workspace = true
+
+[target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
 [lib]

@@ -79,10 +79,7 @@ pub fn base64_decode(b64: &[u8], raw: &mut [u8; 16]) -> bool {
     /* last byte of output */
     /* as u8 keeps the low byte, as the C uint8_t assignment does */
     raw[out] = (bytes >> 4) as u8;
-    if b64[22] != b'=' || b64[23] != b'=' {
-        return false;
-    }
-    true
+    b64[22] == b'=' && b64[23] == b'='
 }
 
 /// Encodes 16 bytes into 24 characters (the last two are "==").
