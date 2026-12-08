@@ -2,11 +2,15 @@
 # Build the mosh-rs .deb and .rpm from an extracted Linux release archive.
 #
 # Usage: scripts/build-linux-packages.sh ARCHIVE_DIR VERSION OUT_DIR
-#   ARCHIVE_DIR  the folder a mosh-rs-<ref>-<arch>-unknown-linux-musl.tar.gz
-#                unpacks to (static mosh, mosh-client, mosh-server, LICENSE,
-#                README.md, man/*.1, bash-completion/mosh); the CPU comes from its name
+#   ARCHIVE_DIR  the folder a mosh-rs-<ref>-<target>.tar.gz unpacks to
+#                (static mosh, mosh-client, mosh-server, LICENSE, README.md,
+#                man/*.1, bash-completion/mosh); the CPU comes from its name:
+#                x86_64-unknown-linux-musl (amd64 .deb, x86_64 .rpm),
+#                aarch64-unknown-linux-musl (arm64 .deb, aarch64 .rpm),
+#                armv7-unknown-linux-musleabihf (armhf .deb only: Fedora
+#                and RHEL no longer support 32-bit ARM)
 #   VERSION      package version without the v, e.g. 0.1.5
-#   OUT_DIR      where the .deb, .rpm and their .sha256 files go
+#   OUT_DIR      where the packages and their .sha256 files go
 #
 # Needs nfpm on PATH (or NFPM=/path/to/nfpm). The package layout, name and
 # conflicts are in packaging/nfpm.yaml.
@@ -22,9 +26,11 @@ nfpm=${NFPM:-nfpm}
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 
+# arch is the Debian name, rpm_arch the rpm name (empty: no .rpm).
 case $(basename "$src") in
-    *-x86_64-unknown-linux-musl) arch=amd64 ;;
-    *-aarch64-unknown-linux-musl) arch=arm64 ;;
+    *-x86_64-unknown-linux-musl) arch=amd64 rpm_arch=x86_64 ;;
+    *-aarch64-unknown-linux-musl) arch=arm64 rpm_arch=aarch64 ;;
+    *-armv7-unknown-linux-musleabihf) arch=armhf rpm_arch= ;;
     *)
         echo "build-linux-packages: cannot tell the CPU from the folder name $src" >&2
         exit 2
@@ -48,13 +54,16 @@ done
 cp "$src/LICENSE" "$src/README.md" packaging/debian-copyright "$stage/"
 
 export ARCH=$arch VERSION=$version
-for packager in deb rpm; do
+# nfpm names them mosh-rs_<version>-1_<arch>.deb and mosh-rs-<version>-1.<arch>.rpm.
+packagers=(deb) files=("mosh-rs_${version}-1_${arch}.deb")
+if [ -n "$rpm_arch" ]; then
+    packagers+=(rpm) files+=("mosh-rs-${version}-1.${rpm_arch}.rpm")
+fi
+for packager in "${packagers[@]}"; do
     (cd "$stage" && "$nfpm" package --config "$root/packaging/nfpm.yaml" --packager "$packager" --target "$out" >&2)
 done
-# nfpm names them mosh-rs_<version>-1_<arch>.deb and mosh-rs-<version>-1.<arch>.rpm.
-rpm_arch=$([ "$arch" = amd64 ] && echo x86_64 || echo aarch64)
 cd "$out"
-for f in "mosh-rs_${version}-1_${arch}.deb" "mosh-rs-${version}-1.${rpm_arch}.rpm"; do
+for f in "${files[@]}"; do
     [ -f "$f" ] || { echo "build-linux-packages: nfpm did not write $f" >&2; exit 1; }
     sha256sum "$f" > "$f.sha256"
     echo "$out/$f"

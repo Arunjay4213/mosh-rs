@@ -28,7 +28,7 @@ Install mosh-rs on the computer you type on (details and checksums in [Install](
 | macOS, Linux with Homebrew | `brew install Arunjay4213/mosh-rs/mosh-rs` |
 | Debian, Ubuntu, Fedora, RHEL | the `.deb` or `.rpm` package from the next release, see [Debian and Ubuntu](#debian-and-ubuntu-deb) and [Fedora and RHEL](#fedora-and-rhel-rpm) |
 | Arch Linux | `yay -S mosh-rs` (community package, see [Arch Linux](#arch-linux-aur)) |
-| Other Linux (x86_64, arm64) | the static archive, see [Linux archives](#linux-archives-x86_64-and-arm64) |
+| Other Linux (x86_64, arm64, 32-bit ARM from v0.1.5) | the static archive, see [Linux archives](#linux-archives) |
 | Windows | `scoop bucket add mosh-rs https://github.com/Arunjay4213/scoop-mosh-rs` then `scoop install mosh-rs`, see [Scoop](#scoop-windows) |
 | Anywhere with Rust 1.89 or later and a C linker | `cargo install --locked mosh` |
 
@@ -117,7 +117,7 @@ Pre-built binaries are attached to the [v0.1.4 release](https://github.com/Arunj
 Since mosh-rs works with the `mosh-server` already on your hosts (mosh 1.4), you can install only the client side.
 The `--scrollback` feature is the exception: it needs the mosh-rs `mosh-server` on the remote host, so install the same archive there too (see [Scrollback](#scrollback)).
 
-The `.deb` and `.rpm` packages, the Intel macOS and Windows on Arm builds, and `cargo binstall` support are new and first ship with the release after v0.1.4 (v0.1.5 in the commands below).
+The `.deb` and `.rpm` packages, the Intel macOS, Windows on Arm and 32-bit ARM Linux builds, and `cargo binstall` support are new and first ship with the release after v0.1.4 (v0.1.5 in the commands below).
 Until it is out, use the other methods for v0.1.4.
 
 ### Homebrew (macOS, Linux)
@@ -145,12 +145,14 @@ A winget manifest has been submitted ([microsoft/winget-pkgs#452393](https://git
 Download the package for your CPU and install it with apt, which also installs `openssh-client` if it is missing:
 
 ```sh
-v=0.1.5; a=$(dpkg --print-architecture)   # amd64 or arm64
+v=0.1.5; a=$(dpkg --print-architecture)   # amd64, arm64 or armhf
 curl -LO https://github.com/Arunjay4213/mosh-rs/releases/download/v$v/mosh-rs_$v-1_$a.deb
 sudo apt install ./mosh-rs_$v-1_$a.deb
 mosh --version   # first line: mosh-rs 0.1.5 [build 0.1.5]
 man mosh
 ```
+
+The `armhf` package is for 32-bit ARM systems such as 32-bit Raspberry Pi OS on a Raspberry Pi 2 or newer; it needs an ARMv7 CPU, so it does not run on a Raspberry Pi 1, Zero or Zero W (ARMv6), even though their Raspberry Pi OS also reports `armhf`.
 
 The package is named `mosh-rs` and conflicts with the distribution's `mosh` package, because both install `/usr/bin/mosh`, `mosh-client`, `mosh-server` and their man pages.
 If `mosh` is installed, apt asks before it removes it, and `dpkg -i` refuses with "conflicting packages".
@@ -175,17 +177,17 @@ Velocifyer maintains the community package [`mosh-rs`](https://aur.archlinux.org
 Install it with your AUR helper, for example `yay -S mosh-rs`, or with `git clone https://aur.archlinux.org/mosh-rs.git && cd mosh-rs && makepkg -si`.
 It is maintained outside this project, so it can lag behind the latest release.
 
-### Linux archives (x86_64 and arm64)
+### Linux archives
 
 The archives hold static binaries for `mosh`, `mosh-client`, and `mosh-server`.
-There are Linux builds for x86_64 and for 64-bit ARM (aarch64, arm64) only.
-On other CPUs, including 32-bit ARM such as 32-bit Raspberry Pi OS, build from source [with cargo](#with-cargo).
+There are Linux builds for x86_64, for 64-bit ARM (aarch64, arm64), and from v0.1.5 for 32-bit ARM (`armv7-unknown-linux-musleabihf`: ARMv7 or later, such as 32-bit Raspberry Pi OS on a Raspberry Pi 2 or newer).
+On other CPUs, including ARMv6 boards (Raspberry Pi 1, Zero and Zero W), build from source [with cargo](#with-cargo).
 
 The commands below pick the archive from `uname -m` and stop at the first step that fails, so nothing is installed if the download or the checksum check fails:
 
 ```sh
 v=v0.1.4; m=$(uname -m)
-case $m in x86_64 | aarch64) t=$m-unknown-linux-musl ;; *) t=; echo "no mosh-rs build for $m" ;; esac
+case $m in x86_64 | aarch64) t=$m-unknown-linux-musl ;; armv7l | armv8l) t=armv7-unknown-linux-musleabihf ;; *) t=; echo "no mosh-rs build for $m" ;; esac
 [ -n "$t" ] &&
 curl -fLO https://github.com/Arunjay4213/mosh-rs/releases/download/$v/mosh-rs-$v-$t.tar.gz &&
 curl -fLO https://github.com/Arunjay4213/mosh-rs/releases/download/$v/mosh-rs-$v-$t.tar.gz.sha256 &&
@@ -195,6 +197,7 @@ sudo install mosh-rs-$v-$t/mosh mosh-rs-$v-$t/mosh-client mosh-rs-$v-$t/mosh-ser
 mosh --version   # first line: mosh-rs 0.1.4 [build 0.1.4]
 ```
 
+The 32-bit ARM archive first ships with v0.1.5, so for it set `v=v0.1.5` once that release is out; with v0.1.4 the download stops with a 404.
 From v0.1.5 the archives also hold the man pages in `man/` and the bash completion in `bash-completion/mosh`.
 Install them with `sudo install -m 644 mosh-rs-$v-$t/man/*.1 /usr/local/share/man/man1/` and `sudo install -m 644 mosh-rs-$v-$t/bash-completion/mosh /usr/local/share/bash-completion/completions/`.
 

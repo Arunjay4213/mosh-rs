@@ -5,9 +5,10 @@
 # Usage: scripts/build-release.sh [--target TRIPLE]...
 #   Default target: the host's musl target, e.g. aarch64-unknown-linux-musl.
 #   Supported: aarch64-unknown-linux-musl, x86_64-unknown-linux-musl,
-#   x86_64-pc-windows-gnu (built, not checked for static linking).
+#   armv7-unknown-linux-musleabihf, x86_64-pc-windows-gnu (built, not
+#   checked for static linking).
 #
-# Each *-linux-musl binary must pass three checks, or the script exits 1:
+# Each *-linux-musl* binary must pass three checks, or the script exits 1:
 #   file      says "statically linked" or "static-pie linked"
 #   ldd       says "not a dynamic executable"
 #   readelf   shows no NEEDED (shared library) entry and no interpreter
@@ -49,7 +50,7 @@ rows=()
 
 for t in "${targets[@]}"; do
     case $t in
-        *-linux-musl | x86_64-pc-windows-gnu) ;;
+        *-linux-musl | *-linux-musleabihf | x86_64-pc-windows-gnu) ;;
         *)
             echo "build-release: unsupported target $t" >&2
             exit 2
@@ -66,7 +67,7 @@ for t in "${targets[@]}"; do
         status=ok
         echo "-- $f"
         echo "   file:    $(file -b "$f")"
-        if [[ $t == *-linux-musl ]]; then
+        if [[ $t == *-linux-musl* ]]; then
             ldd_out=$(ldd "$f" 2>&1 || true)
             echo "   ldd:     $(echo $ldd_out)"
             needed=$(readelf -d "$f" 2>/dev/null | grep -c '(NEEDED)' || true)
@@ -79,11 +80,11 @@ for t in "${targets[@]}"; do
             status="ok (no static check)"
         fi
         [ "$status" = FAIL ] && fail=1
-        rows+=("$(printf '%-28s %-16s %10s %7s  %s' "$t" "$b$ext" "$size" "$(awk -v s="$size" 'BEGIN { printf "%.2f", s / 1048576 }')" "$status")")
+        rows+=("$(printf '%-31s %-16s %10s %7s  %s' "$t" "$b$ext" "$size" "$(awk -v s="$size" 'BEGIN { printf "%.2f", s / 1048576 }')" "$status")")
     done
 done
 
 echo
-printf '%-28s %-16s %10s %7s  %s\n' target binary bytes MiB static
+printf '%-31s %-16s %10s %7s  %s\n' target binary bytes MiB static
 for r in "${rows[@]}"; do echo "$r"; done
 exit $fail

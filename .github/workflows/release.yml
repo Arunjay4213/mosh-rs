@@ -34,6 +34,13 @@ jobs:
             tool: cross
             bins: --bin mosh --bin mosh-client --bin mosh-server
             archive: tar.gz
+          # 32-bit ARM Linux (ARMv7 and later with hard float: 32-bit
+          # Raspberry Pi OS on a Pi 2 or newer, and similar).
+          - target: armv7-unknown-linux-musleabihf
+            os: ubuntu-latest
+            tool: cross
+            bins: --bin mosh --bin mosh-client --bin mosh-server
+            archive: tar.gz
           - target: aarch64-apple-darwin
             os: macos-latest
             tool: cargo
@@ -81,7 +88,8 @@ jobs:
         run: ${{ matrix.tool }} build --release --locked --target ${{ matrix.target }} -p mosh ${{ matrix.bins }}
 
       - name: Smoke test
-        # Runs the binaries on runners that can execute them (not the cross-built aarch64 musl one).
+        # Runs the binaries on runners that can execute them (not the cross-built
+        # aarch64 and armv7 musl ones; the package jobs below run those).
         if: matrix.tool == 'cargo'
         shell: bash
         env:
@@ -159,14 +167,19 @@ jobs:
             ${{ steps.package.outputs.asset }}
             ${{ steps.package.outputs.asset }}.sha256
 
-  # .deb and .rpm for x86_64 and arm64, made from the static musl archives
-  # above (scripts/build-linux-packages.sh, packaging/nfpm.yaml). Each runs on
-  # its own CPU, so scripts/test-linux-packages.sh installs the packages in
-  # clean Ubuntu 24.04, Debian 12 and Fedora containers, runs a real mosh
-  # session between two of them, removes the package, and checks that it
-  # refuses to install over the distribution's mosh.
+  # .deb and .rpm for x86_64 and arm64, and a .deb for armhf (Fedora and RHEL
+  # no longer support 32-bit ARM, so no .rpm), made from the static musl
+  # archives above (scripts/build-linux-packages.sh, packaging/nfpm.yaml).
+  # x86_64 and arm64 run on their own CPU; armhf runs on the x86_64 runner
+  # with qemu-arm registered by docker/setup-qemu-action (an arm64 CPU need
+  # not run 32-bit ARM code; qemu works on any runner).
+  # scripts/test-linux-packages.sh
+  # installs the packages in clean Ubuntu 24.04, Debian 12 and (not armhf)
+  # Fedora containers, runs a real mosh session between two of them, removes
+  # the package, and checks that it refuses to install over the
+  # distribution's mosh.
   linux-packages:
-    name: deb and rpm (${{ matrix.arch }})
+    name: Linux packages (${{ matrix.arch }})
     needs: build
     runs-on: ${{ matrix.os }}
     strategy:
@@ -174,22 +187,41 @@ jobs:
       matrix:
         include:
           - arch: x86_64
+            target: x86_64-unknown-linux-musl
+            deb_arch: amd64
             os: ubuntu-24.04
             nfpm: nfpm_2.49.0_Linux_x86_64.tar.gz
             nfpm_sha256: 2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7
           - arch: aarch64
+            target: aarch64-unknown-linux-musl
+            deb_arch: arm64
             os: ubuntu-24.04-arm
             nfpm: nfpm_2.49.0_Linux_arm64.tar.gz
             nfpm_sha256: d4eee71839e92c68cbd3b101640bad32d2856fc551acae0635be9118e48c9d9c
+          - arch: armhf
+            target: armv7-unknown-linux-musleabihf
+            deb_arch: armhf
+            qemu: arm
+            os: ubuntu-24.04
+            nfpm: nfpm_2.49.0_Linux_x86_64.tar.gz
+            nfpm_sha256: 2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7
     steps:
       - uses: actions/checkout@v4
+
+      # Registers qemu-arm with binfmt_misc, so this runner can run the armv7
+      # binaries (the version check below) and linux/arm/v7 containers.
+      - name: Set up qemu
+        if: matrix.qemu
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: ${{ matrix.qemu }}
 
       - name: Name the archive
         id: archive
         shell: bash
         run: |
           ref="${GITHUB_REF_NAME//\//-}"
-          echo "name=mosh-rs-${ref}-${{ matrix.arch }}-unknown-linux-musl" >> "$GITHUB_OUTPUT"
+          echo "name=mosh-rs-${ref}-${{ matrix.target }}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/download-artifact@v8
         with:
@@ -223,6 +255,8 @@ jobs:
           ls -l packages
 
       - name: Test in containers
+        env:
+          PKGTEST_ARCH: ${{ matrix.deb_arch }}
         run: scripts/test-linux-packages.sh packages
 
       - name: Upload as workflow artifact

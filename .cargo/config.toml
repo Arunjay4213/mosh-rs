@@ -7,6 +7,12 @@ linker = "x86_64-w64-mingw32-gcc"
 [target.x86_64-unknown-linux-musl]
 linker = "x86_64-linux-gnu-gcc"
 
+# 32-bit ARM: the rust-lld shipped with the toolchain links it, so no ARM gcc
+# is needed. The Release workflow builds it with cross, which sets its own
+# linker through the environment, and that takes precedence over this.
+[target.armv7-unknown-linux-musleabihf]
+linker = "rust-lld"
+
 # Windows release builds (x86_64 and aarch64 MSVC): link the C runtime
 # statically, so mosh.exe and mosh-client.exe start on a clean Windows install.
 # Without this they import VCRUNTIME140.dll from the Visual C++
