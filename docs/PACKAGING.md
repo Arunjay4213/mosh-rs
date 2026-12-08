@@ -1,0 +1,169 @@
+# Packaging
+
+This file describes how mosh-rs is packaged, how each package is tested, and the plan for package repositories that update themselves (an apt repository and a Fedora COPR).
+The README "Install" section is the user-facing side of the same thing.
+
+## What a release ships
+
+`.github/workflows/release.yml` builds every asset on GitHub's runners and uploads it to the GitHub release when a `v*` tag is pushed.
+A manual run (`gh workflow run release.yml --ref <branch>`) builds and tests the same things and keeps them as workflow artifacts; every step that publishes checks for a tag first.
+
+| Asset | Built on | Contents |
+| --- | --- | --- |
+| `mosh-rs-v<ver>-x86_64-unknown-linux-musl.tar.gz` | ubuntu-latest | static `mosh`, `mosh-client`, `mosh-server`, `man/*.1`, LICENSE, README.md |
+| `mosh-rs-v<ver>-aarch64-unknown-linux-musl.tar.gz` | ubuntu-latest (cross) | the same |
+| `mosh-rs-v<ver>-aarch64-apple-darwin.tar.gz` | macos-latest | the same, for Apple silicon |
+| `mosh-rs-v<ver>-x86_64-apple-darwin.tar.gz` | macos-15-intel | the same, for Intel Macs |
+| `mosh-rs-v<ver>-x86_64-pc-windows-msvc.zip` | windows-latest | `mosh.exe`, `mosh-client.exe`, LICENSE, README.md |
+| `mosh-rs-v<ver>-aarch64-pc-windows-msvc.zip` | windows-11-arm | the same, native ARM64 |
+| `mosh-rs_<ver>-1_amd64.deb`, `mosh-rs_<ver>-1_arm64.deb` | ubuntu-24.04, ubuntu-24.04-arm | the Linux archive's files under `/usr` |
+| `mosh-rs-<ver>-1.x86_64.rpm`, `mosh-rs-<ver>-1.aarch64.rpm` | ubuntu-24.04, ubuntu-24.04-arm | the same |
+
+Every asset has a `.sha256` file next to it.
+Each archive unpacks into a folder with the archive's name.
+The Windows executables link the C runtime statically (`.cargo/config.toml`), so they need no Visual C++ redistributable.
+
+## The .deb and .rpm
+
+`scripts/build-linux-packages.sh ARCHIVE_DIR VERSION OUT_DIR` turns an extracted Linux archive into both packages with [nfpm](https://nfpm.goreleaser.com) and `packaging/nfpm.yaml`.
+nfpm was chosen over cargo-deb plus cargo-generate-rpm because one tool and one config file make both formats for both CPUs from the already built static binaries, with no Rust toolchain, no cross-architecture `strip` or `dpkg-shlibdeps`, and nothing to rebuild.
+The packages hold exactly the binaries that the tarballs hold and that were smoke-tested.
+
+Name and conflicts:
+
+- The package is `mosh-rs`, not `mosh`, so the distribution's `mosh` is never upgraded to it or from it by accident.
+- Both install `/usr/bin/mosh`, `mosh-client`, `mosh-server` and their man pages, so `mosh-rs` declares `Conflicts: mosh`.
+  With the distribution's `mosh` installed, `apt install ./mosh-rs_*.deb` lists `mosh` under "will be REMOVED" and asks first, `dpkg -i` stops with "conflicting packages - not installing mosh-rs", and `dnf install` stops with "conflicts with mosh" and suggests `--allowerasing`.
+  In each case the installed `mosh` keeps working and `dpkg --audit` is clean.
+- There is deliberately no `Replaces` (deb) or `Obsoletes` (rpm), because those let the package manager remove or replace the distribution's `mosh` without asking.
+- `Provides: mosh` lets anything that depends on `mosh` accept `mosh-rs`.
+- `Recommends: openssh-client` (deb) or `openssh-clients` (rpm), because the `mosh` launcher runs `ssh`; a server-only install can skip it.
+
+The man pages in `man/` are upstream's (master decd9b7) with minimal changes: a line saying the page describes mosh-rs, the `--scrollback` options of `mosh` and `mosh-server`, `MOSH_SCROLLBACK`, no utempter, no Perl IPv6 modules, and the bug address set to this repository's issues.
+The packages install them gzipped under `/usr/share/man/man1`, and the tarballs ship them in `man/`.
+
+## How the packages are tested
+
+`scripts/test-linux-packages.sh PKG_DIR [IMAGE...]` runs in the Release workflow on an x86_64 and an arm64 runner, so each package is tested on its own CPU.
+For each of `ubuntu:24.04`, `debian:12` and `fedora:latest` it does four things in containers on a private docker network:
+
+1. Install the package file with apt or dnf in a clean container, then run `mosh --version`, `mosh-server --version`, `mosh-client -c` and `man mosh`.
+2. Start a second container with the package and sshd, and run `mosh --scrollback` from the first one over ssh; the remote command prints `mosh-server --version`, which must reach the client's terminal history, and mosh must exit 0.
+3. Remove the package and check that none of its files remain.
+4. In a fresh container with the distribution's `mosh` installed, try to install `mosh-rs` and check that it is refused, `mosh` still runs, and the package database is consistent.
+
+The script removes its containers and network when it exits.
+It needs only docker, so it also runs on a developer machine: `scripts/test-linux-packages.sh <dir with the packages>`.
+
+## Homebrew tap and Scoop bucket
+
+The formula and manifest are generated from `packaging/homebrew/mosh-rs.rb` and `packaging/scoop/mosh-rs.json` by `scripts/update-tap-bucket.sh VERSION SHA_DIR TAP_DIR BUCKET_DIR`, which fills in the version and the hashes from the release's `.sha256` files.
+Change those templates, not the files in the tap and bucket repositories, because the next release overwrites them.
+
+The `tap-and-bucket` job in `release.yml` runs after every asset is uploaded, only for a tag, and pushes the result to [homebrew-mosh-rs](https://github.com/Arunjay4213/homebrew-mosh-rs) and [scoop-mosh-rs](https://github.com/Arunjay4213/scoop-mosh-rs).
+It needs the secret `PACKAGE_REPOS_TOKEN`: a fine-grained personal access token, resource owner Arunjay4213, repository access "Only select repositories" with those two repositories, permission "Contents: Read and write".
+Without the secret the job prints a notice and succeeds, so the release itself is unaffected.
+
+## cargo binstall
+
+`[package.metadata.binstall]` in `crates/mosh/Cargo.toml` points cargo-binstall at the release archives.
+binstall reads that metadata from crates.io, so `cargo binstall mosh` uses the archives from the first version published with it.
+The Windows zip has no `mosh-server`, and binstall skips a missing binary only if it has `required-features`, so `mosh-server` requires the `server` feature, which is on by default.
+To check the metadata before a release, against the current release's assets: `cargo binstall --strategies crate-meta-data --manifest-path crates/mosh/Cargo.toml mosh` (add `--targets x86_64-pc-windows-msvc` to check the zip layout from Linux).
+
+## AUR
+
+[`mosh-rs`](https://aur.archlinux.org/packages/mosh-rs) in the AUR is a community package maintained by Velocifyer, who opened issue #59.
+It builds from the tagged source with `cargo build`, and declares `provides=mosh` and `conflicts=mosh`.
+Its maintainer could add `install -Dm0644 -t "$pkgdir/usr/share/man/man1" man/*.1` to `package()` once a release has the `man/` folder.
+
+## Plan: an apt repository
+
+Today a `.deb` user installs each release by hand, and `apt upgrade` does not see new versions.
+A signed apt repository fixes that.
+Because the binaries are static, one repository serves every Debian and Ubuntu release on amd64 and arm64.
+
+### Option A: a signed repository on GitHub Pages (recommended)
+
+Free, no third party, and the release workflow updates it.
+
+What Arunjay does once:
+
+1. Create a public repository `Arunjay4213/apt` (an empty `main` branch), and turn on Pages for it (Settings, Pages, "Deploy from a branch", `main`, `/`).
+2. Make a signing key on a trusted machine, with no passphrase, used only for this repository:
+   `gpg --batch --quick-gen-key "mosh-rs apt repository <79047171+Arunjay4213@users.noreply.github.com>" rsa4096 sign 3y`
+3. Add the private key as the mosh-rs Actions secret `APT_SIGNING_KEY`: `gpg --armor --export-secret-keys <fingerprint> | gh secret set APT_SIGNING_KEY -R Arunjay4213/mosh-rs`.
+   Keep an offline backup of the key; losing it means every user must re-import a new key.
+4. Add `Arunjay4213/apt` to the repositories of the `PACKAGE_REPOS_TOKEN` token (Contents: Read and write).
+
+What the workflow does for each tag (a new job after `linux-packages`, skipped when `APT_SIGNING_KEY` is absent):
+
+1. Clone `Arunjay4213/apt` with `PACKAGE_REPOS_TOKEN`, copy the two new `.deb` files into `pool/main/m/mosh-rs/`.
+2. For each of `amd64` and `arm64`: `apt-ftparchive --arch <arch> packages pool > dists/stable/main/binary-<arch>/Packages`, then `gzip -9k` it.
+3. `apt-ftparchive -o APT::FTPArchive::Release::Origin=mosh-rs -o APT::FTPArchive::Release::Suite=stable -o APT::FTPArchive::Release::Codename=stable -o APT::FTPArchive::Release::Architectures="amd64 arm64" -o APT::FTPArchive::Release::Components=main release dists/stable > dists/stable/Release`.
+4. Import the key and sign: `gpg --clearsign -o dists/stable/InRelease dists/stable/Release` and `gpg -abs -o dists/stable/Release.gpg dists/stable/Release`; export the public key to `mosh-rs.gpg` (`gpg --export`, binary).
+5. Commit and push; Pages serves it at `https://arunjay4213.github.io/apt/`.
+6. Test it like the packages: in clean `ubuntu:24.04` and `debian:12` containers, add the repository, `apt-get update`, `apt-get install mosh-rs`, `mosh --version`.
+
+What users run:
+
+```sh
+sudo install -d /etc/apt/keyrings
+curl -fsSL https://arunjay4213.github.io/apt/mosh-rs.gpg | sudo tee /etc/apt/keyrings/mosh-rs.gpg > /dev/null
+echo "deb [signed-by=/etc/apt/keyrings/mosh-rs.gpg] https://arunjay4213.github.io/apt stable main" | sudo tee /etc/apt/sources.list.d/mosh-rs.list
+sudo apt update && sudo apt install mosh-rs
+```
+
+Limits: a Pages site should stay under 1 GB and has a soft limit of 100 GB of transfer a month.
+Each release adds about 3 MB of packages, so keep the last few versions in `pool/` and delete older ones.
+
+### Option B: Cloudsmith open-source hosting
+
+[Cloudsmith's open-source policy](https://docs.cloudsmith.com/resources/open-source-hosting-policy) gives open-source repositories at least 50 GB of storage and 200 GB of delivery a month, with no advance approval.
+It hosts both apt and rpm repositories, signs them with a key it manages, and keeps download statistics.
+It requires a Cloudsmith account, a repository created with "Open source" visibility and the project's SPDX license, and a visible credit to Cloudsmith (a badge or link) in the README.
+The workflow would upload with `cloudsmith push deb arunjay4213/mosh-rs/any-distro/any-version <file>` (and `push rpm ... any-distro/any-version`) using a secret `CLOUDSMITH_API_KEY`.
+Users would run Cloudsmith's setup script for the repository, then `apt install mosh-rs` or `dnf install mosh-rs`.
+The cost is a dependency on a company's free tier and the required attribution.
+
+packagecloud has a general free plan (2 GB storage, 10 GB bandwidth a month at the time of writing) but no published open-source plan, so it is the weakest of the three.
+
+## Plan: a Fedora COPR repository (issue #58)
+
+[COPR](https://copr.fedorainfracloud.org) is Fedora's build service for third-party repositories, so it is what Fedora users expect (`dnf copr enable`).
+COPR builds from a source RPM, so `packaging/copr/mosh-rs.spec` builds mosh-rs from the tagged source with Fedora's Rust.
+The result links Fedora's glibc instead of being static, and is built for every Fedora release and CPU the project enables, including aarch64 (the reporter of #58 runs Fedora on an Apple silicon Mac mini).
+The spec has the same package name, files, `Provides` and `Conflicts` as the release `.rpm`.
+It was checked with `rpmbuild -ba` in a `fedora:latest` container (see the packaging report in STATUS.md).
+
+What Arunjay does once:
+
+1. Log in at <https://copr.fedorainfracloud.org> with a Fedora account (create one at <https://accounts.fedoraproject.org> if needed).
+2. New project `mosh-rs`: choose the chroots (for example `fedora-43-x86_64`, `fedora-43-aarch64`, `fedora-rawhide-x86_64`, `fedora-rawhide-aarch64`; EPEL works only where its Rust is 1.89 or later), and tick "Enable internet access during builds", because cargo downloads the crates in `%build`.
+3. Copy the API configuration from <https://copr.fedorainfracloud.org/api/> and store the whole file as the mosh-rs Actions secret `COPR_CONFIG`.
+   COPR API tokens expire (the page shows the date), so it has to be renewed.
+
+What the workflow does for each tag (a new job, skipped when `COPR_CONFIG` is absent):
+
+1. On a `fedora:latest` container job: `dnf install -y rpm-build rpmdevtools copr-cli`.
+2. Set the version: `sed -i "s/^Version:.*/Version:        ${GITHUB_REF_NAME#v}/" packaging/copr/mosh-rs.spec`.
+3. `spectool -g -R packaging/copr/mosh-rs.spec` (downloads the tag's source tarball), then `rpmbuild -bs packaging/copr/mosh-rs.spec`.
+4. Write `COPR_CONFIG` to `~/.config/copr` and run `copr-cli build arunjay4213/mosh-rs ~/rpmbuild/SRPMS/mosh-rs-*.src.rpm`, which waits for the builds and fails the job if one fails.
+
+What users run:
+
+```sh
+sudo dnf copr enable arunjay4213/mosh-rs
+sudo dnf install mosh-rs
+```
+
+A dnf repository on the same GitHub Pages site as Option A (`createrepo_c` plus a signed `repomd.xml`, serving the release `.rpm` files) is the alternative if a Fedora account is not wanted; COPR is preferred because Fedora users already trust and know it.
+
+## What needs Arunjay
+
+| What | Why | Where |
+| --- | --- | --- |
+| Secret `PACKAGE_REPOS_TOKEN` | The release job pushes the new formula and manifest to the tap and bucket | Fine-grained token; repositories homebrew-mosh-rs and scoop-mosh-rs (plus `apt` for Option A); Contents: Read and write |
+| Repository `Arunjay4213/apt`, a signing key, secret `APT_SIGNING_KEY` | Option A apt repository | Steps above |
+| Or: a Cloudsmith account and secret `CLOUDSMITH_API_KEY` | Option B | Steps above |
+| A Fedora account, COPR project `mosh-rs`, secret `COPR_CONFIG` | COPR repository (#58) | Steps above |
