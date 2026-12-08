@@ -30,7 +30,7 @@ Install mosh-rs on the computer you type on (details and checksums in [Install](
 | Arch Linux | `yay -S mosh-rs` (community package, see [Arch Linux](#arch-linux-aur)) |
 | Other Linux (x86_64, arm64, 32-bit ARM from v0.1.5) | the static archive, see [Linux archives](#linux-archives) |
 | Windows | `scoop bucket add mosh-rs https://github.com/Arunjay4213/scoop-mosh-rs` then `scoop install mosh-rs`, see [Scoop](#scoop-windows) |
-| Anywhere with Rust 1.89 or later and a C linker | `cargo install --locked mosh` |
+| Anywhere with Rust 1.89 or later and a C compiler | `cargo install --locked mosh` |
 
 The server only needs a `mosh-server`, either upstream mosh 1.4 or mosh-rs (mosh-rs is needed there for `--scrollback`).
 Then connect as you would with ssh:
@@ -76,7 +76,7 @@ Both speak the same protocol, so you can mix them: a mosh-rs client works with t
 | Install | distribution packages almost everywhere | static binaries, .deb and .rpm, Homebrew tap, Scoop, AUR, crates.io; no distribution packages yet |
 | Keystroke latency, output speed, recovery after an outage | baseline | the same within measurement noise ([BENCHMARKS](docs/BENCHMARKS.md)) |
 | Memory after a 1-hour session, client / server | 14.3 / 9.9 MiB | 4.1 / 2.5 MiB |
-| Bytes sent for continuously scrolling output | baseline | 4-5% more (mostly OSC 8 hyperlink support from mosh master) |
+| Bytes sent for continuously scrolling output | baseline | 3-4% more (OSC 8 hyperlink support from mosh master, which C++ master sends too; v0.1.4 sent 4-5%) |
 | Track record | 14 years, widely deployed | v0.1, young, no independent security audit |
 
 Stay with mosh 1.4 if it does what you need on Linux and macOS and you want the version your distribution ships and maintains.
@@ -277,7 +277,7 @@ The escape key is Ctrl-^, which you type as Ctrl+6 in Windows Terminal (Ctrl+6 t
 
 The package is on crates.io as [`mosh`](https://crates.io/crates/mosh).
 With Rust 1.89 or later, this builds it and installs `mosh`, `mosh-client`, and `mosh-server` into `~/.cargo/bin`.
-Rust links through the system C toolchain, so you also need a C linker: `cc` from `build-essential` on Debian and Ubuntu, `gcc` on Fedora, the Xcode Command Line Tools on macOS, or the Visual Studio C++ build tools on Windows.
+Rust links through the system C toolchain, and the build compiles zlib from C source, so you also need a C compiler: `cc` from `build-essential` on Debian and Ubuntu, `gcc` on Fedora, the Xcode Command Line Tools on macOS, or the Visual Studio C++ build tools on Windows.
 
 ```sh
 cargo install --locked mosh
@@ -417,7 +417,7 @@ Notes:
   `tools/bench` prints the full output, including p90 values and per-run times.
 
 [docs/BENCHMARKS.md](docs/BENCHMARKS.md) compares the two over networks shaped by the kernel (tc netem: 50-300 ms round trips, jitter, 5% and 15% loss, 1 Mbit/s), with the method, every table and the raw data.
-In short: keystroke latency, burst and blackout recovery times are the same; mosh-rs uses less CPU (mosh-server 19-30% less on streaming output up to 100 ms RTT) and its launcher saves about 66 ms per connection; it sends 4-5% more bytes when the screen scrolls continuously, mostly because of the OSC 8 hyperlink support of mosh master, which mosh-rs ports.
+In short: keystroke latency, burst and blackout recovery times are the same; mosh-rs uses less CPU (mosh-server 19-30% less on streaming output up to 100 ms RTT) and its launcher saves about 66 ms per connection; it sends 3-4% more bytes when the screen scrolls continuously, because of the OSC 8 hyperlink support of mosh master, which mosh-rs ports (v0.1.4 sent 4-5%; the extra 1.3% was its zlib-rs compressor, replaced by the C zlib since).
 
 ## How it works
 

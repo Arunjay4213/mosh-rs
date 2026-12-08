@@ -18,9 +18,10 @@ The loopback targets of PLAN.md section 5 (idle CPU, memory, binary size, startu
 - The `mosh` launcher is about 66 ms faster per connection.
   The difference is the same at every round trip time, so it is a local cost, not a round trip: `/usr/bin/mosh` is a Perl script that takes about 31 ms to start on this machine (mosh-rs's launcher: 1 ms), and a 1.4.0 connection starts Perl twice (the launcher, and the launcher again as ssh's `--fake-proxy` ProxyCommand).
   The verdict is "better" at clean, rtt50 and rtt200; at rtt200-jitter and rate1mbit the difference is the same 65-69 ms but the interval touches zero, and under loss ssh's retransmissions drown it.
-- mosh-rs sends 4-5% more bytes from server to client when the screen scrolls continuously.
+- mosh-rs v0.1.4 sends 4-5% more bytes from server to client when the screen scrolls continuously.
   About three quarters of that is upstream behavior that mosh-rs ports on purpose: mosh master (decd9b7) added OSC 8 hyperlink support, which writes a 7-byte "no hyperlink" sequence into every frame that scrolls, and mosh 1.4.0 does not have that code; C++ mosh master measured the same way sends 3.7% more than 1.4.0.
-  The remaining 2-3 bytes per packet (about 1.3%) are mosh-rs's own, and their cause is not identified.
+  The remaining 2-3 bytes per packet (about 1.3%) were v0.1.4's compressor: the pure-Rust zlib-rs compresses the same frames 2.7 bytes larger than zlib.
+  mosh-rs now uses the C zlib, its frames are byte-identical to upstream's, and it sends the same bytes per packet as C++ master.
   See [Where mosh-rs is worse or no better](#where-mosh-rs-is-worse-or-no-better).
 
 ## Method
@@ -294,16 +295,23 @@ The first frame takes about 250 ms in both because the server's first send inter
 
 ## Where mosh-rs is worse or no better
 
-- **Bytes from server to client when the screen scrolls continuously: mosh-rs sends 4-5% more** (stream: +547 B/s on clean, +423 B/s at rtt50, +284 B/s at rtt100-loss5, +380 B/s at rate1mbit; the other profiles are "same" within noise).
+- **Bytes from server to client when the screen scrolls continuously: mosh-rs v0.1.4 sends 4-5% more, later versions 3-4%, as much as C++ mosh master** (v0.1.4 in this run, stream: +547 B/s on clean, +423 B/s at rtt50, +284 B/s at rtt100-loss5, +380 B/s at rate1mbit; the other profiles are "same" within noise).
   Both send exactly the same number of packets (2994 server packets in 60 s on clean, one frame every 20 ms), but mosh-rs packets are on average 10.5 bytes larger (218.7 against 208.2 bytes per frame on clean, from the packet counters in `raw.log`).
   Most of the cause is upstream, not the port: mosh master added OSC 8 hyperlink support after 1.4.0 (commits 0618218 and decd9b7), and its `Display::new_frame` calls `update_hyperlink( Hyperlink(), true )` whenever a frame scrolls, which writes `ESC ] 8 ; ; ESC \` (7 bytes, little to compress in a 200-byte frame) into the frame.
   mosh-rs ports that code (`crates/terminal/src/terminaldisplay.rs`, the `update_hyperlink(&Hyperlink::default(), true)` call in the scroll path) as CLAUDE.md requires, and mosh 1.4.0 has no hyperlink code at all.
   To check this, the stream was run again with C++ mosh master (decd9b7, built in `upstream/`) in the mosh-rs column ([netem-master-stream-2026-12-08/table.txt](benchmarks/netem-master-stream-2026-12-08/table.txt)): master also sends more than 1.4.0 (+387 B/s on clean, +321 B/s at rate1mbit), with the same packet count and 7.7 bytes more per packet.
   So about 7.7 of mosh-rs's 10.5 extra bytes per packet are upstream master's behavior.
-  The remaining 2-3 bytes per packet (about 1.3% of the stream) are mosh-rs's own, and their cause is not identified.
-  The random padding ("chaff", 0-16 bytes) is ported exactly, and zlib-rs compressed synthetic frames of this kind to within 0.2 bytes of system zlib 1.3; candidates left are zlib-rs output on the real frames and small differences in the screen diff.
+  The remaining 2-3 bytes per packet (about 1.3% of the stream) were mosh-rs's own: its compressor, not the screen diff or the protobuf encoding.
+  To find them, both servers ran the same stream (3000 lines, 10 ms apart, on loopback) and logged every Instruction they compressed, with the compressed size (the C++ server through an `LD_PRELOAD` wrapper around zlib's `compress()`, mosh-rs through temporary logging in `compress_str`).
+  Decoded, the 1533 Instructions of each server had the same fields in the same order and the same sizes within the noise of the timestamps in the text (mean 163.0 bytes C++, 162.9 mosh-rs; diff 137.6 and 137.4; chaff 7.99 and 7.92), but compressed they were 134.13 bytes (C++) against 136.79 (mosh-rs).
+  Python's zlib (system zlib 1.3) compressed mosh-rs's own Instructions to 134.05 bytes, and returned exactly the size the C++ server logged for all 1533 of its Instructions, but a different size than mosh-rs for 1449 of 1533.
+  The cause is zlib-rs (0.6.8, flate2's `zlib-rs` backend), which at the default level 6 runs zlib-ng's `deflate_medium` algorithm, where zlib runs `deflate_slow` (lazy matching); its output is valid but 2.7 bytes larger on these 160-byte frames.
+  On the same inputs miniz_oxide gave 146.8 bytes and flate2's C `zlib` backend 134.05, byte-identical to system zlib.
+  mosh-rs now builds the C zlib from the source bundled with libz-sys (zlib 1.4, byte-identical to system zlib 1.3 on all 1533 frames and on 542 further inputs of up to 1 MB) and links it statically on every target, and `tests/tests/transport_roundtrip.rs` (`compressor_output_matches_upstream`) checks two frames against the bytes the C++ server produced.
+  The stream run again with that build ([netem-zlib-stream-2026-12-08/table.txt](benchmarks/netem-zlib-stream-2026-12-08/table.txt), clean and rate1mbit only, load average 15-20 from other jobs): mosh-rs is 8.2 bytes per packet above 1.4.0 on clean (215.0 against 206.8) and 7.2 at rate1mbit (221.7 against 214.5), where C++ master was 7.7 and 7.6, so what is left is master's OSC 8 sequence.
+  In bytes per second that is +373 B/s on clean (3.7%) and +252 B/s at rate1mbit (3.2%), against +387 and +321 for C++ master.
   The same bytes are likely why the burst rows show mosh-rs a few dozen bytes higher on clean and rtt50, within noise.
-  At 1 Mbit/s this costs nothing visible (the burst and keystroke rows are the same), but on a metered link mosh-rs uses about 5% more downstream data for scrolling output.
+  At 1 Mbit/s this costs nothing visible (the burst and keystroke rows are the same), but on a metered link mosh-rs v0.1.4 uses about 5% more downstream data for scrolling output, and later versions about 3.5% more, as much as C++ mosh master.
 - **Keystroke latency is the same**, with and without prediction.
   Without prediction mosh-rs is 0.2 ms faster in six of the seven profiles (for example 209.6 ms against 209.8 ms at 200 ms RTT; at rtt200-jitter it is 0.8 ms slower, within noise); that difference is real where the interval excludes zero, but far below the 1 ms floor.
 - **Burst completion time is the same** in every profile.
@@ -319,6 +327,7 @@ The first frame takes about 250 ms in both because the server's first send inter
 - [netem-2026-12-08/](benchmarks/netem-2026-12-08/): the run above (`table.txt`, `raw.log` with every sample, `run.txt`).
 - [netem-aa-2026-12-08/](benchmarks/netem-aa-2026-12-08/): the A/A check.
 - [netem-master-stream-2026-12-08/](benchmarks/netem-master-stream-2026-12-08/): the stream with C++ mosh master in the mosh-rs column, for the bytes explanation.
+- [netem-zlib-stream-2026-12-08/](benchmarks/netem-zlib-stream-2026-12-08/): the stream (clean and rate1mbit) with mosh-rs built with the C zlib, after the bytes explanation.
 - [loopback-startup-2026-12-08.txt](benchmarks/loopback-startup-2026-12-08.txt): mosh-client's own startup cost on loopback (`bench --only startup`).
 
 Each `raw.log` line starting with `raw ` is one sample, as `key=value` fields: `raw keystroke profile=rtt200 predict=never impl=mosh-rs key=17 ms=209.553`.

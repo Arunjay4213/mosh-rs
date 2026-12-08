@@ -1,0 +1,11 @@
+command: tools/bench/netem.sh /tmp/claude-1000/-home-ubuntu-agents-mosh-rs/54d21d2b-7545-420e-a884-8a31df1fabe8/scratchpad/netem-after --only stream --profiles clean,rate1mbit
+date:    2026-12-08T20:19:19Z
+commit:  1307e45d1ee07727bd5381ab30ae00331e0c9972
+kernel:  Linux 7.0.0-1018-aws #19~24.04.1-Ubuntu SMP PREEMPT Thu Nov 12 17:51:09 UTC 2026 aarch64
+cpu:     Neoverse-V1 x 8
+memory:  30 GiB
+tools:   tc utility, iproute2-6.1.0, libbpf 1.3.0, OpenSSH_9.6p1 Ubuntu-3ubuntu13.20, OpenSSL 3.0.13 30 Jan 2024
+mosh:    mosh-client (mosh 1.4.0) [build mosh 1.4.0]
+load at start: 20.74 16.48 10.47
+load at end: 15.22 15.92 11.06
+bench exit status: 0

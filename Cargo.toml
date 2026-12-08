@@ -29,7 +29,11 @@ aes = "^0.9.3"
 ocb3 = "^0.2.0"
 rand = "^0.10.3"
 prost = "^0.14.4"
-flate2 = { version = "^1.1.10", default-features = false, features = ["zlib-rs"] }
+# The C zlib, built from libz-sys's bundled source and linked statically on
+# every target, so compress() output is byte-identical to upstream's (zlib-rs
+# level 6 runs zlib-ng's deflate_medium and produced 2.7 bytes more per frame).
+flate2 = { version = "^1.1.10", default-features = false, features = ["zlib"] }
+libz-sys = { version = "^1.1.20", default-features = false, features = ["libc", "static"] }
 nix = { version = "^0.31.3", features = ["term", "process", "poll", "signal", "fs", "ioctl", "socket", "net"] }
 libc = "^0.2.190"
 windows-sys = { version = "^0.61.2", features = ["Win32_System_Console", "Win32_Foundation", "Win32_System_Threading"] }

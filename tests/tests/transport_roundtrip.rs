@@ -207,6 +207,54 @@ fn compressor_round_trip() {
     assert!(uncompress_str(b"not zlib at all").is_err());
 }
 
+#[test]
+fn compressor_output_matches_upstream() {
+    /* Two Instructions the C++ mosh-server (master decd9b7) sent on a stream
+    of "stream line N TIME" lines, and the bytes its compress() returned for
+    them (zlib 1.3, captured by an LD_PRELOAD wrapper around compress()): the
+    session's first frame, and a frame that scrolls four lines. compress_str
+    must return the same bytes, not only something that decompresses. A
+    different deflate implementation (zlib-rs, whose level 6 is zlib-ng's
+    deflate_medium) made these frames 2-3 bytes larger, about 2% of the
+    stream's server-to-client bytes. */
+    let cases = [
+        (
+            "0802100218032002280232e1020ade0212db0222d80273747265616d206c696e65203220313739363736303631352e36
+             38393930341b5b3f32356c0d0a73747265616d206c696e65203320313739363736303631352e3730303339370d0a7374
+             7265616d206c696e65203420313739363736303631352e3731303537320d0a73747265616d206c696e65203520313739
+             363736303631352e3732303735310d0a73747265616d206c696e65203620313739363736303631352e3733303933390d
+             0a73747265616d206c696e65203720313739363736303631352e3734313131320d0a73747265616d206c696e65203820
+             313739363736303631352e3735313238320d0a73747265616d206c696e65203920313739363736303631352e37363134
+             35320d0a73747265616d206c696e6520313020313739363736303631352e3737313633320d0a73747265616d206c696e
+             6520313120313739363736303631352e3738313831380d0a1b5b3f3235683a0c902553c80845915c9bbb80ab",
+            "789c5dd0bd090241108661189363f1408c049345108c6466ff66d7c4c80a0c35313850380dd4022c41634bb0041bb004
+             4110ec4431ba59bef4810fde023ad06b691881f9807a43f70583271c8efb6ab5d5f5665769a38953e08081fc38c494d0
+             f51753e3eb5235996d3246b489257002107a361278010cb22709820016934d12b0008e88b28b2880271333900408e47c
+             060885600a36172444a4df4af54fb69eb4cfc3f9a3985d96d7fbe9f605f395611a",
+        ),
+        (
+            "080210bb0518bd0520840128bb0532cc010ac90112c60122c3011b5b306d1b5d383b3b1b5c1b5b313b3233721b5b3f32
+             356c1b5b32333b31480a0a0a0a1b5b721b5b32303b314873747265616d206c696e652031333932203137393637363036
+             32392e3931303130340d0a73747265616d206c696e65203133393320313739363736303632392e3932303237310d0a73
+             747265616d206c696e65203133393420313739363736303632392e3933303337380d0a73747265616d206c696e652031
+             33393520313739363736303632392e3934303634360d0a1b5b3f3235683a0c59b471f3a6b6cb6339be3615",
+            "789ce36012d8cd2ab19755a185516337abd11946ae938c42c718950e334a471be44ac75a585b4bc748471b5a1b191749
+             47db1b99e648471b195b1b7a700181743450ccc800c82b2e294a4dcc55c8c9cc4b553034b634523034b7343337333033
+             b2d4b33434303430e1e54253638ca2c6c8c0c8dc10438d098a1a630363730b0c35a6286a4c0ccc4ccc78b9c04ecdb0e2
+             89dc52f879d9b6d3c996fbcc44010d5f3cd0",
+        ),
+    ];
+    for (input, upstream) in cases {
+        let (input, upstream) = (unhex(input), unhex(upstream));
+        assert_eq!(
+            compress_str(&input).unwrap(),
+            upstream,
+            "compress_str of a {}-byte instruction differs from upstream's compress()",
+            input.len()
+        );
+    }
+}
+
 /// The fragment MTU a client over IPv4 uses (TransportSender::send_in_fragments).
 fn fragment_mtu() -> usize {
     let conn = Connection::new_client("AAAAAAAAAAAAAAAAAAAAAA", "127.0.0.1", "60001").unwrap();

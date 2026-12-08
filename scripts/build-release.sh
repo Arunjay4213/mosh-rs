@@ -18,7 +18,8 @@
 # Nothing is stripped beyond what the release profile does.
 # Prerequisites: rustup targets for each triple; musl-tools (host musl);
 # gcc-x86-64-linux-gnu on a non-x86_64 host (linker for x86_64 musl, set in
-# .cargo/config.toml); gcc-mingw-w64-x86-64 for Windows.
+# .cargo/config.toml); gcc-arm-linux-gnueabihf for armv7 (C compiler for the
+# bundled zlib, set in .cargo/config.toml); gcc-mingw-w64-x86-64 for Windows.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)

@@ -18,6 +18,8 @@ ocb3.workspace = true
 rand.workspace = true
 prost.workspace = true
 flate2.workspace = true
+# no direct use: selects the static build of the bundled C zlib that flate2 links
+libz-sys.workspace = true
 mosh-platform.workspace = true
 # already in the build through aes; used directly to wipe Session's key copy without unsafe
 zeroize = "1"

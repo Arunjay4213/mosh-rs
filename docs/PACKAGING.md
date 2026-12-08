@@ -54,7 +54,7 @@ A Pi running 32-bit Raspberry Pi OS with a 64-bit kernel (`uname -m` says `aarch
 
 The static `mosh-server` reads the utmp file with glibc's armhf `struct utmpx` layout (PLAN.md 9.15), which is the same 384-byte record as on x86_64, so the detached-session warning works as with upstream.
 The release workflow builds the archive with `cross` and tests the .deb on the x86_64 runner under qemu-arm (`docker/setup-qemu-action`), in `linux/arm/v7` Ubuntu 24.04 and Debian 12 containers.
-On a 64-bit ARM machine whose CPU still runs 32-bit code (devbox, a Graviton3), `linux/arm/v7` containers and the armv7 binaries run natively without qemu, and `.cargo/config.toml` links the target with `rust-lld`, so `cargo build --target armv7-unknown-linux-musleabihf` needs no ARM gcc.
+On a 64-bit ARM machine whose CPU still runs 32-bit code (devbox, a Graviton3), `linux/arm/v7` containers and the armv7 binaries run natively without qemu, and `.cargo/config.toml` links the target with `rust-lld`, so linking needs no ARM gcc; compiling the bundled zlib does, and `.cargo/config.toml` names apt's `arm-linux-gnueabihf-gcc` for it (package `gcc-arm-linux-gnueabihf`).
 
 ## How the packages are tested
 
