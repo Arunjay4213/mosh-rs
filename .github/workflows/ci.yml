@@ -35,7 +35,7 @@ jobs:
           components: rustfmt
       - run: cargo fmt --all --check 2>&1 | tee fmt.log; exit ${PIPESTATUS[0]}
         shell: bash
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: log-fmt
@@ -55,7 +55,7 @@ jobs:
           cache-on-failure: true
       - run: cargo clippy --workspace --all-targets -- -D warnings 2>&1 | tee clippy.log; exit ${PIPESTATUS[0]}
         shell: bash
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: log-clippy
@@ -81,7 +81,7 @@ jobs:
           sudo apt-get install -y mosh tmux vim ncurses-term kitty-terminfo sysstat openssh-server libssl-dev zlib1g-dev libncurses-dev \
             libprotobuf-dev protobuf-compiler pkg-config autoconf automake build-essential locales
       - name: Cache upstream build
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/src/mosh
           key: upstream-decd9b7-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-upstream.sh') }}
@@ -135,7 +135,7 @@ jobs:
             if [ ${#failed[@]} -ne 0 ]; then echo "shard $SHARD: FAILED: ${failed[*]}"; exit 1; fi
             echo "shard $SHARD: all passed"
           } 2>&1 | tee test.log; exit "${PIPESTATUS[0]}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: log-test-${{ matrix.shard }}-${{ matrix.os }}
@@ -152,7 +152,7 @@ jobs:
       pull-requests: read
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: logs
       - name: Compose report
