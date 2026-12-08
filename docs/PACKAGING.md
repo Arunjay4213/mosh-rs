@@ -10,7 +10,7 @@ A manual run (`gh workflow run release.yml --ref <branch>`) builds and tests the
 
 | Asset | Built on | Contents |
 | --- | --- | --- |
-| `mosh-rs-v<ver>-x86_64-unknown-linux-musl.tar.gz` | ubuntu-latest | static `mosh`, `mosh-client`, `mosh-server`, `man/*.1`, LICENSE, README.md |
+| `mosh-rs-v<ver>-x86_64-unknown-linux-musl.tar.gz` | ubuntu-latest | static `mosh`, `mosh-client`, `mosh-server`, `man/*.1`, `bash-completion/mosh`, LICENSE, README.md |
 | `mosh-rs-v<ver>-aarch64-unknown-linux-musl.tar.gz` | ubuntu-latest (cross) | the same |
 | `mosh-rs-v<ver>-aarch64-apple-darwin.tar.gz` | macos-latest | the same, for Apple silicon |
 | `mosh-rs-v<ver>-x86_64-apple-darwin.tar.gz` | macos-15-intel | the same, for Intel Macs |
@@ -32,7 +32,7 @@ The packages hold exactly the binaries that the tarballs hold and that were smok
 Name and conflicts:
 
 - The package is `mosh-rs`, not `mosh`, so the distribution's `mosh` is never upgraded to it or from it by accident.
-- Both install `/usr/bin/mosh`, `mosh-client`, `mosh-server` and their man pages, so `mosh-rs` declares `Conflicts: mosh`.
+- Both install `/usr/bin/mosh`, `mosh-client`, `mosh-server`, their man pages and the bash completion, so `mosh-rs` declares `Conflicts: mosh`.
   With the distribution's `mosh` installed, `apt install ./mosh-rs_*.deb` lists `mosh` under "will be REMOVED" and asks first, `dpkg -i` stops with "conflicting packages - not installing mosh-rs", and `dnf install` stops with "conflicts with mosh" and suggests `--allowerasing`.
   In each case the installed `mosh` keeps working and `dpkg --audit` is clean.
 - There is deliberately no `Replaces` (deb) or `Obsoletes` (rpm), because those let the package manager remove or replace the distribution's `mosh` without asking.
@@ -41,17 +41,27 @@ Name and conflicts:
 
 The man pages in `man/` are upstream's (master decd9b7) with minimal changes: a line saying the page describes mosh-rs, the `--scrollback` options of `mosh` and `mosh-server`, `MOSH_SCROLLBACK`, no utempter, no Perl IPv6 modules, and the bug address set to this repository's issues.
 The packages install them gzipped under `/usr/share/man/man1`, and the tarballs ship them in `man/`.
+The bash completion in `conf/bash-completion/completions/mosh` is upstream's with `--scrollback` added; the packages install it as `/usr/share/bash-completion/completions/mosh`, the tarballs ship it as `bash-completion/mosh`, and the Homebrew formula installs it with `bash_completion.install`.
+
+## Targets not built
+
+32-bit ARM Linux (`armv7-unknown-linux-musleabihf`, for example 32-bit Raspberry Pi OS) compiles, but is not released yet, for two reasons found on 2026-12-08.
+`cargo clippy -D warnings` fails on that target (a deprecated `libc::getutxent` and two `.into()` calls that are no-ops where `time_t` is 32 bits).
+More importantly, `crates/platform/src/server.rs` reads the utmp file directly only on x86_64 and aarch64; on other Linux CPUs it calls musl's `getutxent`, which is a stub, so a static armv7 `mosh-server` would never print the "detached session" warning.
+Adding the target needs the armhf utmp record layout measured and added there, then a matrix entry with `cross` and an `armhf` .deb tested under qemu (`docker/setup-qemu-action`).
+Fedora no longer ships 32-bit ARM, so there would be no armv7 .rpm.
 
 ## How the packages are tested
 
 `scripts/test-linux-packages.sh PKG_DIR [IMAGE...]` runs in the Release workflow on an x86_64 and an arm64 runner, so each package is tested on its own CPU.
 For each of `ubuntu:24.04`, `debian:12` and `fedora:latest` it does four things in containers on a private docker network:
 
-1. Install the package file with apt or dnf in a clean container, then run `mosh --version`, `mosh-server --version`, `mosh-client -c` and `man mosh`.
+1. Install the package file with apt or dnf in a clean container, then run `mosh --version`, `mosh-server --version`, `mosh-client -c`, `man mosh` and `man mosh-server`, and load the bash completion.
 2. Start a second container with the package and sshd, and run `mosh --scrollback` from the first one over ssh; the remote command prints `mosh-server --version`, which must reach the client's terminal history, and mosh must exit 0.
 3. Remove the package and check that none of its files remain.
 4. In a fresh container with the distribution's `mosh` installed, try to install `mosh-rs` and check that it is refused, `mosh` still runs, and the package database is consistent.
 
+Installs of test dependencies are retried up to three times with fresh metadata, because a Fedora mirror served metadata that failed its checksum during the first dry run.
 The script removes its containers and network when it exits.
 It needs only docker, so it also runs on a developer machine: `scripts/test-linux-packages.sh <dir with the packages>`.
 

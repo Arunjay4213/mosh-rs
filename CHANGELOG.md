@@ -9,10 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Packaging: `.deb` and `.rpm` packages for x86_64 and arm64 Linux, built from the static release binaries with nfpm (`packaging/nfpm.yaml`). The package is named `mosh-rs` and conflicts with the distribution's `mosh` package (both install `/usr/bin/mosh`), so apt asks before removing `mosh` and `dpkg -i` and dnf refuse; there is no Replaces or Obsoletes. Every release run installs them in clean Ubuntu 24.04, Debian 12 and Fedora containers, runs a real `mosh --scrollback` session between two containers, removes them, and checks the conflict (`scripts/test-linux-packages.sh`).
-- Man pages `mosh(1)`, `mosh-client(1)` and `mosh-server(1)`, adapted from upstream's with the `--scrollback` options and this project's bug address; installed by the packages and shipped in `man/` in the Linux and macOS archives.
+- Man pages `mosh(1)`, `mosh-client(1)` and `mosh-server(1)`, adapted from upstream's with the `--scrollback` options and this project's bug address, and upstream's bash completion with `--scrollback` added; installed by the packages and the Homebrew formula, and shipped in `man/` and `bash-completion/` in the Linux and macOS archives.
 - Release builds for Intel Macs (`x86_64-apple-darwin`) and Windows on Arm (`aarch64-pc-windows-msvc`, static C runtime like the x86_64 build).
 - `cargo binstall mosh` installs the pre-built release binaries (`[package.metadata.binstall]`). The `mosh-server` binary now requires the default-on `server` feature, so binstall accepts the Windows zip, which has no server.
 - The Release workflow updates the Homebrew tap and Scoop bucket after a tagged release (Intel Macs and Windows ARM64 included), when the `PACKAGE_REPOS_TOKEN` secret is set.
+- README: the archive install commands stop at the first failed step (`curl -f`, `&&`, PowerShell `$ErrorActionPreference = "Stop"` and a checksum `throw`), say which CPUs have builds, explain `--server=~/.local/bin/mosh-server` for a server installed without sudo, and note that `cargo install` needs a C linker.
 - README: install sections for `.deb`, `.rpm`, the AUR package maintained by Velocifyer, `cargo binstall`, Intel Macs and Windows on Arm. `docs/PACKAGING.md` documents the packaging and the plan for an apt repository and a Fedora COPR (`packaging/copr/mosh-rs.spec`).
 
 ## [0.1.4] - 2026-11-05
@@ -80,7 +81,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Static musl Linux build (`scripts/build-release.sh`) and a release workflow for Linux x86_64 and arm64, macOS arm64 and Windows x86_64.
 - Test suite: reference oracles in `ref/`, differential fuzzing (`vt-fuzz`), the interop matrix, upstream's `make check` with mosh-rs binaries, the scrollback oracle, and `tools/bench`.
 
-[Unreleased]: https://github.com/Arunjay4213/mosh-rs/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/Arunjay4213/mosh-rs/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.4
+[0.1.3]: https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.3
 [0.1.2]: https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.2
 [0.1.1]: https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.1
 [0.1.0]: https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.0

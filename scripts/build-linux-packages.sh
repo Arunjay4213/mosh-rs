@@ -4,7 +4,7 @@
 # Usage: scripts/build-linux-packages.sh ARCHIVE_DIR VERSION OUT_DIR
 #   ARCHIVE_DIR  the folder a mosh-rs-<ref>-<arch>-unknown-linux-musl.tar.gz
 #                unpacks to (static mosh, mosh-client, mosh-server, LICENSE,
-#                README.md, man/*.1); the CPU comes from its name
+#                README.md, man/*.1, bash-completion/mosh); the CPU comes from its name
 #   VERSION      package version without the v, e.g. 0.1.5
 #   OUT_DIR      where the .deb, .rpm and their .sha256 files go
 #
@@ -30,7 +30,7 @@ case $(basename "$src") in
         exit 2
         ;;
 esac
-for f in mosh mosh-client mosh-server LICENSE README.md man/mosh.1 man/mosh-client.1 man/mosh-server.1; do
+for f in mosh mosh-client mosh-server LICENSE README.md man/mosh.1 man/mosh-client.1 man/mosh-server.1 bash-completion/mosh; do
     [ -f "$src/$f" ] || { echo "build-linux-packages: $src/$f is missing" >&2; exit 1; }
 done
 
@@ -39,7 +39,8 @@ done
 # same page gives the same bytes.
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-mkdir "$stage/bin" "$stage/man"
+mkdir "$stage/bin" "$stage/man" "$stage/bash-completion"
+cp "$src/bash-completion/mosh" "$stage/bash-completion/"
 cp "$src/mosh" "$src/mosh-client" "$src/mosh-server" "$stage/bin/"
 for p in mosh mosh-client mosh-server; do
     gzip -9n -c "$src/man/$p.1" > "$stage/man/$p.1.gz"
