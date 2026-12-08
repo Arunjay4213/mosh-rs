@@ -222,10 +222,6 @@ fn detached_session_is_reported() {
         .expect("open /tmp/mosh-rs-interop.lock");
     // SAFETY: flock on a descriptor we own; released when `lock` drops.
     assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) }, 0);
-    let musl = root().join(format!(
-        "target/{}-unknown-linux-musl/release/mosh-server",
-        std::env::consts::ARCH
-    ));
 
     // The detached session. utempter writes its record shortly after start.
     let out = Command::new(&up.server)
@@ -264,13 +260,8 @@ fn detached_session_is_reported() {
     }
 
     let mut servers = vec![("cxx", up.server.clone()), ("rust", rust)];
-    if musl.exists() {
-        servers.push(("rust-musl", musl.display().to_string()));
-    } else {
-        eprintln!(
-            "{} not built (scripts/build-release.sh); the static build is not checked",
-            musl.display()
-        );
+    if let Some(musl) = musl_server() {
+        servers.push(("rust-musl", musl));
     }
     let singular = format!("Mosh: You have a detached Mosh session on this server ({entry}).");
     let mut blocks = Vec::new();
@@ -446,17 +437,8 @@ fn utmp_records_match_upstream() {
             release_dir().join("mosh-server").display().to_string(),
         ),
     ];
-    let musl = root().join(format!(
-        "target/{}-unknown-linux-musl/release/mosh-server",
-        std::env::consts::ARCH
-    ));
-    if musl.exists() {
-        servers.push(("rust-musl", musl.display().to_string()));
-    } else {
-        eprintln!(
-            "{} not built (scripts/build-release.sh); the static build is not checked",
-            musl.display()
-        );
+    if let Some(musl) = musl_server() {
+        servers.push(("rust-musl", musl));
     }
 
     // Start every server, detached: `mosh [PID]`.
@@ -564,4 +546,35 @@ fn utmp_records_match_upstream() {
     }
     drop(sessions);
     drop(lock);
+}
+
+/// The static musl `mosh-server` from `scripts/build-release.sh`, when it
+/// exists and is not older than the glibc release build. A musl binary left
+/// over from an older checkout would test old code, so it is skipped with a
+/// message instead.
+fn musl_server() -> Option<String> {
+    let musl = root().join(format!(
+        "target/{}-unknown-linux-musl/release/mosh-server",
+        std::env::consts::ARCH
+    ));
+    let glibc = release_dir().join("mosh-server");
+    let modified = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    match (modified(&musl), modified(&glibc)) {
+        (None, _) => {
+            eprintln!(
+                "{} not built (scripts/build-release.sh); the static build is not checked",
+                musl.display()
+            );
+            None
+        }
+        (Some(m), Some(g)) if m < g => {
+            eprintln!(
+                "{} is older than {}; rebuild it with scripts/build-release.sh; the static build is not checked",
+                musl.display(),
+                glibc.display()
+            );
+            None
+        }
+        _ => Some(musl.display().to_string()),
+    }
 }
