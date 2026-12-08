@@ -39,7 +39,7 @@ Name and conflicts:
 - `Provides: mosh` lets anything that depends on `mosh` accept `mosh-rs`.
 - `Recommends: openssh-client` (deb) or `openssh-clients` (rpm), because the `mosh` launcher runs `ssh`; a server-only install can skip it.
 
-The man pages in `man/` are upstream's (master decd9b7) with minimal changes: a line saying the page describes mosh-rs, the `--scrollback` options of `mosh` and `mosh-server`, `MOSH_SCROLLBACK`, no utempter, no Perl IPv6 modules, and the bug address set to this repository's issues.
+The man pages in `man/` are upstream's (master decd9b7) with minimal changes: a line saying the page describes mosh-rs, the `--scrollback` options of `mosh` and `mosh-server`, `MOSH_SCROLLBACK`, utmp entries written through the utempter helper program instead of the library, no Perl IPv6 modules, and the bug address set to this repository's issues.
 The packages install them gzipped under `/usr/share/man/man1`, and the tarballs ship them in `man/`.
 The bash completion in `conf/bash-completion/completions/mosh` is upstream's with `--scrollback` added; the packages install it as `/usr/share/bash-completion/completions/mosh`, the tarballs ship it as `bash-completion/mosh`, and the Homebrew formula installs it with `bash_completion.install`.
 

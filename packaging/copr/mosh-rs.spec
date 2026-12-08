@@ -16,6 +16,8 @@ BuildRequires:  cargo >= 1.89
 BuildRequires:  rust >= 1.89
 BuildRequires:  gcc
 Recommends:     openssh-clients
+# mosh-server writes utmp records through its helper (PLAN.md 9.2).
+Recommends:     libutempter
 # Both install /usr/bin/mosh, mosh-client, mosh-server, their man pages and
 # the bash completion.
 Provides:       mosh
