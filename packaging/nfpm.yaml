@@ -44,9 +44,12 @@ overrides:
   deb:
     recommends:
       - openssh-client
+      # mosh-server writes utmp records through its helper (PLAN.md 9.2)
+      - libutempter0
   rpm:
     recommends:
       - openssh-clients
+      - libutempter
 
 contents:
   - src: bin/mosh

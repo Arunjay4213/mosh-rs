@@ -44,11 +44,15 @@ it within 60 seconds.
 By default, \fBmosh-server\fP binds to a port between 60000 and
 61000 and executes the user's login shell.
 
-Upstream \fBmosh-server\fP, on platforms with \fButempter\fP, maintains
-an entry in the
+On Linux, when libutempter's helper program is installed (the
+\fBlibutempter0\fP package on Debian and Ubuntu), \fBmosh-server\fP
+maintains an entry in the
 .BR utmp(5)
-file for each session.  The mosh-rs \fBmosh-server\fP does not use
-\fButempter\fP and adds no such entry.
+file to indicate its process ID, whether the session is connected,
+and the client's current IP address.  Upstream \fBmosh-server\fP
+links the \fButempter\fP library; the mosh-rs \fBmosh-server\fP runs
+the library's helper program directly, with the same result.  Without
+the helper no entry is written.
 
 \fBmosh-server\fP exits when the client terminates the connection.
 
