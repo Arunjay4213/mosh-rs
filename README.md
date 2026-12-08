@@ -11,7 +11,7 @@
 
 <img src="docs/assets/demo.gif" alt="A real mosh-rs session recorded in tmux: the Rust client connects to the Rust server through a UDP proxy, runs uname -a and ls --color, prints seq 1 300 and scrolls back through it in the local terminal history, keeps the session through a 12-second network blackout while the blue &quot;Last contact N seconds ago&quot; bar counts up, catches up, and quits with Ctrl-^ ." width="720">
 
-[Quick start](#quick-start) · [Install](#install) · [Known limitations](#known-limitations) · [Usage](#usage) · [Compatibility](#compatibility) · [How it works](#how-it-works) · [How this was built](#how-this-was-built) · [Contributing](CONTRIBUTING.md)
+[Quick start](#quick-start) · [mosh-rs or mosh?](#mosh-rs-or-mosh-14) · [Install](#install) · [Known limitations](#known-limitations) · [Usage](#usage) · [Compatibility](#compatibility) · [How it works](#how-it-works) · [How this was built](#how-this-was-built) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -63,6 +63,25 @@ The numbers and compatibility results in this README all come from real measurem
 Found a bug or something that behaves differently from mosh?
 Please [open an issue](https://github.com/Arunjay4213/mosh-rs/issues).
 For security problems, follow [SECURITY.md](SECURITY.md) instead.
+
+## mosh-rs or mosh 1.4?
+
+Both speak the same protocol, so you can mix them: a mosh-rs client works with the `mosh-server` already on your hosts, and the other way round.
+
+| | mosh 1.4.0 | mosh-rs |
+| --- | --- | --- |
+| Protocol | mosh 1.4 | the same, plus optional fields that 1.4 peers ignore |
+| Native Windows client | no (WSL, Cygwin or a browser extension) | yes, `mosh.exe` in Windows Terminal |
+| Scrollback in your terminal's history | no ([mosh#122](https://github.com/mobile-shell/mosh/issues/122), open since 2012) | yes, with `mosh --scrollback` and a mosh-rs server |
+| Install | distribution packages almost everywhere | static binaries, .deb and .rpm, Homebrew tap, Scoop, AUR, crates.io; no distribution packages yet |
+| Keystroke latency, output speed, recovery after an outage | baseline | the same within measurement noise ([BENCHMARKS](docs/BENCHMARKS.md)) |
+| Memory after a 1-hour session, client / server | 14.3 / 9.9 MiB | 4.1 / 2.5 MiB |
+| Bytes sent for continuously scrolling output | baseline | 4-5% more (mostly OSC 8 hyperlink support from mosh master) |
+| Track record | 14 years, widely deployed | v0.1, young, no independent security audit |
+
+Stay with mosh 1.4 if it does what you need on Linux and macOS and you want the version your distribution ships and maintains.
+Try mosh-rs if you connect from Windows, if you miss scrollback, or if you want a single static binary for a host where installing mosh's dependencies is a chore.
+Every number above comes from a recorded run in this repository ([Performance](#performance), [docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 
 ## Known limitations
 
