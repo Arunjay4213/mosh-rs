@@ -5,7 +5,8 @@
 # Usage: scripts/build-release.sh [--target TRIPLE]...
 #   Default target: the host's musl target, e.g. aarch64-unknown-linux-musl.
 #   Supported: aarch64-unknown-linux-musl, x86_64-unknown-linux-musl,
-#   armv7-unknown-linux-musleabihf, x86_64-pc-windows-gnu (built, not
+#   armv7-unknown-linux-musleabihf, arm-unknown-linux-musleabihf (ARMv6),
+#   x86_64-pc-windows-gnu (built, not
 #   checked for static linking).
 #
 # Each *-linux-musl* binary must pass three checks, or the script exits 1:
@@ -18,7 +19,7 @@
 # Nothing is stripped beyond what the release profile does.
 # Prerequisites: rustup targets for each triple; musl-tools (host musl);
 # gcc-x86-64-linux-gnu on a non-x86_64 host (linker for x86_64 musl, set in
-# .cargo/config.toml); gcc-arm-linux-gnueabihf for armv7 (C compiler for the
+# .cargo/config.toml); gcc-arm-linux-gnueabihf for armv7 and ARMv6 (C compiler for the
 # bundled zlib, set in .cargo/config.toml); gcc-mingw-w64-x86-64 for Windows.
 set -euo pipefail
 

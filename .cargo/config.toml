@@ -7,10 +7,14 @@ linker = "x86_64-w64-mingw32-gcc"
 [target.x86_64-unknown-linux-musl]
 linker = "x86_64-linux-gnu-gcc"
 
-# 32-bit ARM: the rust-lld shipped with the toolchain links it, so no ARM gcc
-# is needed. The Release workflow builds it with cross, which sets its own
-# linker through the environment, and that takes precedence over this.
+# 32-bit ARM (ARMv7 and ARMv6): the rust-lld shipped with the toolchain links
+# them, so no ARM gcc is needed for the link. The Release workflow builds them
+# with cross, which sets its own linker through the environment, and that
+# takes precedence over this.
 [target.armv7-unknown-linux-musleabihf]
+linker = "rust-lld"
+
+[target.arm-unknown-linux-musleabihf]
 linker = "rust-lld"
 
 # Windows release builds (x86_64 and aarch64 MSVC): link the C runtime
@@ -22,8 +26,11 @@ linker = "rust-lld"
 rustflags = ["-C", "target-feature=+crt-static"]
 
 # C compiler for the bundled zlib (libz-sys) when building or checking the
-# armv7 target outside cross (CI's clippy job, devbox): apt's
-# gcc-arm-linux-gnueabihf. cross sets its own CC through the environment,
-# which takes precedence over this.
+# 32-bit ARM targets outside cross (CI's clippy job, devbox): apt's
+# gcc-arm-linux-gnueabihf. It defaults to ARMv7 Thumb-2 code, but cc-rs
+# passes -march=armv6 -marm -mfpu=vfp for the ARMv6 target, so the zlib
+# objects run on a Raspberry Pi 1 or Zero. cross sets its own CC through
+# the environment, which takes precedence over this.
 [env]
 CC_armv7_unknown_linux_musleabihf = "arm-linux-gnueabihf-gcc"
+CC_arm_unknown_linux_musleabihf = "arm-linux-gnueabihf-gcc"

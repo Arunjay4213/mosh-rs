@@ -13,12 +13,13 @@ A manual run (`gh workflow run release.yml --ref <branch>`) builds and tests the
 | `mosh-rs-v<ver>-x86_64-unknown-linux-musl.tar.gz` | ubuntu-latest | static `mosh`, `mosh-client`, `mosh-server`, `man/*.1`, `bash-completion/mosh`, LICENSE, README.md |
 | `mosh-rs-v<ver>-aarch64-unknown-linux-musl.tar.gz` | ubuntu-latest (cross) | the same |
 | `mosh-rs-v<ver>-armv7-unknown-linux-musleabihf.tar.gz` | ubuntu-latest (cross) | the same, for 32-bit ARM (ARMv7 and later with hard float) |
+| `mosh-rs-v<ver>-arm-unknown-linux-musleabihf.tar.gz` | ubuntu-latest (cross) | the same, for 32-bit ARMv6 with VFPv2 hard float (Raspberry Pi 1, Zero, Zero W) and every later 32-bit ARM CPU |
 | `mosh-rs-v<ver>-aarch64-apple-darwin.tar.gz` | macos-latest | the same, for Apple silicon |
 | `mosh-rs-v<ver>-x86_64-apple-darwin.tar.gz` | macos-15-intel | the same, for Intel Macs |
 | `mosh-rs-v<ver>-x86_64-pc-windows-msvc.zip` | windows-latest | `mosh.exe`, `mosh-client.exe`, LICENSE, README.md |
 | `mosh-rs-v<ver>-aarch64-pc-windows-msvc.zip` | windows-11-arm | the same, native ARM64 |
 | `mosh-rs_<ver>-1_amd64.deb`, `mosh-rs_<ver>-1_arm64.deb` | ubuntu-24.04, ubuntu-24.04-arm | the Linux archive's files under `/usr` |
-| `mosh-rs_<ver>-1_armhf.deb` | ubuntu-24.04 (tested under qemu-arm) | the same, from the armv7 archive |
+| `mosh-rs_<ver>-1_armhf.deb` | ubuntu-24.04 (tested under qemu-arm) | the same, from the ARMv6 archive (from v0.1.6; v0.1.5's is from the armv7 archive) |
 | `mosh-rs-<ver>-1.x86_64.rpm`, `mosh-rs-<ver>-1.aarch64.rpm` | ubuntu-24.04, ubuntu-24.04-arm | the same |
 
 Every asset has a `.sha256` file next to it.
@@ -47,19 +48,38 @@ The bash completion in `conf/bash-completion/completions/mosh` is upstream's wit
 
 ## 32-bit ARM
 
-`armv7-unknown-linux-musleabihf` (32-bit Raspberry Pi OS on a Pi 2 or newer, and other ARMv7 hard-float Linux systems) is released from v0.1.5 as a static archive and an `armhf` .deb.
+There are two 32-bit ARM targets, both static musl builds with hard float:
+
+- `armv7-unknown-linux-musleabihf` (ARMv7 and later), released from v0.1.5 as a static archive.
+- `arm-unknown-linux-musleabihf` (ARMv6 with VFPv2: the ARM1176 of the Raspberry Pi 1, Zero and Zero W), released from v0.1.6 as a static archive. Its binaries also run on every ARMv7 and ARMv8 CPU.
+
+The `armhf` .deb is built from the ARMv6 archive from v0.1.6 (v0.1.5's held the armv7 binaries).
+The reason is that `armhf` means two different CPUs: Debian and Ubuntu armhf target ARMv7, but 32-bit Raspberry Pi OS (Raspbian) labels its ARMv6 userland `armhf` too, so it runs on every Pi.
+An armhf .deb with ARMv7 binaries installs on a Pi 1 or Zero and then stops with "Illegal instruction"; one with ARMv6 binaries works on all of these systems.
+`scripts/build-linux-packages.sh` refuses the armv7 archive for the .deb, and refuses any binary whose `Tag_CPU_arch` (the highest architecture of any object the linker put into it, Rust and C zlib alike) is not `v6`.
 There is no .rpm, because Fedora and RHEL no longer support 32-bit ARM.
-ARMv6 boards (Raspberry Pi 1, Zero and Zero W; the Zero 2 W is fine) are not covered: the armv7 binaries use instructions those CPUs lack, although 32-bit Raspberry Pi OS calls them `armhf` too.
 A Pi running 32-bit Raspberry Pi OS with a 64-bit kernel (`uname -m` says `aarch64`) can use either the armhf .deb or the aarch64 archive.
 
+Cost of ARMv6 code on newer CPUs: ARMv6 has no `dmb` instruction, so a Rust atomic fence compiles to the CP15 barrier `mcr p15, 0, r0, c7, c10, 5` (407 of them in mosh-server, against 3 in the armv7 build).
+A 32-bit ARM kernel runs it as a normal instruction, so on a Pi 1 or Zero, or a Pi 2 or 3 with a 32-bit kernel, there is no cost.
+A 64-bit ARM kernel (arm64) running 32-bit programs traps it and emulates it by default (`/proc/sys/abi/cp15_barrier` = 1), and logs a rate-limited "uses deprecated CP15 Barrier instruction" kernel message.
+Measured on devbox (Graviton3, arm64 kernel) with `bench --only seq --rust-dir` (5 runs each, `seq 1 100000` on loopback): ARMv6 172 ms against ARMv7 133 ms with emulation, and 131 ms against 133 ms with `sysctl abi.cp15_barrier=2` (the CPU runs the barrier itself).
+So the ARMv6 build is about 30% slower only for bulk output on a 64-bit kernel; typing and normal sessions are not affected noticeably.
+On such a system the armv7 archive (or the aarch64 one, when the userland allows it) avoids the cost, and `sudo sysctl abi.cp15_barrier=2` removes it for every 32-bit program.
+The armv7 archive is kept for that reason.
+
 The static `mosh-server` reads the utmp file with glibc's armhf `struct utmpx` layout (PLAN.md 9.15), which is the same 384-byte record as on x86_64, so the detached-session warning works as with upstream.
-The release workflow builds the archive with `cross` and tests the .deb on the x86_64 runner under qemu-arm (`docker/setup-qemu-action`), in `linux/arm/v7` Ubuntu 24.04 and Debian 12 containers.
-On a 64-bit ARM machine whose CPU still runs 32-bit code (devbox, a Graviton3), `linux/arm/v7` containers and the armv7 binaries run natively without qemu, and `.cargo/config.toml` links the target with `rust-lld`, so linking needs no ARM gcc; compiling the bundled zlib does, and `.cargo/config.toml` names apt's `arm-linux-gnueabihf-gcc` for it (package `gcc-arm-linux-gnueabihf`).
+The release workflow builds both archives with `cross` and tests the .deb on the x86_64 runner under qemu-arm (`docker/setup-qemu-action`), in `linux/arm/v7` Ubuntu 24.04 and Debian 12 containers and a `linux/arm/v6` Raspberry Pi OS (Raspbian 12) container (`balenalib/raspberry-pi-debian:bookworm`).
+That qemu emulates a recent CPU, so before the container tests the job also runs the ARMv6 binaries under `qemu-arm -cpu arm1176` (the Pi 1 and Zero CPU), where any ARMv7-only instruction stops them with SIGILL: `--version`, `mosh-client -c`, and a loopback session.
+The utmp record of glibc on Raspbian (ARMv6, glibc 2.36-9+rpi1) is the same 384-byte layout as on armhf Debian (PLAN.md 9.15).
+On a 64-bit ARM machine whose CPU still runs 32-bit code (devbox, a Graviton3), `linux/arm/v6` and `linux/arm/v7` containers and both builds run natively without qemu, and `.cargo/config.toml` links both targets with `rust-lld`, so linking needs no ARM gcc; compiling the bundled zlib does, and `.cargo/config.toml` names apt's `arm-linux-gnueabihf-gcc` for it (package `gcc-arm-linux-gnueabihf`).
+That compiler defaults to ARMv7 Thumb-2, but cc-rs passes `-march=armv6 -marm -mfpu=vfp` for the ARMv6 target, so the zlib objects are ARMv6 (`readelf -A`: `Tag_CPU_arch: v6`, `Tag_FP_arch: VFPv2`).
+To run the ARMv6 binaries on the Pi Zero's CPU there, use `qemu-arm -cpu arm1176` from apt's `qemu-user`.
 
 ## How the packages are tested
 
 `scripts/test-linux-packages.sh PKG_DIR [IMAGE...]` runs in the Release workflow on an x86_64 and an arm64 runner, so each package is tested on its own CPU, and with `PKGTEST_ARCH=armhf` under qemu-arm on the x86_64 runner.
-For each of `ubuntu:24.04`, `debian:12` and `fedora:latest` (for armhf `arm32v7/ubuntu:24.04` and `arm32v7/debian:12`) it does four things in containers on a private docker network:
+For each of `ubuntu:24.04`, `debian:12` and `fedora:latest` (for armhf `arm32v7/ubuntu:24.04`, `arm32v7/debian:12` and `balenalib/raspberry-pi-debian:bookworm`) it does four things in containers on a private docker network:
 
 1. Install the package file with apt or dnf in a clean container, then run `mosh --version`, `mosh-server --version`, `mosh-client -c`, `man mosh` and `man mosh-server`, and load the bash completion.
 2. Start a second container with the package and sshd, and run `mosh --scrollback` from the first one over ssh; the remote command prints `mosh-server --version`, which must reach the client's terminal history, and mosh must exit 0.

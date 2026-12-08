@@ -34,9 +34,17 @@ jobs:
             tool: cross
             bins: --bin mosh --bin mosh-client --bin mosh-server
             archive: tar.gz
-          # 32-bit ARM Linux (ARMv7 and later with hard float: 32-bit
+          # 32-bit ARM Linux, ARMv7 and later with hard float (32-bit
           # Raspberry Pi OS on a Pi 2 or newer, and similar).
           - target: armv7-unknown-linux-musleabihf
+            os: ubuntu-latest
+            tool: cross
+            bins: --bin mosh --bin mosh-client --bin mosh-server
+            archive: tar.gz
+          # 32-bit ARM Linux, ARMv6 with VFPv2 hard float (Raspberry Pi 1,
+          # Zero and Zero W, whose Raspberry Pi OS also calls itself armhf).
+          # Runs on ARMv7 and ARMv8 too; the armhf .deb is built from it.
+          - target: arm-unknown-linux-musleabihf
             os: ubuntu-latest
             tool: cross
             bins: --bin mosh --bin mosh-client --bin mosh-server
@@ -89,7 +97,8 @@ jobs:
 
       - name: Smoke test
         # Runs the binaries on runners that can execute them (not the cross-built
-        # aarch64 and armv7 musl ones; the package jobs below run those).
+        # aarch64, armv7 and ARMv6 musl ones; the package jobs below run the
+        # aarch64 and ARMv6 ones).
         if: matrix.tool == 'cargo'
         shell: bash
         env:
@@ -170,6 +179,8 @@ jobs:
   # .deb and .rpm for x86_64 and arm64, and a .deb for armhf (Fedora and RHEL
   # no longer support 32-bit ARM, so no .rpm), made from the static musl
   # archives above (scripts/build-linux-packages.sh, packaging/nfpm.yaml).
+  # The armhf .deb holds the ARMv6 binaries, so it also works on a
+  # Raspberry Pi 1 or Zero, whose Raspberry Pi OS is armhf too.
   # x86_64 and arm64 run on their own CPU; armhf runs on the x86_64 runner
   # with qemu-arm registered by docker/setup-qemu-action (an arm64 CPU need
   # not run 32-bit ARM code; qemu works on any runner).
@@ -177,7 +188,8 @@ jobs:
   # installs the packages in clean Ubuntu 24.04, Debian 12 and (not armhf)
   # Fedora containers, runs a real mosh session between two of them, removes
   # the package, and checks that it refuses to install over the
-  # distribution's mosh.
+  # distribution's mosh. For armhf it also tests a Raspberry Pi OS
+  # (Raspbian, ARMv6) userland.
   linux-packages:
     name: Linux packages (${{ matrix.arch }})
     needs: build
@@ -199,7 +211,7 @@ jobs:
             nfpm: nfpm_2.49.0_Linux_arm64.tar.gz
             nfpm_sha256: d4eee71839e92c68cbd3b101640bad32d2856fc551acae0635be9118e48c9d9c
           - arch: armhf
-            target: armv7-unknown-linux-musleabihf
+            target: arm-unknown-linux-musleabihf
             deb_arch: armhf
             qemu: arm
             os: ubuntu-24.04
@@ -208,8 +220,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Registers qemu-arm with binfmt_misc, so this runner can run the armv7
-      # binaries (the version check below) and linux/arm/v7 containers.
+      # Registers qemu-arm with binfmt_misc, so this runner can run the ARMv6
+      # binaries (the version check below) and linux/arm/v6 and v7
+      # containers. That qemu emulates a recent CPU, so it would also run
+      # ARMv7 code; the next step runs the binaries on the Pi Zero's CPU.
       - name: Set up qemu
         if: matrix.qemu
         uses: docker/setup-qemu-action@v3
@@ -253,6 +267,36 @@ jobs:
           fi
           scripts/build-linux-packages.sh "$dir" "$version" packages
           ls -l packages
+
+      # qemu-arm -cpu arm1176 emulates the ARM1176JZF-S of the Raspberry Pi
+      # 1 and Zero, so an ARMv7-only instruction anywhere on these paths
+      # stops the program with SIGILL. build-linux-packages.sh has already
+      # checked that every binary is marked ARMv6 (Tag_CPU_arch).
+      - name: Run on an ARMv6 CPU
+        if: matrix.deb_arch == 'armhf'
+        env:
+          TERM: xterm-256color
+          LANG: C.UTF-8
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends qemu-user >/dev/null
+          dir="archive/${{ steps.archive.outputs.name }}"
+          q() { qemu-arm -cpu arm1176 "$@"; }
+          q "$dir/mosh" --version | head -1
+          q "$dir/mosh-server" --version | head -1
+          colors=$(q "$dir/mosh-client" -c)
+          echo "mosh-client -c: $colors"
+          [ "$colors" = 256 ]
+          # A loopback session: the server runs a command, the client shows
+          # it and exits when the command ends.
+          # script gives the client a terminal, whose size must be set,
+          # because it starts at 0x0.
+          out=$(q "$dir/mosh-server" new -i 127.0.0.1 -- sh -c 'echo ARMV6-SESSION-MARKER; sleep 2')
+          echo "$out" | grep '^MOSH CONNECT'
+          read -r _ _ port key <<< "$(echo "$out" | grep '^MOSH CONNECT')"
+          screen=$(MOSH_KEY=$key script -qec "stty rows 24 cols 80; qemu-arm -cpu arm1176 $dir/mosh-client 127.0.0.1 $port" /dev/null)
+          echo "$screen" | grep -a -o 'ARMV6-SESSION-MARKER' | head -1
+          echo "$screen" | grep -a -q 'ARMV6-SESSION-MARKER'
 
       - name: Test in containers
         env:

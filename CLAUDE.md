@@ -32,7 +32,7 @@ Rust reimplementation of mosh, ported from mosh master (decd9b7, March 2026), wi
 - Real mosh 1.4.0 from apt is on PATH.
 - tmux 3.4 is on PATH and is the host-terminal oracle.
 - Rust: rustup in `~/.cargo/bin` (not on a non-login shell's PATH), stable 1.99.0 as default, plus 1.89.0 (the minimum), 1.91.1 and 1.88.0 for the MSRV checks.
-- Installed targets: `x86_64-pc-windows-gnu` (mingw linker `x86_64-w64-mingw32-gcc` from apt, GCC 13), `x86_64-pc-windows-msvc` and `aarch64-apple-darwin` (for `cargo check` only), `aarch64-unknown-linux-musl` and `x86_64-unknown-linux-musl` (static release build), `armv7-unknown-linux-musleabihf` (stable and 1.89.0; linked with rust-lld from `.cargo/config.toml`).
+- Installed targets: `x86_64-pc-windows-gnu` (mingw linker `x86_64-w64-mingw32-gcc` from apt, GCC 13), `x86_64-pc-windows-msvc` and `aarch64-apple-darwin` (for `cargo check` only), `aarch64-unknown-linux-musl` and `x86_64-unknown-linux-musl` (static release build), `armv7-unknown-linux-musleabihf` and `arm-unknown-linux-musleabihf` (ARMv6; stable and 1.89.0; linked with rust-lld from `.cargo/config.toml`). `qemu-arm -cpu arm1176` (apt `qemu-user`, no binfmt entry for ARM) runs ARMv6 binaries on the Pi Zero's CPU.
 - Devbox's Graviton3 runs 32-bit ARM code natively: the armv7 binaries run directly and `--platform linux/arm/v7` containers need no qemu. Use `arm32v7/<image>` names for them, because pulling `debian:12` with `--platform linux/arm/v7` retags the shared host-architecture image.
 
 ## Status, interventions, and GitHub

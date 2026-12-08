@@ -4,15 +4,19 @@
 # Usage: scripts/test-linux-packages.sh PKG_DIR [IMAGE...]
 #   PKG_DIR  holds the packages from scripts/build-linux-packages.sh
 #   IMAGE    container images to test (default: ubuntu:24.04 debian:12
-#            fedora:latest; for armhf arm32v7/ubuntu:24.04 arm32v7/debian:12,
-#            as Fedora has no 32-bit ARM); images with apt-get get the .deb,
-#            images with dnf get the .rpm
+#            fedora:latest; for armhf arm32v7/ubuntu:24.04 arm32v7/debian:12
+#            and balenalib/raspberry-pi-debian:bookworm, a Raspberry Pi OS
+#            (Raspbian) userland built for ARMv6, as Fedora has no 32-bit
+#            ARM); images with apt-get get the .deb, images with dnf get the
+#            .rpm
 #
 # Environment:
 #   PKGTEST_ARCH         amd64, arm64 or armhf (default: the host's); picks
 #                        the packages and the container platform (armhf:
-#                        linux/arm/v7, which needs a CPU that runs 32-bit
-#                        ARM code or qemu-arm registered with binfmt_misc)
+#                        linux/arm/v7, or linux/arm/v6 for the
+#                        balenalib/raspberry-pi images, which needs a CPU
+#                        that runs 32-bit ARM code or qemu-arm registered
+#                        with binfmt_misc)
 #   PKGTEST_DOCKER_ARGS  extra `docker run` arguments, e.g. a -v that mounts
 #                        a static qemu for running amd64 images on arm64
 #
@@ -48,7 +52,7 @@ esac
 # retags a host-architecture ubuntu:24.04 or debian:12 on a shared machine.
 if [ ${#images[@]} -eq 0 ]; then
     if [ "$arch" = armhf ]; then
-        images=(arm32v7/ubuntu:24.04 arm32v7/debian:12)
+        images=(arm32v7/ubuntu:24.04 arm32v7/debian:12 balenalib/raspberry-pi-debian:bookworm)
     else
         images=(ubuntu:24.04 debian:12 fedora:latest)
     fi
@@ -106,13 +110,17 @@ quiet() {
 detect() {
     if run "$1" sh -c 'command -v apt-get' >/dev/null; then
         kind=deb pkg=$deb
-        # The Debian and Ubuntu container images leave out man pages and docs
-        # (dpkg path-exclude), and Ubuntu's diverts /usr/bin/man to a stub
-        # that says so; a normal install has them (Ubuntu's unminimize).
-        run "$1" sh -c 'rm -f /etc/dpkg/dpkg.cfg.d/excludes /etc/dpkg/dpkg.cfg.d/docker
+        # The Debian, Ubuntu and balenalib container images leave out man
+        # pages and docs (dpkg path-exclude, in a file whose name differs
+        # between them), and Ubuntu's diverts /usr/bin/man to a stub that
+        # says so; a normal install has them (Ubuntu's unminimize).
+        run "$1" sh -c 'grep -l "^path-exclude" /etc/dpkg/dpkg.cfg.d/* | xargs -r rm -f
             if dpkg-divert --list /usr/bin/man | grep -q .; then
                 rm -f /usr/bin/man && dpkg-divert --quiet --remove --rename /usr/bin/man
             fi'
+        # The balenalib images make apt answer yes to every prompt and skip
+        # recommended packages; a normal install asks and installs them.
+        run "$1" sh -c 'printf "APT::Get::Assume-Yes \"false\";\nAPT::Install-Recommends \"true\";\n" > /etc/apt/apt.conf.d/99pkgtest'
         run "$1" sh -c 'apt-get update -qq'
         install_local() { run -e DEBIAN_FRONTEND=noninteractive "$1" apt-get install -y -qq "/pkg/$pkg"; }
         install_deps() { local c=$1; shift; retry "$c" 'apt-get update -qq' run -e DEBIAN_FRONTEND=noninteractive "$c" apt-get install -y -qq "$@"; }
@@ -139,7 +147,11 @@ detect() {
 }
 
 for image in "${images[@]}"; do
-    tag=$(echo "$image" | tr -c 'a-z0-9\n' '-')
+    # balenalib's Raspberry Pi images exist only for linux/arm/v6.
+    case $arch:$image in armhf:balenalib/raspberry-pi*) platform=linux/arm/v6 ;; armhf:*) platform=linux/arm/v7 ;; esac
+    # Container names double as hostnames, which may have 64 characters at
+    # most, so the image's repository path is left out of them.
+    tag=$(echo "${image##*/}" | tr -c 'a-z0-9\n' '-')
     c=$prefix-$tag-client s=$prefix-$tag-server x=$prefix-$tag-conflict
     echo
     echo "######## $image ($arch)"
