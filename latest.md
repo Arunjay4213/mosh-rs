@@ -1,9 +1,9 @@
 result: success
-commit: 61fb0a3db268398e9294deb8f5a3a5450a212620
-branch: agent/bytes
-pr: 76
-subject: cargo config: leave AR for armv7 to cc-rs, so cross builds use their own
-run: https://github.com/Arunjay4213/mosh-rs/actions/runs/48154780784
+commit: 708e4a7b786c5d5e4a6d0690d8f6a03965f0741a
+branch: release/v0.1.5
+pr: none
+subject: Version 0.1.5; changelog and README version references
+run: https://github.com/Arunjay4213/mosh-rs/actions/runs/48157157347
 fmt: success
 clippy: success
 test: success
@@ -15,22 +15,44 @@ test: success
 ## log-clippy (last 80 lines)
 ```
     Updating crates.io index
-    Checking mosh-platform v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/crates/platform)
-    Checking mosh-terminal v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/crates/terminal)
-    Checking mosh-tools v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tools)
-    Checking mosh-network v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/crates/network)
-    Checking mosh v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/crates/mosh)
-    Checking mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.02s
+ Downloading crates ...
+  Downloaded find-msvc-tools v0.1.17
+  Downloaded cc v1.13.0
+  Downloaded crc32fast v1.5.6
+  Downloaded libz-sys v1.1.33
+  Downloaded pkg-config v0.3.34
+  Downloaded shlex v2.0.1
+  Downloaded vcpkg v0.2.15
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.17
+   Compiling pkg-config v0.3.34
+   Compiling vcpkg v0.2.15
+   Compiling cc v1.13.0
+   Compiling crc32fast v1.5.6
+    Checking mosh-platform v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/crates/platform)
+    Checking mosh-terminal v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/crates/terminal)
+    Checking mosh-tools v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tools)
    Compiling libz-sys v1.1.33
-    Checking mosh-platform v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/crates/platform)
-    Checking mosh-terminal v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/crates/terminal)
-    Checking mosh-tools v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tools)
     Checking flate2 v1.1.11
-    Checking mosh-network v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/crates/network)
-    Checking mosh v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/crates/mosh)
-    Checking mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 9.02s
+    Checking mosh-network v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/crates/network)
+    Checking mosh v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/crates/mosh)
+    Checking mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.42s
+   Compiling find-msvc-tools v0.1.17
+   Compiling shlex v2.0.1
+   Compiling pkg-config v0.3.34
+   Compiling vcpkg v0.2.15
+   Compiling cc v1.13.0
+   Compiling crc32fast v1.5.6
+    Checking mosh-platform v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/crates/platform)
+    Checking mosh-terminal v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/crates/terminal)
+    Checking mosh-tools v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tools)
+   Compiling libz-sys v1.1.33
+    Checking flate2 v1.1.11
+    Checking mosh-network v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/crates/network)
+    Checking mosh v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/crates/mosh)
+    Checking mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.60s
 ```
 
 ## log-fmt: failures
@@ -48,20 +70,36 @@ test: success
 ## log-test-client-ubuntu-24.04-arm (last 80 lines)
 ```
     Updating crates.io index
-   Compiling mosh-platform v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/crates/platform)
-   Compiling mosh-terminal v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/crates/terminal)
-   Compiling mosh-tools v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tools)
-   Compiling mosh-network v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/crates/network)
-   Compiling mosh v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/crates/mosh)
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 20.72s
+ Downloading crates ...
+  Downloaded find-msvc-tools v0.1.17
+  Downloaded cc v1.13.0
+  Downloaded crc32fast v1.5.6
+  Downloaded pkg-config v0.3.34
+  Downloaded shlex v2.0.1
+  Downloaded libz-sys v1.1.33
+  Downloaded vcpkg v0.2.15
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.17
+   Compiling vcpkg v0.2.15
+   Compiling pkg-config v0.3.34
+   Compiling cc v1.13.0
+   Compiling crc32fast v1.5.6
+   Compiling mosh-platform v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/crates/platform)
+   Compiling mosh-terminal v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/crates/terminal)
+   Compiling mosh-tools v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tools)
+   Compiling libz-sys v1.1.33
+   Compiling flate2 v1.1.11
+   Compiling mosh-network v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/crates/network)
+   Compiling mosh v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/crates/mosh)
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 27.81s
 == cargo test --release -p mosh-tests --test client_e2e
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 6.91s
-     Running tests/client_e2e.rs (target/release/build/mosh-tests/2572b8f2dc55d32e/out/client_e2e-2572b8f2dc55d32e)
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 7.10s
+     Running tests/client_e2e.rs (target/release/build/mosh-tests/a8578314dfd7fda5/out/client_e2e-a8578314dfd7fda5)
 
 running 7 tests
-    Finished `release` profile [optimized] target(s) in 0.05s
+    Finished `release` profile [optimized] target(s) in 0.04s
 test escape_quit_restores_terminal ... ok
 test escape_suspend_and_resume ... ok
 test interactive_shell_and_resize ... ok
@@ -71,21 +109,21 @@ test no_server_times_out ... ok
 test idle_cpu has been running for over 60 seconds
 test idle_cpu ... ok
 
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 61.73s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 61.70s
 
 == cargo test --release -p mosh-tests --test prediction_e2e
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 6.41s
-     Running tests/prediction_e2e.rs (target/release/build/mosh-tests/edb153cbce435848/out/prediction_e2e-edb153cbce435848)
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 6.03s
+     Running tests/prediction_e2e.rs (target/release/build/mosh-tests/46f9a4dc0160ebc0/out/prediction_e2e-46f9a4dc0160ebc0)
 
 running 3 tests
     Finished `release` profile [optimized] target(s) in 0.02s
-test keystroke_shows_at_once_with_prediction ... ok
-test unicode_input_with_prediction ... ok
-test wrong_prediction_is_removed has been running for over 60 seconds
 test wrong_prediction_is_removed ... ok
+test unicode_input_with_prediction ... ok
+test keystroke_shows_at_once_with_prediction has been running for over 60 seconds
+test keystroke_shows_at_once_with_prediction ... ok
 
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 64.26s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 63.98s
 
 
 shard client: all passed
@@ -98,17 +136,33 @@ shard client: all passed
 ## log-test-client-ubuntu-24.04 (last 80 lines)
 ```
     Updating crates.io index
-   Compiling mosh-platform v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/crates/platform)
-   Compiling mosh-terminal v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/crates/terminal)
-   Compiling mosh-tools v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tools)
-   Compiling mosh-network v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/crates/network)
-   Compiling mosh v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/crates/mosh)
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 24.43s
+ Downloading crates ...
+  Downloaded find-msvc-tools v0.1.17
+  Downloaded crc32fast v1.5.6
+  Downloaded cc v1.13.0
+  Downloaded pkg-config v0.3.34
+  Downloaded shlex v2.0.1
+  Downloaded vcpkg v0.2.15
+  Downloaded libz-sys v1.1.33
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.17
+   Compiling vcpkg v0.2.15
+   Compiling pkg-config v0.3.34
+   Compiling cc v1.13.0
+   Compiling crc32fast v1.5.6
+   Compiling mosh-platform v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/crates/platform)
+   Compiling mosh-terminal v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/crates/terminal)
+   Compiling libz-sys v1.1.33
+   Compiling mosh-tools v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tools)
+   Compiling flate2 v1.1.11
+   Compiling mosh-network v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/crates/network)
+   Compiling mosh v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/crates/mosh)
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 31.30s
 == cargo test --release -p mosh-tests --test client_e2e
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 6.13s
-     Running tests/client_e2e.rs (target/release/build/mosh-tests/e17ddec31ed8324e/out/client_e2e-e17ddec31ed8324e)
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 5.90s
+     Running tests/client_e2e.rs (target/release/build/mosh-tests/670ade1cdce1b31a/out/client_e2e-670ade1cdce1b31a)
 
 running 7 tests
     Finished `release` profile [optimized] target(s) in 0.04s
@@ -121,21 +175,21 @@ test no_server_times_out ... ok
 test idle_cpu has been running for over 60 seconds
 test idle_cpu ... ok
 
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 61.86s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 61.74s
 
 == cargo test --release -p mosh-tests --test prediction_e2e
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 5.68s
-     Running tests/prediction_e2e.rs (target/release/build/mosh-tests/54c6d78fb4a04b24/out/prediction_e2e-54c6d78fb4a04b24)
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 6.10s
+     Running tests/prediction_e2e.rs (target/release/build/mosh-tests/56e7192e77102737/out/prediction_e2e-56e7192e77102737)
 
 running 3 tests
-    Finished `release` profile [optimized] target(s) in 0.01s
-test unicode_input_with_prediction ... ok
-test wrong_prediction_is_removed ... ok
-test keystroke_shows_at_once_with_prediction has been running for over 60 seconds
+    Finished `release` profile [optimized] target(s) in 0.02s
 test keystroke_shows_at_once_with_prediction ... ok
+test wrong_prediction_is_removed ... ok
+test unicode_input_with_prediction has been running for over 60 seconds
+test unicode_input_with_prediction ... ok
 
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 63.16s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 63.60s
 
 
 shard client: all passed
@@ -147,59 +201,59 @@ shard client: all passed
 
 ## log-test-conformance-ubuntu-24.04-arm (last 80 lines)
 ```
-Server now attached to client at 127.0.0.1:35541
 test malformed_diffs_through_transport ... ok
+test userstream_roundtrip ... ok
 test complete_roundtrip ... ok
 
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.14s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.13s
 
 == cargo test --release -p mosh-tests --test transport_roundtrip
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 7.32s
-     Running tests/transport_roundtrip.rs (target/release/build/mosh-tests/e54732a15c939279/out/transport_roundtrip-e54732a15c939279)
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 7.62s
+     Running tests/transport_roundtrip.rs (target/release/build/mosh-tests/9a4636ce742c9ab3/out/transport_roundtrip-9a4636ce742c9ab3)
 
 running 6 tests
 test compressor_output_matches_upstream ... ok
 test fragment_round_trip ... ok
 test instruction_wire_format ... ok
-Server now attached to client at test malformed_fragments_are_errors ... ok127
-.0.0.1:52849
+Server now attached to client at 127.0.0.1:59673
+test malformed_fragments_are_errors ... ok
 test malformed_packets_through_transport ... ok
 test compressor_round_trip ... ok
 
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
 
 == cargo test --release -p mosh-tests --test transport_sync
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 5.60s
-     Running tests/transport_sync.rs (target/release/build/mosh-tests/2a607302abb16de6/out/transport_sync-2a607302abb16de6)
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 5.86s
+     Running tests/transport_sync.rs (target/release/build/mosh-tests/9269f47856a57ae2/out/transport_sync-9269f47856a57ae2)
 
 running 1 test
-Server now attached to client at 127.0.0.1:52528
+Server now attached to client at 127.0.0.1:44623
 test transport_sync ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.07s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.00s
 
 == cargo test --release -p mosh-tests --test udp_impair
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 6.38s
-     Running tests/udp_impair.rs (target/release/build/mosh-tests/387a316d124bda3d/out/udp_impair-387a316d124bda3d)
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 6.62s
+     Running tests/udp_impair.rs (target/release/build/mosh-tests/6a23978b52d30fea/out/udp_impair-6a23978b52d30fea)
 
 running 6 tests
-    Finished `release` profile [optimized] target(s) in 0.04s
+    Finished `release` profile [optimized] target(s) in 0.03s
 test blackout_silences_then_resumes ... ok
+test delay_applies_both_directions ... ok
 test rebind_changes_source_port ... ok
 test loss_half_each_direction ... ok
-test delay_applies_both_directions ... ok
 test reorder_delivers_out_of_sequence ... ok
 test stats_and_sigterm ... ok
 
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.08s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.10s
 
 == cargo test --release -p mosh-tests --test platform_tty
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 5.56s
-     Running tests/platform_tty.rs (target/release/build/mosh-tests/053a49738c312568/out/platform_tty-053a49738c312568)
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 5.75s
+     Running tests/platform_tty.rs (target/release/build/mosh-tests/338c005401d510cc/out/platform_tty-338c005401d510cc)
 
 running 1 test
 test raw_mode_resize_and_large_write_through_a_pty ... ok
@@ -207,9 +261,9 @@ test raw_mode_resize_and_large_write_through_a_pty ... ok
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
 
 == cargo test --release -p mosh-tests --test launcher
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 6.36s
-     Running tests/launcher.rs (target/release/build/mosh-tests/bf6ec6d5b17b8755/out/launcher-bf6ec6d5b17b8755)
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 6.30s
+     Running tests/launcher.rs (target/release/build/mosh-tests/8e4dcc04cf3e0b54/out/launcher-8e4dcc04cf3e0b54)
 
 running 9 tests
 test launches_session_on_dual_stack_name ... ok
@@ -223,7 +277,7 @@ test launches_session_on_localhost_with_command ... ok
 test control_master_hint_and_remote_mode_reuses_socket ... ok
 test options_and_messages_match_mosh_pl ... ok
 
-test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.07s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.18s
 
 
 shard conformance: all passed
@@ -235,49 +289,49 @@ shard conformance: all passed
 
 ## log-test-conformance-ubuntu-24.04 (last 80 lines)
 ```
-Server now attached to client at 127.0.0.1:41847
+Server now attached to client at 127.0.0.1:34303
 test malformed_diffs_through_transport ... ok
 test complete_roundtrip ... ok
 
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.17s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.70s
 
 == cargo test --release -p mosh-tests --test transport_roundtrip
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 6.49s
-     Running tests/transport_roundtrip.rs (target/release/build/mosh-tests/5d942c07faf15d4d/out/transport_roundtrip-5d942c07faf15d4d)
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 6.52s
+     Running tests/transport_roundtrip.rs (target/release/build/mosh-tests/2541c98c273371a9/out/transport_roundtrip-2541c98c273371a9)
 
 running 6 tests
 test compressor_output_matches_upstream ... ok
 test instruction_wire_format ... ok
 test malformed_fragments_are_errors ... ok
-Server now attached to client at 127.0.0.1:52603
+Server now attached to client at 127.0.0.1:37798
 test malformed_packets_through_transport ... ok
 test fragment_round_trip ... ok
 test compressor_round_trip ... ok
 
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
 
 == cargo test --release -p mosh-tests --test transport_sync
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 5.06s
-     Running tests/transport_sync.rs (target/release/build/mosh-tests/592425011f62ad41/out/transport_sync-592425011f62ad41)
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 5.00s
+     Running tests/transport_sync.rs (target/release/build/mosh-tests/dcf8513f8940c665/out/transport_sync-dcf8513f8940c665)
 
 running 1 test
-Server now attached to client at 127.0.0.1:59959
+Server now attached to client at 127.0.0.1:53761
 test transport_sync ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.00s
 
 == cargo test --release -p mosh-tests --test udp_impair
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 5.69s
-     Running tests/udp_impair.rs (target/release/build/mosh-tests/eca1824f47d4fffe/out/udp_impair-eca1824f47d4fffe)
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 5.54s
+     Running tests/udp_impair.rs (target/release/build/mosh-tests/cb111dc2fb5fbbf9/out/udp_impair-cb111dc2fb5fbbf9)
 
 running 6 tests
     Finished `release` profile [optimized] target(s) in 0.03s
 test blackout_silences_then_resumes ... ok
-test loss_half_each_direction ... ok
 test delay_applies_both_directions ... ok
+test loss_half_each_direction ... ok
 test rebind_changes_source_port ... ok
 test reorder_delivers_out_of_sequence ... ok
 test stats_and_sigterm ... ok
@@ -285,9 +339,9 @@ test stats_and_sigterm ... ok
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.10s
 
 == cargo test --release -p mosh-tests --test platform_tty
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 5.01s
-     Running tests/platform_tty.rs (target/release/build/mosh-tests/5f697fa4ae6f9cd4/out/platform_tty-5f697fa4ae6f9cd4)
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 5.00s
+     Running tests/platform_tty.rs (target/release/build/mosh-tests/538db66a76baecb4/out/platform_tty-538db66a76baecb4)
 
 running 1 test
 test raw_mode_resize_and_large_write_through_a_pty ... ok
@@ -295,23 +349,23 @@ test raw_mode_resize_and_large_write_through_a_pty ... ok
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
 
 == cargo test --release -p mosh-tests --test launcher
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 5.64s
-     Running tests/launcher.rs (target/release/build/mosh-tests/158f243cce71b4e6/out/launcher-158f243cce71b4e6)
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 5.62s
+     Running tests/launcher.rs (target/release/build/mosh-tests/f0d0c5b8ca63b06a/out/launcher-f0d0c5b8ca63b06a)
 
 running 9 tests
 test launches_session_on_dual_stack_name ... ok
-    Finished `release` profile [optimized] target(s) in 0.02s
+    Finished `release` profile [optimized] target(s) in 0.03s
 test missing_server_is_reported ... ok
 test numeric_addresses_resolve_the_same_in_both_paths ... ok
-test launches_session_on_localhost_with_command ... ok
+test launches_session_with_user_at_ip_literal ... ok
 test proxy_resolves_canonical_name_like_mosh_pl ... ok
 test windows_proxy_command_quoting ... ok
-test launches_session_with_user_at_ip_literal ... ok
+test launches_session_on_localhost_with_command ... ok
 test control_master_hint_and_remote_mode_reuses_socket ... ok
 test options_and_messages_match_mosh_pl ... ok
 
-test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.14s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.48s
 
 
 shard conformance: all passed
@@ -329,30 +383,30 @@ PASS upstream-check client=cxx server=cxx total=32 pass=30 xfail=2 fail=0 error=
 
 ## log-test-scrollback-sh-ubuntu-24.04-arm (last 80 lines)
 ```
-PASS client=cxx server=cxx profile=clean scenario=typing seconds=11.6
-PASS client=cxx server=cxx profile=blackout scenario=wide seconds=13.0
-PASS client=cxx server=cxx profile=blackout scenario=seq seconds=13.0
+PASS client=cxx server=cxx profile=blackout scenario=seq seconds=12.9
+PASS client=cxx server=cxx profile=clean scenario=typing seconds=11.8
+PASS client=cxx server=cxx profile=blackout scenario=wide seconds=13.1
+PASS client=cxx server=cxx profile=blackout scenario=colors seconds=13.2
 PASS client=cxx server=cxx profile=blackout scenario=resize seconds=13.2
-PASS client=cxx server=cxx profile=blackout scenario=colors seconds=13.3
-PASS client=cxx server=cxx profile=loss30 scenario=seq seconds=8.9
 PASS client=cxx server=cxx profile=blackout scenario=vim seconds=14.0
-PASS client=cxx server=cxx profile=rebind scenario=seq seconds=1.1
-PASS client=cxx server=cxx profile=rebind scenario=colors seconds=1.1
-PASS client=cxx server=cxx profile=rebind scenario=wide seconds=1.1
-PASS client=cxx server=cxx profile=loss5 scenario=typing seconds=11.6
-PASS client=cxx server=cxx profile=rebind scenario=resize seconds=1.4
-PASS client=cxx server=cxx profile=rebind scenario=vim seconds=2.2
-PASS client=cxx server=cxx profile=loss30 scenario=wide seconds=4.7
-PASS client=cxx server=cxx profile=loss30 scenario=resize seconds=4.8
-PASS client=cxx server=cxx profile=loss30 scenario=vim seconds=13.0
-PASS client=cxx server=cxx profile=rebind scenario=typing seconds=11.7
-PASS client=cxx server=cxx profile=loss30 scenario=typing seconds=15.9
+PASS client=cxx server=cxx profile=loss30 scenario=colors seconds=9.2
+PASS client=cxx server=cxx profile=rebind scenario=seq seconds=1.2
+PASS client=cxx server=cxx profile=rebind scenario=colors seconds=1.4
+PASS client=cxx server=cxx profile=rebind scenario=wide seconds=1.2
+PASS client=cxx server=cxx profile=loss5 scenario=typing seconds=11.8
+PASS client=cxx server=cxx profile=loss30 scenario=wide seconds=3.4
+PASS client=cxx server=cxx profile=rebind scenario=resize seconds=1.5
+PASS client=cxx server=cxx profile=rebind scenario=vim seconds=2.3
+PASS client=cxx server=cxx profile=loss30 scenario=vim seconds=10.7
+PASS client=cxx server=cxx profile=loss30 scenario=resize seconds=6.9
+PASS client=cxx server=cxx profile=rebind scenario=typing seconds=11.9
+PASS client=cxx server=cxx profile=loss30 scenario=typing seconds=15.1
 interop: 30 cells, 30 passed, 0 failed, wall time 40s
 == tests/scrollback.sh
 scrollback: variants: clean loss30 vim clear altscreen resize shrink grow oldserver dropped startloss
 scrollback: tmux 3.4
 PASS clean (10 s): lines=50007 numbers=50000 first=1 last=50000 in_order=True duplicates=0 gaps=none notices=none prompts=0 other=0
-PASS loss30 (158 s): lines=50005 numbers=50000 first=1 last=50000 in_order=True duplicates=0 gaps=none notices=none prompts=0 other=0
+PASS loss30 (131 s): lines=50005 numbers=50000 first=1 last=50000 in_order=True duplicates=0 gaps=none notices=none prompts=0 other=0
 PASS vim (2 s): lines=6007 numbers=6000 first=1 last=6000 in_order=True duplicates=0 gaps=none notices=none prompts=0 other=0
 PASS clear (1 s): lines=3007 numbers=3000 first=1 last=3000 in_order=True duplicates=0 gaps=none notices=none prompts=0 other=0
 PASS altscreen (4 s): lines=6010 numbers=6000 first=1 last=6000 in_order=True duplicates=0 gaps=none notices=none prompts=3 other=0
@@ -362,32 +416,32 @@ PASS shrink (2 s): lines=6008 numbers=6000 first=1 last=6000 in_order=False dupl
 PASS grow (2 s): lines=6002 numbers=5994 first=1 last=6000 in_order=True duplicates=0 gaps=2972-2977 notices=none prompts=1 other=0
 PASS oldserver (1 s): alternate_on=1, notice shown, 24 lines on the main screen after exit, none from the session
 PASS dropped (22 s): lines=2783 numbers=2777 first=1 last=200000 in_order=True duplicates=0 gaps=none notices=['197223 before #1536'] prompts=0 other=0; notice: ^[[2m[mosh: 197223 lines of history were dropped]^[[0m
-PASS startloss (2 s): lines=3009 numbers=3000 first=1 last=3000 in_order=True duplicates=0 gaps=none notices=none prompts=0 other=0; proxy: c2s forwarded=13 dropped=2 reordered=0 s2c forwarded=12 dropped=0 reordered=0
+PASS startloss (2 s): lines=3009 numbers=3000 first=1 last=3000 in_order=True duplicates=0 gaps=none notices=none prompts=0 other=0; proxy: c2s forwarded=9 dropped=2 reordered=0 s2c forwarded=13 dropped=0 reordered=0
 == tests/transport-impaired.sh
     Finished `release` profile [optimized] target(s) in 0.01s
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 4.20s
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 4.43s
 --- loss30-rebind: proxy --loss 0.30 --delay-ms 100 --jitter-ms 50 --reorder 0.10 --seed 7
-control at 5s: rebind -> ok rebind port=39763
-Server now attached to client at 127.0.0.1:37340
-Server now attached to client at 127.0.0.1:39763
-elapsed 16.79s; client: status=done elapsed_ms=16787 packets_received=16 acked_ts_advance=16651; server: packets_received=91 acked_ts_advance=9723 remote_addr=127.0.0.1:39763; state 6267 bytes
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.79s
+control at 5s: rebind -> ok rebind port=40766
+Server now attached to client at 127.0.0.1:45746
+Server now attached to client at 127.0.0.1:40766
+elapsed 16.77s; client: status=done elapsed_ms=16763 packets_received=16 acked_ts_advance=16760; server: packets_received=91 acked_ts_advance=9697 remote_addr=127.0.0.1:40766; state 6443 bytes
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.77s
 proxy stats: c2s forwarded=91 dropped=24 reordered=9 s2c forwarded=16 dropped=13 reordered=3
-PASS loss30-rebind: converged in 16.79s, 2 client address(es)
+PASS loss30-rebind: converged in 16.77s, 2 client address(es)
 --- loss5: proxy --loss 0.05 --delay-ms 100 --jitter-ms 50 --reorder 0.10 --seed 7
-Server now attached to client at 127.0.0.1:59365
-elapsed 10.45s; client: status=done elapsed_ms=10452 packets_received=43 acked_ts_advance=10072; server: packets_received=71 acked_ts_advance=9918 remote_addr=127.0.0.1:59365; state 6296 bytes
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.45s
-proxy stats: c2s forwarded=71 dropped=7 reordered=7 s2c forwarded=43 dropped=1 reordered=2
-PASS loss5: converged in 10.45s, 1 client address(es)
+Server now attached to client at 127.0.0.1:41192
+elapsed 10.38s; client: status=done elapsed_ms=10383 packets_received=40 acked_ts_advance=10041; server: packets_received=71 acked_ts_advance=9484 remote_addr=127.0.0.1:41192; state 6059 bytes
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.38s
+proxy stats: c2s forwarded=71 dropped=7 reordered=7 s2c forwarded=40 dropped=1 reordered=2
+PASS loss5: converged in 10.38s, 1 client address(es)
 --- loss30-blackout: proxy --loss 0.30 --delay-ms 100 --jitter-ms 50 --reorder 0.10 --seed 7
 control at 4s: blackout 3000 -> ok
-Server now attached to client at 127.0.0.1:37374
-elapsed 10.79s; client: status=done elapsed_ms=10792 packets_received=7 acked_ts_advance=10658; server: packets_received=39 acked_ts_advance=9373 remote_addr=127.0.0.1:37374; state 5943 bytes
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.79s
-proxy stats: c2s forwarded=39 dropped=44 reordered=5 s2c forwarded=7 dropped=5 reordered=1
-PASS loss30-blackout: converged in 10.79s, 1 client address(es)
+Server now attached to client at 127.0.0.1:39277
+elapsed 10.74s; client: status=done elapsed_ms=10742 packets_received=7 acked_ts_advance=10606; server: packets_received=39 acked_ts_advance=9326 remote_addr=127.0.0.1:39277; state 6149 bytes
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.74s
+proxy stats: c2s forwarded=39 dropped=46 reordered=5 s2c forwarded=7 dropped=6 reordered=1
+PASS loss30-blackout: converged in 10.74s, 1 client address(es)
 transport-impaired: all 3 runs passed
 == tests/upstream-check.sh
 upstream-check: client=cxx (/home/runner/src/mosh/src/frontend/mosh-client) server=cxx (/home/runner/src/mosh/src/frontend/mosh-server)
@@ -417,36 +471,36 @@ shard scrollback-sh: all passed
 # FAIL:  0
 # XPASS: 0
 # ERROR: 0
-PASS upstream-check client=cxx server=cxx total=32 pass=30 xfail=2 fail=0 error=0 xpass=0 seconds=242
+PASS upstream-check client=cxx server=cxx total=32 pass=30 xfail=2 fail=0 error=0 xpass=0 seconds=247
 
 ```
 
 ## log-test-scrollback-sh-ubuntu-24.04 (last 80 lines)
 ```
-PASS client=cxx server=cxx profile=blackout scenario=typing seconds=12.5
-PASS client=cxx server=cxx profile=blackout scenario=wide seconds=13.0
+PASS client=cxx server=cxx profile=blackout scenario=typing seconds=13.0
+PASS client=cxx server=cxx profile=blackout scenario=wide seconds=13.2
 PASS client=cxx server=cxx profile=blackout scenario=seq seconds=13.2
-PASS client=cxx server=cxx profile=clean scenario=typing seconds=12.0
-PASS client=cxx server=cxx profile=blackout scenario=resize seconds=13.3
-PASS client=cxx server=cxx profile=blackout scenario=colors seconds=13.4
+PASS client=cxx server=cxx profile=blackout scenario=resize seconds=13.5
+PASS client=cxx server=cxx profile=blackout scenario=colors seconds=13.5
+PASS client=cxx server=cxx profile=clean scenario=typing seconds=12.4
+PASS client=cxx server=cxx profile=loss30 scenario=wide seconds=3.5
 PASS client=cxx server=cxx profile=blackout scenario=vim seconds=14.3
-PASS client=cxx server=cxx profile=rebind scenario=seq seconds=1.3
-PASS client=cxx server=cxx profile=rebind scenario=wide seconds=1.2
-PASS client=cxx server=cxx profile=rebind scenario=colors seconds=1.4
-PASS client=cxx server=cxx profile=loss30 scenario=wide seconds=4.6
-PASS client=cxx server=cxx profile=rebind scenario=vim seconds=2.3
-PASS client=cxx server=cxx profile=rebind scenario=resize seconds=1.5
-PASS client=cxx server=cxx profile=loss5 scenario=typing seconds=12.1
-PASS client=cxx server=cxx profile=loss30 scenario=resize seconds=5.6
-PASS client=cxx server=cxx profile=loss30 scenario=vim seconds=12.7
-PASS client=cxx server=cxx profile=rebind scenario=typing seconds=12.2
-PASS client=cxx server=cxx profile=loss30 scenario=typing seconds=15.6
-interop: 30 cells, 30 passed, 0 failed, wall time 40s
+PASS client=cxx server=cxx profile=rebind scenario=seq seconds=1.4
+PASS client=cxx server=cxx profile=rebind scenario=wide seconds=1.3
+PASS client=cxx server=cxx profile=rebind scenario=resize seconds=1.7
+PASS client=cxx server=cxx profile=rebind scenario=vim seconds=2.5
+PASS client=cxx server=cxx profile=loss5 scenario=typing seconds=12.6
+PASS client=cxx server=cxx profile=rebind scenario=colors seconds=4.3
+PASS client=cxx server=cxx profile=loss30 scenario=resize seconds=7.2
+PASS client=cxx server=cxx profile=loss30 scenario=vim seconds=10.0
+PASS client=cxx server=cxx profile=rebind scenario=typing seconds=12.6
+PASS client=cxx server=cxx profile=loss30 scenario=typing seconds=17.0
+interop: 30 cells, 30 passed, 0 failed, wall time 42s
 == tests/scrollback.sh
 scrollback: variants: clean loss30 vim clear altscreen resize shrink grow oldserver dropped startloss
 scrollback: tmux 3.4
 PASS clean (10 s): lines=50007 numbers=50000 first=1 last=50000 in_order=True duplicates=0 gaps=none notices=none prompts=0 other=0
-PASS loss30 (133 s): lines=50005 numbers=50000 first=1 last=50000 in_order=True duplicates=0 gaps=none notices=none prompts=0 other=0
+PASS loss30 (147 s): lines=50005 numbers=50000 first=1 last=50000 in_order=True duplicates=0 gaps=none notices=none prompts=0 other=0
 PASS vim (2 s): lines=6007 numbers=6000 first=1 last=6000 in_order=True duplicates=0 gaps=none notices=none prompts=0 other=0
 PASS clear (1 s): lines=3007 numbers=3000 first=1 last=3000 in_order=True duplicates=0 gaps=none notices=none prompts=0 other=0
 PASS altscreen (4 s): lines=6010 numbers=6000 first=1 last=6000 in_order=True duplicates=0 gaps=none notices=none prompts=3 other=0
@@ -455,33 +509,33 @@ PASS shrink (2 s): lines=6008 numbers=6000 first=1 last=6000 in_order=False dupl
   unexpected line 3005: '29seq 3001 6000; echo DONE-SEQ'
 PASS grow (2 s): lines=6002 numbers=5994 first=1 last=6000 in_order=True duplicates=0 gaps=2972-2977 notices=none prompts=1 other=0
 PASS oldserver (1 s): alternate_on=1, notice shown, 24 lines on the main screen after exit, none from the session
-PASS dropped (22 s): lines=2783 numbers=2777 first=1 last=200000 in_order=True duplicates=0 gaps=none notices=['197223 before #1536'] prompts=0 other=0; notice: ^[[2m[mosh: 197223 lines of history were dropped]^[[0m
+PASS dropped (22 s): lines=2927 numbers=2921 first=1 last=200000 in_order=True duplicates=0 gaps=none notices=['197079 before #1673'] prompts=0 other=0; notice: ^[[2m[mosh: 197079 lines of history were dropped]^[[0m
 PASS startloss (2 s): lines=3009 numbers=3000 first=1 last=3000 in_order=True duplicates=0 gaps=none notices=none prompts=0 other=0; proxy: c2s forwarded=9 dropped=2 reordered=0 s2c forwarded=13 dropped=0 reordered=0
 == tests/transport-impaired.sh
     Finished `release` profile [optimized] target(s) in 0.01s
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 5.75s
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 7.42s
 --- loss30-rebind: proxy --loss 0.30 --delay-ms 100 --jitter-ms 50 --reorder 0.10 --seed 7
-control at 5s: rebind -> ok rebind port=37973
-Server now attached to client at 127.0.0.1:53185
-Server now attached to client at 127.0.0.1:37973
-elapsed 10.96s; client: status=done elapsed_ms=10962 packets_received=14 acked_ts_advance=10915; server: packets_received=51 acked_ts_advance=9776 remote_addr=127.0.0.1:37973; state 6301 bytes
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.96s
-proxy stats: c2s forwarded=51 dropped=16 reordered=5 s2c forwarded=14 dropped=5 reordered=1
-PASS loss30-rebind: converged in 10.96s, 2 client address(es)
+control at 5s: rebind -> ok rebind port=42758
+Server now attached to client at 127.0.0.1:34309
+Server now attached to client at 127.0.0.1:42758
+elapsed 10.41s; client: status=done elapsed_ms=10405 packets_received=20 acked_ts_advance=10016; server: packets_received=49 acked_ts_advance=9838 remote_addr=127.0.0.1:42758; state 6211 bytes
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.41s
+proxy stats: c2s forwarded=49 dropped=12 reordered=4 s2c forwarded=20 dropped=9 reordered=2
+PASS loss30-rebind: converged in 10.41s, 2 client address(es)
 --- loss5: proxy --loss 0.05 --delay-ms 100 --jitter-ms 50 --reorder 0.10 --seed 7
-Server now attached to client at 127.0.0.1:41879
-elapsed 10.37s; client: status=done elapsed_ms=10367 packets_received=42 acked_ts_advance=10025; server: packets_received=71 acked_ts_advance=9867 remote_addr=127.0.0.1:41879; state 6221 bytes
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.37s
-proxy stats: c2s forwarded=71 dropped=7 reordered=7 s2c forwarded=42 dropped=1 reordered=2
-PASS loss5: converged in 10.37s, 1 client address(es)
+Server now attached to client at 127.0.0.1:53565
+elapsed 10.35s; client: status=done elapsed_ms=10345 packets_received=41 acked_ts_advance=10113; server: packets_received=72 acked_ts_advance=9502 remote_addr=127.0.0.1:53565; state 6332 bytes
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.35s
+proxy stats: c2s forwarded=72 dropped=7 reordered=7 s2c forwarded=41 dropped=1 reordered=2
+PASS loss5: converged in 10.35s, 1 client address(es)
 --- loss30-blackout: proxy --loss 0.30 --delay-ms 100 --jitter-ms 50 --reorder 0.10 --seed 7
 control at 4s: blackout 3000 -> ok
-Server now attached to client at 127.0.0.1:49767
-elapsed 11.06s; client: status=done elapsed_ms=11060 packets_received=14 acked_ts_advance=10735; server: packets_received=42 acked_ts_advance=10181 remote_addr=127.0.0.1:49767; state 6292 bytes
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.06s
-proxy stats: c2s forwarded=42 dropped=34 reordered=3 s2c forwarded=14 dropped=9 reordered=3
-PASS loss30-blackout: converged in 11.06s, 1 client address(es)
+Server now attached to client at 127.0.0.1:51293
+elapsed 10.78s; client: status=done elapsed_ms=10780 packets_received=7 acked_ts_advance=10644; server: packets_received=39 acked_ts_advance=9365 remote_addr=127.0.0.1:51293; state 6118 bytes
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.78s
+proxy stats: c2s forwarded=39 dropped=44 reordered=5 s2c forwarded=7 dropped=6 reordered=1
+PASS loss30-blackout: converged in 10.78s, 1 client address(es)
 transport-impaired: all 3 runs passed
 == tests/upstream-check.sh
 upstream-check: client=cxx (/home/runner/src/mosh/src/frontend/mosh-client) server=cxx (/home/runner/src/mosh/src/frontend/mosh-server)
@@ -500,7 +554,7 @@ upstream-check: running make check (log: /home/runner/work/mosh-rs/mosh-rs/targe
 # FAIL:  0
 # XPASS: 0
 # ERROR: 0
-PASS upstream-check client=cxx server=cxx total=32 pass=30 xfail=2 fail=0 error=0 xpass=0 seconds=242
+PASS upstream-check client=cxx server=cxx total=32 pass=30 xfail=2 fail=0 error=0 xpass=0 seconds=247
 
 shard scrollback-sh: all passed
 ```
@@ -511,101 +565,14 @@ shard scrollback-sh: all passed
 
 ## log-test-server-ubuntu-24.04-arm (last 80 lines)
 ```
-   Compiling mosh v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/crates/mosh)
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 22.93s
+   Compiling mosh-network v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/crates/network)
+   Compiling mosh v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/crates/mosh)
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 28.31s
 == cargo test --release -p mosh-tests --test server_e2e
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 6.39s
-     Running tests/server_e2e.rs (target/release/build/mosh-tests/6e049ebebbae61c8/out/server_e2e-6e049ebebbae61c8)
-
-running 4 tests
-    Finished `release` profile [optimized] target(s) in 0.04s
-test typing_and_resize ... ok
-test command_output_and_exit ... ok
-test network_timeout ... ok
-test signal_timeout ... ok
-
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.88s
-
-== cargo test --release -p mosh-tests --test detached_warning
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 5.92s
-     Running tests/detached_warning.rs (target/release/build/mosh-tests/3702bec94c20b522/out/detached_warning-3702bec94c20b522)
-
-running 2 tests
-    Finished `release` profile [optimized] target(s) in 0.02s
-no server running on /tmp/mosh-rs-utmp-cxx-5057.sock
-no server running on /tmp/mosh-rs-utmp-rust-5057.sock
-test detached_session_is_reported has been running for over 60 seconds
-test utmp_records_match_upstream has been running for over 60 seconds
-test utmp_records_match_upstream ... ok
-test detached_session_is_reported ... ok
-
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 94.26s
-
-== cargo test --release -p mosh-tests --test scrollback_server
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 9.45s
-     Running tests/scrollback_server.rs (target/release/build/mosh-tests/826243c02979174b/out/scrollback_server-826243c02979174b)
-
-running 13 tests
-test capability_wire_format ... ok
-    Finished `release` profile [optimized] target(s) in 0.02s
-test alternate_screen_is_not_captured ... ok
-test clear_keeps_the_screen_as_history ... ok
-udp-impair stats: c2s forwarded=84 dropped=4 reordered=0 s2c forwarded=97 dropped=66 reordered=0
-test live::rust_server_blackout_10s ... ok
-Contents: ' ̂' [0xc2, 0xa0, 0xcc, 0x82] (4) vs. ' ̂' [0xcc, 0x82] (2)
-fallback: 0 vs. 1
-Contents: ' ̂' [0xc2, 0xa0, 0xcc, 0x82] (4) vs. ' ̂' [0xcc, 0x82] (2)
-fallback: 0 vs. 1
-Contents: ' ̂' [0xc2, 0xa0, 0xcc, 0x82] (4) vs. ' ̂' [0xcc, 0x82] (2)
-fallback: 0 vs. 1
-Contents: ' ̂' [0xc2, 0xa0, 0xcc, 0x82] (4) vs. ' ̂' [0xcc, 0x82] (2)
-fallback: 0 vs. 1
-test live::cxx_server_ignores_capability ... ok
-test partial_scroll_region_is_not_captured ... ok
-test old_peer_diffs_unchanged ... ok
-test seq_50000_random_snapshots ... ok
-test seq_with_resizes ... ok
-test small_backlog_drops_oldest_unpublished ... ok
-test rendered_lines_match_upstream_cells ... ok
-test live::rust_server_clean ... ok
-test live::rust_server_loss30_delay100 has been running for over 60 seconds
-udp-impair stats: c2s forwarded=17 dropped=10 reordered=0 s2c forwarded=122 dropped=43 reordered=0
-test live::rust_server_loss30_delay100 ... ok
-
-test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 69.79s
-
-== cargo test --release -p mosh-tests --test scrollback_hostile
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 5.69s
-     Running tests/scrollback_hostile.rs (target/release/build/mosh-tests/4e93cde5aef1c661/out/scrollback_hostile-4e93cde5aef1c661)
-
-running 1 test
-    Finished `release` profile [optimized] target(s) in 0.02s
-test hostile_history_lines_stay_bounded ... ok
-
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.26s
-
-
-shard server: all passed
-```
-
-## log-test-server-ubuntu-24.04: failures
-```
-```
-
-## log-test-server-ubuntu-24.04 (last 80 lines)
-```
-   Compiling mosh v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/crates/mosh)
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 24.11s
-== cargo test --release -p mosh-tests --test server_e2e
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 6.14s
-     Running tests/server_e2e.rs (target/release/build/mosh-tests/0787b4f44355bbaa/out/server_e2e-0787b4f44355bbaa)
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 6.25s
+     Running tests/server_e2e.rs (target/release/build/mosh-tests/17ac479617ca002a/out/server_e2e-17ac479617ca002a)
 
 running 4 tests
     Finished `release` profile [optimized] target(s) in 0.06s
@@ -614,28 +581,28 @@ test command_output_and_exit ... ok
 test network_timeout ... ok
 test signal_timeout ... ok
 
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.86s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.90s
 
 == cargo test --release -p mosh-tests --test detached_warning
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 5.85s
-     Running tests/detached_warning.rs (target/release/build/mosh-tests/43056c4226a541ed/out/detached_warning-43056c4226a541ed)
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 6.21s
+     Running tests/detached_warning.rs (target/release/build/mosh-tests/19c4fbe917e522d7/out/detached_warning-19c4fbe917e522d7)
 
 running 2 tests
     Finished `release` profile [optimized] target(s) in 0.02s
-no server running on /tmp/mosh-rs-utmp-cxx-5001.sock
-no server running on /tmp/mosh-rs-utmp-rust-5001.sock
+no server running on /tmp/mosh-rs-utmp-cxx-5216.sock
+no server running on /tmp/mosh-rs-utmp-rust-5216.sock
 test detached_session_is_reported has been running for over 60 seconds
 test utmp_records_match_upstream has been running for over 60 seconds
 test utmp_records_match_upstream ... ok
 test detached_session_is_reported ... ok
 
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 94.29s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 94.30s
 
 == cargo test --release -p mosh-tests --test scrollback_server
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 7.65s
-     Running tests/scrollback_server.rs (target/release/build/mosh-tests/093bb054aae3f05d/out/scrollback_server-093bb054aae3f05d)
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 9.48s
+     Running tests/scrollback_server.rs (target/release/build/mosh-tests/07a4987a4d722c30/out/scrollback_server-07a4987a4d722c30)
 
 running 13 tests
 test capability_wire_format ... ok
@@ -660,22 +627,109 @@ test seq_with_resizes ... ok
 test small_backlog_drops_oldest_unpublished ... ok
 test rendered_lines_match_upstream_cells ... ok
 test live::rust_server_clean ... ok
-test live::rust_server_loss30_delay100 has been running for over 60 seconds
-udp-impair stats: c2s forwarded=17 dropped=10 reordered=0 s2c forwarded=122 dropped=43 reordered=0
+udp-impair stats: c2s forwarded=17 dropped=5 reordered=0 s2c forwarded=64 dropped=27 reordered=0
 test live::rust_server_loss30_delay100 ... ok
 
-test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 69.82s
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 54.76s
 
 == cargo test --release -p mosh-tests --test scrollback_hostile
-   Compiling mosh-tests v0.1.4 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 4.70s
-     Running tests/scrollback_hostile.rs (target/release/build/mosh-tests/3422aed59e76708d/out/scrollback_hostile-3422aed59e76708d)
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 5.69s
+     Running tests/scrollback_hostile.rs (target/release/build/mosh-tests/466fa2d0c12a4248/out/scrollback_hostile-466fa2d0c12a4248)
 
 running 1 test
     Finished `release` profile [optimized] target(s) in 0.02s
 test hostile_history_lines_stay_bounded ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.18s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.29s
+
+
+shard server: all passed
+```
+
+## log-test-server-ubuntu-24.04: failures
+```
+```
+
+## log-test-server-ubuntu-24.04 (last 80 lines)
+```
+   Compiling mosh-network v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/crates/network)
+   Compiling mosh v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/crates/mosh)
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 26.75s
+== cargo test --release -p mosh-tests --test server_e2e
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 5.86s
+     Running tests/server_e2e.rs (target/release/build/mosh-tests/12742f704bed0d18/out/server_e2e-12742f704bed0d18)
+
+running 4 tests
+    Finished `release` profile [optimized] target(s) in 0.05s
+test typing_and_resize ... ok
+test command_output_and_exit ... ok
+test network_timeout ... ok
+test signal_timeout ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.94s
+
+== cargo test --release -p mosh-tests --test detached_warning
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 5.76s
+     Running tests/detached_warning.rs (target/release/build/mosh-tests/41f9467f98107a90/out/detached_warning-41f9467f98107a90)
+
+running 2 tests
+    Finished `release` profile [optimized] target(s) in 0.02s
+no server running on /tmp/mosh-rs-utmp-cxx-5157.sock
+no server running on /tmp/mosh-rs-utmp-rust-5157.sock
+test detached_session_is_reported has been running for over 60 seconds
+test utmp_records_match_upstream has been running for over 60 seconds
+test utmp_records_match_upstream ... ok
+test detached_session_is_reported ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 94.30s
+
+== cargo test --release -p mosh-tests --test scrollback_server
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 8.20s
+     Running tests/scrollback_server.rs (target/release/build/mosh-tests/2e63fd6b0166af83/out/scrollback_server-2e63fd6b0166af83)
+
+running 13 tests
+test capability_wire_format ... ok
+    Finished `release` profile [optimized] target(s) in 0.03s
+test clear_keeps_the_screen_as_history ... ok
+test alternate_screen_is_not_captured ... ok
+udp-impair stats: c2s forwarded=84 dropped=4 reordered=0 s2c forwarded=97 dropped=66 reordered=0
+test live::rust_server_blackout_10s ... ok
+Contents: ' ̂' [0xc2, 0xa0, 0xcc, 0x82] (4) vs. ' ̂' [0xcc, 0x82] (2)
+fallback: 0 vs. 1
+Contents: ' ̂' [0xc2, 0xa0, 0xcc, 0x82] (4) vs. ' ̂' [0xcc, 0x82] (2)
+fallback: 0 vs. 1
+Contents: ' ̂' [0xc2, 0xa0, 0xcc, 0x82] (4) vs. ' ̂' [0xcc, 0x82] (2)
+fallback: 0 vs. 1
+Contents: ' ̂' [0xc2, 0xa0, 0xcc, 0x82] (4) vs. ' ̂' [0xcc, 0x82] (2)
+fallback: 0 vs. 1
+test live::cxx_server_ignores_capability ... ok
+test partial_scroll_region_is_not_captured ... ok
+test old_peer_diffs_unchanged ... ok
+test seq_50000_random_snapshots ... ok
+test seq_with_resizes ... ok
+test small_backlog_drops_oldest_unpublished ... ok
+test rendered_lines_match_upstream_cells ... ok
+test live::rust_server_clean ... ok
+udp-impair stats: c2s forwarded=17 dropped=5 reordered=0 s2c forwarded=64 dropped=27 reordered=0
+test live::rust_server_loss30_delay100 ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 54.78s
+
+== cargo test --release -p mosh-tests --test scrollback_hostile
+   Compiling mosh-tests v0.1.5 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 5.17s
+     Running tests/scrollback_hostile.rs (target/release/build/mosh-tests/a8c8612c9d1c927c/out/scrollback_hostile-a8c8612c9d1c927c)
+
+running 1 test
+    Finished `release` profile [optimized] target(s) in 0.02s
+test hostile_history_lines_stay_bounded ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.29s
 
 
 shard server: all passed
