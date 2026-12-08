@@ -25,9 +25,11 @@ Install mosh-rs on the computer you type on (details and checksums in [Install](
 
 | Platform | Install |
 | --- | --- |
-| macOS (Apple silicon), Linux with Homebrew | `brew install Arunjay4213/mosh-rs/mosh-rs` |
-| Linux (x86_64, arm64) | the static archive, see [Linux](#linux-x86_64-and-arm64) |
-| Windows (x86_64) | `scoop bucket add mosh-rs https://github.com/Arunjay4213/scoop-mosh-rs` then `scoop install mosh-rs`, see [Scoop](#scoop-windows) |
+| macOS, Linux with Homebrew | `brew install Arunjay4213/mosh-rs/mosh-rs` |
+| Debian, Ubuntu, Fedora, RHEL | the `.deb` or `.rpm` package from the next release, see [Debian and Ubuntu](#debian-and-ubuntu-deb) and [Fedora and RHEL](#fedora-and-rhel-rpm) |
+| Arch Linux | `yay -S mosh-rs` (community package, see [Arch Linux](#arch-linux-aur)) |
+| Other Linux (x86_64, arm64) | the static archive, see [Linux archives](#linux-archives-x86_64-and-arm64) |
+| Windows | `scoop bucket add mosh-rs https://github.com/Arunjay4213/scoop-mosh-rs` then `scoop install mosh-rs`, see [Scoop](#scoop-windows) |
 | Anywhere with Rust 1.89 or later and a C linker | `cargo install --locked mosh` |
 
 The server only needs a `mosh-server`, either upstream mosh 1.4 or mosh-rs (mosh-rs is needed there for `--scrollback`).
@@ -66,7 +68,7 @@ For security problems, follow [SECURITY.md](SECURITY.md) instead.
 
 - Young project (v0.1) with no independent security audit yet; please report anything that behaves differently from mosh in the issue tracker.
 - The v0.1.0 macOS client cannot connect (an address lookup bug on macOS); use v0.1.1 or later on a Mac.
-- Windows: there is no native ARM64 build; the x86_64 build runs on Windows on Arm through emulation.
+- Windows: v0.1.4 has no native ARM64 build (it comes with v0.1.5); the x86_64 build runs on Windows on Arm through emulation.
 - Windows: there is no job control, so Ctrl-^ Ctrl-Z does not suspend the client; the Ctrl-Z goes to the remote shell (use `fg` there to resume a stopped program).
   Sleep and wake, network loss, and idle CPU were tested on Windows 11 (see [Windows](#windows)).
 - `mosh-server` is Unix-only, as in upstream.
