@@ -461,3 +461,10 @@ Evidence came from the `ci-status` branch (every run's failure excerpt) and the 
 - PLAN 9.2 extended: the utempter helper is also looked up at `/run/wrappers/bin/utempter` (NixOS `programs.mosh`).
 - PLAN section 2 corrected: on Android libz-sys links the system zlib even with `static`; this is why the Android CI check needs no NDK.
 - `.github/workflows/ci.yml` changed (clippy job, same name), pushed over https with the gh token, as before.
+
+## 2026-12-08 ARMv6 target (agent/armv6)
+
+- Design decision: one armhf .deb built from the ARMv6 binaries instead of the armv7 ones, plus a new ARMv6 archive; the armv7 archive is kept for 64-bit ARM kernels, where the ARMv6 build's CP15 barriers are emulated (about 30% slower bulk output, measured). PLAN 9.15 extended with the Raspbian layout.
+- On the coordinator's instruction, agent/armv6 was held until v0.1.5 was tagged from release/v0.1.5 (which ships without ARMv6), then rebased; the docs say ARMv6 ships from v0.1.6.
+- On devbox I set `sysctl abi.cp15_barrier=2` for about 3 minutes to measure the barrier cost, then restored it to 1 (it only affects 32-bit programs).
+- `.github/workflows` changes (release.yml ARMv6 build and arm1176 step, ci.yml clippy target) pushed over https with the gh token, as before.
