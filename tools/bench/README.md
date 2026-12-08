@@ -1,10 +1,12 @@
 # bench
 
 `tools/bench` measures the PLAN.md section 5 performance targets for mosh-rs and for mosh 1.4.0 on the same machine, in the same harness, and prints one table.
+With `--netem` (through `tools/bench/netem.sh`, section "netem mode") it measures both over networks shaped by tc netem instead.
 
 ```sh
 cargo build --release -p mosh -p mosh-tools
 target/release/bench [--only NAME] [--hour] [--json] [--rust-dir DIR]
+tools/bench/netem.sh OUTDIR [--only NAME] [--profiles P,P...] [--keys N] [--runs N]
 ```
 
 - mosh-rs is `target/release/mosh-client` and `mosh-server` (the directory of the `bench` binary), or the ones in `--rust-dir DIR`.
@@ -91,6 +93,79 @@ The script is `RSS_WORKLOAD` in `unix.rs`.
 Every second `bench` checks that all four processes are alive and records VmRSS; at the end the client must still be receiving output.
 Rows: VmRSS and VmHWM (peak resident) from `/proc/PID/status` at the end, for client and server, and the highest 1-second VmRSS sample for information.
 Verdict: mosh-rs at most the C++ value, for VmRSS and VmHWM.
+
+## netem mode
+
+`bench --netem` compares the two implementations over a network shaped by the kernel (tc netem) instead of loopback or the userspace proxy.
+It needs root and is started through `tools/bench/netem.sh`, which builds the network, runs `bench --netem`, and removes everything on exit (a trap, also on errors and Ctrl-C):
+
+```sh
+cargo build --release -p mosh -p mosh-tools
+tools/bench/netem.sh OUTDIR [--only NAME] [--profiles P,P...] [--keys N] [--runs N]
+```
+
+It re-runs itself with sudo; every mosh process, ssh and the launcher run as the invoking user.
+OUTDIR gets `table.txt` (the result table), `raw.log` (every sample as a `raw ...` line, the qdiscs and the load average when each profile and metric starts) and `run.txt` (command, date, commit, kernel, CPU, tool versions, load average at start and end).
+docs/BENCHMARKS.md holds a published run.
+
+### Network
+
+- Two namespaces, `moshbench-cli` and `moshbench-srv`, joined by two veth pairs: `mbc1`/`mbs1` (10.77.1.1 and 10.77.1.2) carries mosh-rs and `mbc2`/`mbs2` (10.77.2.x) carries mosh 1.4.0.
+  Each implementation has its own pair, so the byte counters of a veth belong to one implementation, and two sessions running at the same time do not share a queue.
+- The same `netem` qdisc is the root qdisc of all four veth ends, so each direction gets the profile once.
+- sshd (no PAM, key login for the invoking user only) listens on 10.77.1.2 and 10.77.2.2 in `moshbench-srv`, for the setup metric.
+- mosh-server and the shell run in `moshbench-srv`, mosh-client (or the launcher) in `moshbench-cli`, entered with setns(2) between fork and exec, so the measured pid is the program itself.
+
+### Profiles
+
+| name | netem arguments on each veth end | meaning |
+| --- | --- | --- |
+| clean | `delay 0ms` | no delay, no loss |
+| rtt50 | `delay 25ms` | 50 ms round trip |
+| rtt200 | `delay 100ms` | 200 ms round trip |
+| rtt200-jitter | `delay 100ms 10ms` | 200 ms round trip, each direction 100 ms ± 10 ms (uniform; netem may reorder packets) |
+| rtt100-loss5 | `delay 50ms loss 5%` | 100 ms round trip, 5% loss in each direction |
+| rtt300-loss15 | `delay 150ms loss 15%` | 300 ms round trip, 15% loss in each direction |
+| rate1mbit | `delay 25ms rate 1mbit` | 50 ms round trip, 1 Mbit/s in each direction (netem's default queue of 1000 packets) |
+
+### Metrics (`--only NAME`)
+
+All of them run for each profile, in this order.
+
+- `setup`: the real launcher (`target/release/mosh` and `/usr/bin/mosh`, each with `--client` and `--server` pointing at its own binaries and `--ssh` at a fixed ssh command line) over ssh into `moshbench-srv`, from the fork to the remote command's first output on the client's terminal.
+  It includes ssh's connection and login, so most of it is ssh.
+  Default 10 runs per implementation, alternating.
+- `keystroke`: keystroke to screen, first with prediction `adaptive` (the default, no `MOSH_PREDICTION_DISPLAY`), then with `MOSH_PREDICTION_DISPLAY=never` (what `--predict=never` sets).
+  Both sessions run at the same time; keys alternate between them, and each key is timed from the write to the pty until the read in which the letter appears.
+  Lines are started with a confirmed `#` as in the loopback metric.
+  After each pair of keys bench waits RTT + 150 ms + a random 0-99 ms, so the echo can come back and keys do not lock to the server's frame timer.
+  The letters (`jkwxzJKWXZ`) do not occur in mosh's notification bar.
+  Default 100 keys per implementation and mode (`--keys`).
+- `burst`: 100000 lines of `seq` (800 kB) from Enter until the marker after it is on the client's screen; one session per implementation, runs alternating.
+  Run N prints N000001 to N100000, so no run ends on the same screen as the run before (mosh sends screen differences, so a repeated screen would cost almost nothing).
+  For each run also the CPU time of mosh-client and mosh-server (from `/proc/PID/schedstat`, user + system in nanoseconds) and the bytes each veth end sent (`ip -s link`, whole frames), until 1 s after the marker.
+  Default 10 runs.
+- `stream`: a line every 10 ms (6000 lines, about a minute) in both sessions at the same time; CPU per process and bytes per second in each direction over six 10 s windows, each window a sample.
+- `blackout`: both sessions idle for 3 s plus a random 0-3 s, then both pairs get `netem loss 100%` for 10 s.
+  5 s in, bench writes the run number into a fifo that each server's shell reads, and the shell prints a marker, which cannot reach the client.
+  At 10 s the profile is restored, pair by pair in alternating order, and the time from each restore (when `tc` returns) until the marker is on that client's screen is measured.
+  Default 16 runs.
+  The result is noisy by design of the protocol: after `ACTIVE_RETRY_TIMEOUT` (10 s) without hearing from the peer, a sender stops resending at frame rate and sends only with its heartbeat every `ACK_INTERVAL` (3 s), so the recovery is set by where the restore falls between heartbeats.
+  The random idle time exists because without it every run had the same length, each session met the restore at the same point of its heartbeat cycle every time, and an A/A run (mosh 1.4.0 on both pairs) showed a constant 60 ms difference between the pairs.
+
+`--runs N` replaces the default number of runs of setup, burst and blackout.
+
+### Checking the harness (A/A)
+
+`--rust-dir DIR` works with `--netem` too; with DIR holding links to `/usr/bin/mosh`, `/usr/bin/mosh-client` and `/usr/bin/mosh-server`, both columns are mosh 1.4.0, and every verdict should be "same".
+docs/BENCHMARKS.md reports such a run next to the real one.
+
+### Table and verdicts
+
+Each row shows median / p90 for each implementation and the number of samples (mosh-rs + mosh 1.4.0).
+The verdict comes from a 95% bootstrap interval (2000 resamples, fixed seed) of the difference of the medians, mosh-rs minus mosh 1.4.0; lower is better for every metric.
+It says "same" when the interval contains zero or when the difference is below a floor nobody could notice: 1 ms for keystrokes, 20 ms (one frame) for setup, burst and blackout times, 1 ms of CPU per burst, 0.1% CPU in the stream, 1000 bytes per burst, 100 B/s in the stream.
+Otherwise it says "mosh-rs better" or "mosh-rs WORSE".
 
 ## Limits
 

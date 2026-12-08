@@ -34,8 +34,11 @@
 //! and mosh 1.4.0 side by side on this machine.
 //!
 //! bench [--only NAME] [--hour] [--json] [--rust-dir DIR]
+//! bench --netem DIR [--only NAME] [--profiles P,P...] [--keys N] [--runs N] ...
 //!
-//! NAME is one of binary_size, startup, keystroke, seq, idle_cpu, rss.
+//! NAME is one of binary_size, startup, keystroke, seq, idle_cpu, rss;
+//! with --netem (run through tools/bench/netem.sh, as root) one of setup,
+//! keystroke, burst, stream, blackout.
 //! See tools/bench/README.md for what each metric measures and its verdict.
 //!
 //! Unix only: on other targets the binary prints that and exits 1.

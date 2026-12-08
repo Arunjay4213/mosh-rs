@@ -49,6 +49,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
+mod netem;
+
 const PORT_FIRST: u16 = 61400;
 const PORT_LAST: u16 = 61499;
 const SLOT_PORTS: u16 = 4;
@@ -118,6 +120,12 @@ struct Imp {
     label: &'static str,
     client: PathBuf,
     server: PathBuf,
+    /// The `mosh` launcher (the netem setup metric).
+    launcher: PathBuf,
+    /// The server's address: 127.0.0.1, or its veth address under --netem.
+    addr: String,
+    /// Under --netem: the namespaces and the user the processes run in.
+    netem: Option<Arc<netem::Netem>>,
 }
 
 struct Row {
@@ -149,8 +157,13 @@ fn pass(ok: bool) -> &'static str {
 fn usage() -> ! {
     eprintln!(
         "usage: bench [--only NAME] [--hour] [--json] [--rust-dir DIR]\n\
-         NAME: {}",
-        METRICS.join(", ")
+         \x20      bench --netem DIR [--only NAME] [--profiles P,P...] [--keys N] [--runs N] [--json] [--rust-dir DIR]\n\
+         NAME: {}\n\
+         NAME with --netem: {}\n\
+         P: {}",
+        METRICS.join(", "),
+        netem::METRICS.join(", "),
+        netem::profile_names().join(", ")
     );
     exit(2);
 }
@@ -160,20 +173,41 @@ pub fn main() {
     let mut hour = false;
     let mut json = false;
     let mut rust_dir: Option<PathBuf> = None;
+    let mut netem_dir: Option<PathBuf> = None;
+    let mut opts = netem::Opts::default();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
+        let mut value = || args.next().unwrap_or_else(|| usage());
         match a.as_str() {
-            "--only" => only = Some(args.next().unwrap_or_else(|| usage())),
+            "--only" => only = Some(value()),
             "--hour" => hour = true,
             "--json" => json = true,
-            "--rust-dir" => rust_dir = Some(PathBuf::from(args.next().unwrap_or_else(|| usage()))),
+            "--rust-dir" => rust_dir = Some(PathBuf::from(value())),
+            "--netem" => netem_dir = Some(PathBuf::from(value())),
+            "--profiles" => {
+                opts.profiles = value().split(',').map(str::to_string).collect();
+            }
+            "--keys" => opts.keys = value().parse().unwrap_or_else(|_| usage()),
+            "--runs" => opts.runs = Some(value().parse().unwrap_or_else(|_| usage())),
             _ => usage(),
         }
     }
+    let metrics: &[&str] = if netem_dir.is_some() {
+        &netem::METRICS
+    } else {
+        &METRICS
+    };
     if let Some(o) = &only {
-        if !METRICS.contains(&o.as_str()) {
+        if !metrics.contains(&o.as_str()) {
             usage();
         }
+    }
+    if opts
+        .profiles
+        .iter()
+        .any(|p| !netem::profile_names().contains(&p.as_str()))
+    {
+        usage();
     }
 
     let exe_dir = std::env::current_exe()
@@ -186,21 +220,40 @@ pub fn main() {
     let rust_dir = fs::canonicalize(&rust_dir).unwrap_or(rust_dir);
     let impair = exe_dir.join("udp-impair");
 
+    let netem = netem_dir.map(|d| {
+        Arc::new(netem::Netem::open(&d).unwrap_or_else(|e| {
+            eprintln!("bench: --netem: {e}");
+            exit(1);
+        }))
+    });
+    // Under --netem, mosh-rs uses veth pair 1 and mosh 1.4.0 pair 2.
+    let addr = |pair: usize| match &netem {
+        Some(_) => netem::server_addr(pair),
+        None => "127.0.0.1".to_string(),
+    };
     let rust = Imp {
         label: "mosh-rs",
         client: rust_dir.join("mosh-client"),
         server: rust_dir.join("mosh-server"),
+        launcher: rust_dir.join("mosh"),
+        addr: addr(1),
+        netem: netem.clone(),
     };
     let cxx = Imp {
         label: "mosh 1.4.0",
         client: PathBuf::from("/usr/bin/mosh-client"),
         server: PathBuf::from("/usr/bin/mosh-server"),
+        launcher: PathBuf::from("/usr/bin/mosh"),
+        addr: addr(2),
+        netem: netem.clone(),
     };
     for p in [
         &rust.client,
         &rust.server,
+        &rust.launcher,
         &cxx.client,
         &cxx.server,
+        &cxx.launcher,
         &impair,
     ] {
         if !p.exists() {
@@ -228,16 +281,38 @@ pub fn main() {
         }
     };
 
-    let header = machine_header(&repo, &rust_dir, &size_dir, hour);
+    let mut header = machine_header(&repo, &rust_dir, &size_dir, hour);
     let lock = take_lock();
-    if let Err(e) = check_ports_free() {
+    // Under --netem every session binds inside the namespaces, so the
+    // host's ports do not matter.
+    let check_ports = || {
+        if netem.is_some() {
+            Ok(())
+        } else {
+            check_ports_free()
+        }
+    };
+    if let Err(e) = check_ports() {
         eprintln!("bench: {e}");
         exit(1);
     }
 
     let mut ports = Ports { next: 0 };
     let mut rows = Vec::new();
+    let mut head = ["metric", "target", "mosh-rs", "mosh 1.4.0", "verdict"];
+    if let Some(n) = &netem {
+        header[4] = format!("mode:    --netem {}", opts.describe());
+        for line in &header {
+            eprintln!("{line}");
+        }
+        rows = netem::run(n, &[&rust, &cxx], &mut ports, only.as_deref(), &opts);
+        header.push(format!("load:    {} at the end", loadavg()));
+        head[1] = "samples";
+    }
     for m in METRICS {
+        if netem.is_some() {
+            break;
+        }
         if only.as_deref().is_some_and(|o| o != m) {
             continue;
         }
@@ -259,7 +334,7 @@ pub fn main() {
             }
         }
     }
-    let leftover = check_ports_free();
+    let leftover = check_ports();
     drop(lock);
 
     if json {
@@ -268,7 +343,7 @@ pub fn main() {
         for line in &header {
             println!("{line}");
         }
-        print_table(&rows);
+        print_table(head, &rows);
     }
     if let Err(e) = &leftover {
         eprintln!("bench: after the run: {e}");
@@ -300,8 +375,14 @@ fn machine_header(repo: &Path, rust_dir: &Path, size_dir: &Path, hour: bool) -> 
         .map(|s| s.trim().to_string())
         .unwrap_or_default();
     let repo_s = repo.to_string_lossy().to_string();
-    let commit = command_line("git", &["-C", &repo_s, "rev-parse", "--short", "HEAD"]);
-    let dirty = if command_line("git", &["-C", &repo_s, "status", "--porcelain"]).is_empty() {
+    // safe.directory: under --netem bench runs as root in the user's tree.
+    let git = |args: &[&str]| {
+        let mut a = vec!["-c", "safe.directory=*", "-C", &repo_s];
+        a.extend_from_slice(args);
+        command_line("git", &a)
+    };
+    let commit = git(&["rev-parse", "--short", "HEAD"]);
+    let dirty = if git(&["status", "--porcelain"]).is_empty() {
         ""
     } else {
         " (with uncommitted changes)"
@@ -319,16 +400,27 @@ fn machine_header(repo: &Path, rust_dir: &Path, size_dir: &Path, hour: bool) -> 
         ),
         "mosh 1.4.0: /usr/bin/mosh-client, /usr/bin/mosh-server".into(),
         format!("mode:    {}", if hour { "--hour" } else { "short" }),
+        format!("load:    {} at the start", loadavg()),
     ]
+}
+
+/// The 1, 5 and 15 minute load averages, recorded with every run because
+/// other work on the machine affects the timings.
+fn loadavg() -> String {
+    fs::read_to_string("/proc/loadavg")
+        .map(|s| s.split_whitespace().take(3).collect::<Vec<_>>().join(" "))
+        .unwrap_or_default()
 }
 
 /// The lock tests/interop.sh takes, so a bench run and an interop run never
 /// share the machine's CPUs.
 fn take_lock() -> File {
+    // Open before create: with fs.protected_regular, root (bench --netem)
+    // may not O_CREAT another user's file in /tmp even when it exists.
     let f = OpenOptions::new()
-        .create(true)
         .append(true)
         .open(LOCK_FILE)
+        .or_else(|_| OpenOptions::new().create(true).append(true).open(LOCK_FILE))
         .unwrap_or_else(|e| {
             eprintln!("bench: open {LOCK_FILE}: {e}");
             exit(1);
@@ -451,20 +543,16 @@ fn memory_kb(pid: i32) -> Result<(u64, u64), String> {
 /// `[mosh-server detached, pid = N]` and point their stdio at /dev/null
 /// after detaching, so the output can be read to the end.
 fn start_server(imp: &Imp, port: u16, script: &str) -> Result<(String, i32), String> {
-    let out = Command::new(&imp.server)
-        .args([
-            "new",
-            "-c",
-            "256",
-            "-i",
-            "127.0.0.1",
-            "-p",
-            &port.to_string(),
-        ])
+    let mut cmd = Command::new(&imp.server);
+    cmd.args(["new", "-c", "256", "-i", &imp.addr, "-p", &port.to_string()])
         .args(["--", "sh", "-c", script])
         .env("LANG", "C.UTF-8")
         .env("TERM", "xterm-256color")
-        .stdin(Stdio::null())
+        .stdin(Stdio::null());
+    if let Some(n) = &imp.netem {
+        n.enter(&mut cmd, true);
+    }
+    let out = cmd
         .output()
         .map_err(|e| format!("run {}: {e}", imp.server.display()))?;
     let stdout = String::from_utf8_lossy(&out.stdout);
@@ -580,8 +668,8 @@ struct Client {
 }
 
 impl Client {
-    /// Starts `imp.client 127.0.0.1 port` with `MOSH_KEY`. Returns the
-    /// client and the instant just before the fork.
+    /// Starts `imp.client ADDR port` with `MOSH_KEY`. Returns the client
+    /// and the instant just before the fork.
     fn spawn(
         imp: &Imp,
         port: u16,
@@ -589,6 +677,26 @@ impl Client {
         env: &[(&str, &str)],
         tail_only: bool,
     ) -> Result<(Client, Instant), String> {
+        let mut cmd = Command::new(&imp.client);
+        cmd.arg(&imp.addr)
+            .arg(port.to_string())
+            .env("MOSH_KEY", key)
+            .env("TERM", "xterm-256color")
+            .env("LANG", "C.UTF-8")
+            .env_remove("MOSH_PREDICTION_DISPLAY");
+        for (k, v) in env {
+            cmd.env(k, v);
+        }
+        if let Some(n) = &imp.netem {
+            n.enter(&mut cmd, false);
+        }
+        Client::spawn_command(cmd, tail_only)
+    }
+
+    /// Starts `cmd` on a new pty as a session leader with the pty as its
+    /// controlling terminal. Returns the client and the instant just
+    /// before the fork.
+    fn spawn_command(mut cmd: Command, tail_only: bool) -> Result<(Client, Instant), String> {
         let ws = nix::pty::Winsize {
             ws_row: ROWS,
             ws_col: COLS,
@@ -604,19 +712,9 @@ impl Client {
         }
         let slave = pty.slave;
         let dup = |fd: &OwnedFd| fd.try_clone().map_err(|e| format!("dup: {e}"));
-        let mut cmd = Command::new(&imp.client);
-        cmd.arg("127.0.0.1")
-            .arg(port.to_string())
-            .env("MOSH_KEY", key)
-            .env("TERM", "xterm-256color")
-            .env("LANG", "C.UTF-8")
-            .env_remove("MOSH_PREDICTION_DISPLAY")
-            .stdin(Stdio::from(dup(&slave)?))
+        cmd.stdin(Stdio::from(dup(&slave)?))
             .stdout(Stdio::from(dup(&slave)?))
             .stderr(Stdio::from(slave));
-        for (k, v) in env {
-            cmd.env(k, v);
-        }
         // SAFETY: only async-signal-safe calls between fork and exec.
         unsafe {
             cmd.pre_exec(|| {
@@ -630,7 +728,7 @@ impl Client {
         let t0 = Instant::now();
         let child = cmd
             .spawn()
-            .map_err(|e| format!("run {}: {e}", imp.client.display()))?;
+            .map_err(|e| format!("run {}: {e}", cmd.get_program().display()))?;
         drop(cmd); // closes our copies of the slave
 
         let log = Arc::new(Mutex::new(Log {
@@ -839,8 +937,7 @@ fn fmt_kb(v: u64) -> String {
     format!("{v} kB")
 }
 
-fn print_table(rows: &[Row]) {
-    let head = ["metric", "target", "mosh-rs", "mosh 1.4.0", "verdict"];
+fn print_table(head: [&str; 5], rows: &[Row]) {
     let cells: Vec<[&str; 5]> = rows
         .iter()
         .map(|r| {
