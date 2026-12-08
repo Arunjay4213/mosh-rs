@@ -296,6 +296,21 @@ cargo binstall mosh
 
 It downloads the release archive for your platform from this repository's releases page and installs `mosh`, `mosh-client`, and `mosh-server` (on Windows, `mosh.exe` and `mosh-client.exe`) into `~/.cargo/bin`.
 
+### Android (Termux)
+
+From v0.1.5, mosh-rs builds and runs inside [Termux](https://termux.dev) on Android.
+Install Rust and ssh from Termux's packages, then build mosh-rs with cargo:
+
+```sh
+pkg install rust openssh
+cargo install --locked mosh
+```
+
+Termux's `rust` package brings the toolchain cargo links with, and the build uses Termux's zlib instead of compiling one.
+Put `~/.cargo/bin` first on `PATH` (for example `export PATH=$HOME/.cargo/bin:$PATH` in `~/.bashrc`), then connect with `mosh user@host` as on Linux.
+Termux's own `mosh` package installs programs with the same names, so the one first on `PATH` runs.
+`mosh-server` also runs in Termux, but Android keeps no login records, so it never warns about detached sessions.
+
 ### From source
 
 Build on Linux or macOS with Rust 1.89 or later (the minimum, `rust-version` in `Cargo.toml`):

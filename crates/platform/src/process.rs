@@ -34,8 +34,8 @@
 
 //! Child processes for the launcher, ported from upstream `scripts/mosh.pl`:
 //! ssh with stdout and stderr merged into one pipe read by lines, exec, and
-//! ignoring SIGHUP in the `--fake-proxy` relay, and quoting for the
-//! ProxyCommand string ssh runs.
+//! ignoring SIGHUP in the `--fake-proxy` relay, quoting for the
+//! ProxyCommand string ssh runs, and the path of the Bourne shell.
 
 use std::io::{self, BufRead, BufReader, PipeReader};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -100,6 +100,27 @@ pub fn default_client_program() -> String {
         }
     }
     "mosh-client".to_string()
+}
+
+/// `_PATH_BSHELL`: the shell upstream runs for `system()` and the server's
+/// fallback login shell, and that mosh.pl puts in `SHELL` for ssh's
+/// ProxyCommand. `/bin/sh` everywhere except Android, which has no
+/// `/bin/sh`: there it is `$PREFIX/bin/sh` when Termux's `PREFIX` holds one
+/// (Termux builds upstream mosh with that path), else bionic's
+/// `_PATH_BSHELL`, `/system/bin/sh` (PLAN.md section 9 item 20).
+pub fn path_bshell() -> String {
+    #[cfg(target_os = "android")]
+    if let Some(prefix) = std::env::var_os("PREFIX") {
+        let sh = std::path::Path::new(&prefix).join("bin/sh");
+        if sh.is_absolute() && sh.is_file() {
+            return sh.to_string_lossy().into_owned();
+        }
+    }
+    if cfg!(target_os = "android") {
+        "/system/bin/sh".to_string()
+    } else {
+        "/bin/sh".to_string()
+    }
 }
 
 /// Quote one word of the ProxyCommand string for the way this system's ssh

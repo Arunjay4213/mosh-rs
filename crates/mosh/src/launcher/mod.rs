@@ -836,7 +836,8 @@ pub fn main() -> ! {
             }
             /* Non-standard shells and broken shrc files cause the ssh
             proxy to break mysteriously. */
-            cmd.env("SHELL", "/bin/sh");
+            // mosh.pl sets `/bin/sh`; Android has none (PLAN 9.20).
+            cmd.env("SHELL", mosh_platform::process::path_bshell());
             let me =
                 std::env::current_exe().map_or(argv0.clone(), |p| p.to_string_lossy().into_owned());
             // `shell_quote( $0, "--family=$family" )`, but quoted for how this

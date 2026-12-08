@@ -80,9 +80,6 @@ type ServerConnection = Transport<Complete, UserStream>;
 const PACKAGE_STRING: &str = concat!("mosh-rs ", env!("CARGO_PKG_VERSION"));
 use crate::BUILD_VERSION;
 
-/// `_PATH_BSHELL`.
-const PATH_BSHELL: &str = "/bin/sh";
-
 const STDIN_FILENO: RawFd = 0;
 const STDOUT_FILENO: RawFd = 1;
 const STDERR_FILENO: RawFd = 2;
@@ -438,7 +435,7 @@ pub fn main() -> i32 {
             let mut shell_path = shell;
             if shell_path.is_empty() {
                 /* empty shell means Bourne shell */
-                shell_path = PATH_BSHELL.into();
+                shell_path = mosh_platform::process::path_bshell().into();
             }
 
             command_path = shell_path.clone();
@@ -500,7 +497,8 @@ pub fn main() -> i32 {
                 client_ctype.str(),
                 client_charset
             );
-            let _ = std::process::Command::new("/bin/sh")
+            /* system( "locale" ) runs it with _PATH_BSHELL */
+            let _ = std::process::Command::new(mosh_platform::process::path_bshell())
                 .arg("-c")
                 .arg("locale")
                 .status();
