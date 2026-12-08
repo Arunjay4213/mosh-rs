@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - `mosh --scrollback`: when the client's first datagrams were lost and a paste or fast typing followed at once, the server's first frame could predate the scrollback capability, and the client then stayed in the alternate screen for the whole session as if the server were an old one. A later announcement now switches it to scrollback mode (`tests/scrollback.sh startloss`).
+- Static Linux builds: with `LANG=C` the "needs a UTF-8 native locale" message names the charset `US-ASCII` as upstream does (musl calls it `ASCII`). With no locale variables set at all, the static builds run, because musl's default locale is UTF-8, where upstream refuses (PLAN.md 9.19).
 - README: a Quick start near the top; the project is described as a young v0.1 project with no independent security audit instead of "pre-alpha"; `mosh --local` takes an IP address (`mosh --local 127.0.0.1`); Known limitations lists `--bind-server=IP` (not supported), the mosh-rs version strings, the utempter helper requirement and the unknown-`TERM` fallback.
 
 ## [0.1.4] - 2026-11-05

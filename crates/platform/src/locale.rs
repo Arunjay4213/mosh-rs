@@ -91,14 +91,15 @@ pub fn get_ctype() -> LocaleVar {
 }
 
 /// The charset of the current locale (`nl_langinfo(CODESET)`), with
-/// `ANSI_X3.4-1968` shown as `US-ASCII`.
+/// `ANSI_X3.4-1968` (glibc) and `ASCII` (musl) shown as `US-ASCII`.
 #[cfg(unix)]
 pub fn locale_charset() -> String {
     // SAFETY: nl_langinfo returns a pointer to a static NUL-terminated string.
     let ret = unsafe { std::ffi::CStr::from_ptr(libc::nl_langinfo(libc::CODESET)) };
     let ret = ret.to_string_lossy().into_owned();
     /* Produce more pleasant name of US-ASCII */
-    if ret == "ANSI_X3.4-1968" {
+    /* musl names the C locale's charset "ASCII"; show upstream's text (PLAN 9.19) */
+    if ret == "ANSI_X3.4-1968" || ret == "ASCII" {
         return "US-ASCII".to_string();
     }
     ret
