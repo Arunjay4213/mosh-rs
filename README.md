@@ -89,13 +89,17 @@ v0.1.4 is a pre-release, and [Known limitations](#known-limitations) lists what 
 Since mosh-rs works with the `mosh-server` already on your hosts (mosh 1.4), you can install only the client side.
 The `--scrollback` feature is the exception: it needs the mosh-rs `mosh-server` on the remote host, so install the same archive there too (see [Scrollback](#scrollback)).
 
-### Homebrew (macOS on Apple silicon, Linux)
+The `.deb` and `.rpm` packages, the Intel macOS and Windows on Arm builds, and `cargo binstall` support are new and first ship with the release after v0.1.4 (v0.1.5 in the commands below).
+Until it is out, use the other methods for v0.1.4.
+
+### Homebrew (macOS, Linux)
 
 ```sh
 brew install Arunjay4213/mosh-rs/mosh-rs
 ```
 
 The [tap](https://github.com/Arunjay4213/homebrew-mosh-rs) installs the pre-built `mosh`, `mosh-client`, and `mosh-server` from the release archives.
+v0.1.4 has builds for Apple silicon Macs and for Linux; Intel Macs are covered from v0.1.5.
 Both it and the `mosh` formula install the same three programs, so they conflict; if you have the formula installed, run `brew unlink mosh` first.
 
 ### Scoop (Windows)
@@ -105,10 +109,45 @@ scoop bucket add mosh-rs https://github.com/Arunjay4213/scoop-mosh-rs
 scoop install mosh-rs
 ```
 
-The [bucket](https://github.com/Arunjay4213/scoop-mosh-rs) installs `mosh.exe` and `mosh-client.exe` from the release zip.
+The [bucket](https://github.com/Arunjay4213/scoop-mosh-rs) installs `mosh.exe` and `mosh-client.exe` from the release zip, the native ARM64 build on Windows on Arm from v0.1.5.
 A winget manifest has been submitted ([microsoft/winget-pkgs#452393](https://github.com/microsoft/winget-pkgs/pull/452393)), and once it is merged `winget install Arunjay4213.mosh-rs` will work too.
 
-### Linux (x86_64 and arm64)
+### Debian and Ubuntu (.deb)
+
+Download the package for your CPU and install it with apt, which also installs `openssh-client` if it is missing:
+
+```sh
+v=0.1.5; a=$(dpkg --print-architecture)   # amd64 or arm64
+curl -LO https://github.com/Arunjay4213/mosh-rs/releases/download/v$v/mosh-rs_$v-1_$a.deb
+sudo apt install ./mosh-rs_$v-1_$a.deb
+mosh --version   # prints "mosh-rs 0.1.5"
+man mosh
+```
+
+The package is named `mosh-rs` and conflicts with the distribution's `mosh` package, because both install `/usr/bin/mosh`, `mosh-client`, `mosh-server` and their man pages.
+If `mosh` is installed, apt asks before it removes it, and `dpkg -i` refuses with "conflicting packages".
+Remove the package with `sudo apt remove mosh-rs`.
+The package is not in an apt repository yet, so `apt upgrade` does not update it; install the next release's file the same way.
+
+### Fedora and RHEL (.rpm)
+
+dnf installs the package straight from its URL (use `aarch64` in place of `x86_64` on arm64):
+
+```sh
+sudo dnf install https://github.com/Arunjay4213/mosh-rs/releases/download/v0.1.5/mosh-rs-0.1.5-1.x86_64.rpm
+```
+
+As with the `.deb`, the package is named `mosh-rs` and conflicts with the distribution's `mosh`; if that is installed, dnf stops with "conflicts with mosh" until you remove it (`sudo dnf remove mosh`).
+Remove mosh-rs with `sudo dnf remove mosh-rs`.
+A dnf repository (Fedora COPR), so that `dnf upgrade` picks up new releases, is planned ([#58](https://github.com/Arunjay4213/mosh-rs/issues/58)).
+
+### Arch Linux (AUR)
+
+Velocifyer maintains the community package [`mosh-rs`](https://aur.archlinux.org/packages/mosh-rs) in the AUR, which builds mosh-rs from the release source.
+Install it with your AUR helper, for example `yay -S mosh-rs`, or with `git clone https://aur.archlinux.org/mosh-rs.git && cd mosh-rs && makepkg -si`.
+It is maintained outside this project, so it can lag behind the latest release.
+
+### Linux archives (x86_64 and arm64)
 
 The archives hold static binaries for `mosh`, `mosh-client`, and `mosh-server`.
 The script below picks the archive from `uname -m`, which prints `x86_64` or `aarch64`.
@@ -126,17 +165,21 @@ mosh --version   # prints "mosh-rs 0.1.4"
 If you don't have sudo, install into a directory on your `PATH` that you own, such as `~/.local/bin`.
 An archive built for the wrong CPU fails on every program with "cannot execute binary file: Exec format error".
 
-### macOS (Apple silicon)
+From v0.1.5 the archives also hold the man pages in `man/`; copy them with `sudo install -m 644 mosh-rs-$v-$t/man/*.1 /usr/local/share/man/man1/`.
+
+### macOS (Apple silicon and Intel)
 
 Download `mosh-rs-v0.1.4-aarch64-apple-darwin.tar.gz` and install it the same way, with `shasum -a 256 -c` in place of `sha256sum -c`.
+Intel Macs use `mosh-rs-v0.1.5-x86_64-apple-darwin.tar.gz`, which first ships with v0.1.5.
 The v0.1.0 macOS `mosh` launcher could not connect ("Did not find remote IP address"), because it read the address family at the Linux position of a C socket address.
 v0.1.1 fixes this, and the v0.1.1 release archive was used for a real session from an Apple silicon Mac to a Linux server ([INTERVENTIONS.md](INTERVENTIONS.md)).
 The v0.1.0 `mosh-server` was verified on macOS separately, with a Linux client running a full session against it.
 
-### Windows (x86_64)
+### Windows (x86_64 and ARM64)
 
-The only Windows build is for x86_64.
+v0.1.4 has only an x86_64 build.
 It also runs on Windows on Arm through the x64 emulation built into Windows 11, and that is how the hand tests below were run, on an ARM64 Windows 11 laptop.
+From v0.1.5 there is also a native ARM64 build, `mosh-rs-v0.1.5-aarch64-pc-windows-msvc.zip`, which installs the same way.
 
 In PowerShell, download the zip and its checksum, compare the hashes, and unzip:
 
@@ -169,6 +212,14 @@ cargo install --locked mosh
 ```
 
 Do not run `cargo install mosh-rs`: the crate named `mosh-rs` on crates.io is an unrelated project.
+
+From v0.1.5, [cargo-binstall](https://github.com/cargo-bins/cargo-binstall) installs the pre-built release binaries instead of compiling them:
+
+```sh
+cargo binstall mosh
+```
+
+It downloads the release archive for your platform from this repository's releases page and installs `mosh`, `mosh-client`, and `mosh-server` (on Windows, `mosh.exe` and `mosh-client.exe`) into `~/.cargo/bin`.
 To build a specific commit, use `cargo install --locked --git https://github.com/Arunjay4213/mosh-rs --tag v0.1.4 mosh`.
 On Windows the installed `mosh-server.exe` only prints that the server is not supported there (see [Windows](#windows)).
 
