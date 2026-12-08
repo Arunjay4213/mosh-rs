@@ -454,3 +454,10 @@ Evidence came from the `ci-status` branch (every run's failure excerpt) and the 
 - Cost: building now compiles C on every target. Devbox needs `gcc-arm-linux-gnueabihf` (installed with apt) for armv7, and can no longer `cargo check` the `x86_64-pc-windows-msvc` and `aarch64-apple-darwin` targets (cc-rs has no compiler for them here); the Release workflow builds both on native runners. `cargo install mosh` needs a C compiler (README says so).
 - The CI clippy job installs `gcc-arm-linux-gnueabihf` (workflow change pushed over https with the gh token, as before).
 - Release dry run 48153392586 on the first push: armv7 failed in cross with `failed to find tool "arm-linux-gnueabihf-ar"`. cross sets `CC_armv7_unknown_linux_musleabihf` but not `AR_...`, so the `AR` entry in `.cargo/config.toml` [env] reached its container. Removed: cc-rs derives `ar` from the compiler's prefix. The other six targets (both macOS, both Windows MSVC, x86_64 and aarch64 musl) built and passed their smoke tests.
+
+## 2026-12-08 Android (Termux) support and the NixOS utempter path (agent/android)
+
+- New deviation PLAN 9.20 (Android): the Bourne shell path is found at run time (`$PREFIX/bin/sh`, else `/system/bin/sh`) where Termux patches upstream at build time (mosh.pl.patch, its NDK `paths.h` patch for `_PATH_BSHELL`); the charset comes from `MB_CUR_MAX` as bionic's own `nl_langinfo` does; no utmp records. Termux's motd patch is not carried over (nothing on Termux writes those files).
+- PLAN 9.2 extended: the utempter helper is also looked up at `/run/wrappers/bin/utempter` (NixOS `programs.mosh`).
+- PLAN section 2 corrected: on Android libz-sys links the system zlib even with `static`; this is why the Android CI check needs no NDK.
+- `.github/workflows/ci.yml` changed (clippy job, same name), pushed over https with the gh token, as before.

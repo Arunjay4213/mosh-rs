@@ -293,8 +293,8 @@ mod unix {
                 std::ptr::from_ref(&ss).cast::<libc::sockaddr>(),
                 len,
                 host.as_mut_ptr(),
-                /* 1025: fits socklen_t */
-                host.len() as libc::socklen_t,
+                /* 1025: fits socklen_t (size_t on Android) */
+                host.len() as _,
                 std::ptr::null_mut(),
                 0,
                 libc::NI_NUMERICHOST,

@@ -285,11 +285,21 @@ pub fn getutxent_all() -> Vec<UtmpxEntry> {
         .collect()
 }
 
+/// No records on Android: it keeps no utmp file, and bionic before API 26
+/// (Termux builds for 24) has no `getutxent` (PLAN.md section 9 item 20).
+#[cfg(target_os = "android")]
+pub fn getutxent_all() -> Vec<UtmpxEntry> {
+    Vec::new()
+}
+
 /// `while ( struct utmpx* entry = getutxent() )`, collected, on systems
 /// whose utmp file layout is not known here (see the Linux version above).
-#[cfg(not(all(
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64", target_arch = "arm")
+#[cfg(not(any(
+    target_os = "android",
+    all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64", target_arch = "arm")
+    )
 )))]
 pub fn getutxent_all() -> Vec<UtmpxEntry> {
     // c_char is i8 on x86_64 and u8 on aarch64, so the cast is needed on one.
@@ -326,7 +336,9 @@ pub fn getutxent_all() -> Vec<UtmpxEntry> {
 /// `LIBEXECDIR "/utempter/utempter"`, and LIBEXECDIR is chosen when the
 /// distribution builds it. Debian and Ubuntu use the multiarch directory,
 /// Fedora and RHEL `/usr/libexec`, Arch and openSUSE `/usr/lib`, older
-/// 64-bit RPM systems `/usr/lib64`. The first that exists is used, found once.
+/// 64-bit RPM systems `/usr/lib64`. NixOS's `programs.mosh` module installs
+/// a setgid wrapper of the helper at `/run/wrappers/bin/utempter`. The first
+/// that exists is used, found once.
 #[cfg(target_os = "linux")]
 fn utempter_helper() -> Option<&'static std::path::Path> {
     use std::path::{Path, PathBuf};
@@ -348,6 +360,7 @@ fn utempter_helper() -> Option<&'static std::path::Path> {
                 "/usr/libexec/utempter/utempter".to_string(),
                 "/usr/lib/utempter/utempter".to_string(),
                 "/usr/lib64/utempter/utempter".to_string(),
+                "/run/wrappers/bin/utempter".to_string(),
             ]
             .into_iter()
             .map(PathBuf::from)

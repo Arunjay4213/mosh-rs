@@ -73,7 +73,7 @@ One Cargo workspace, four crates, plus tooling that is not shipped.
 - `tools/`: `udp-impair` (a UDP proxy with loss, delay, reordering, and client-address change), corpus recorder, perf bench. Not shipped.
 - `tests/`: the end-to-end and conformance tests described in section 3, run with `cargo test --release` plus shell drivers.
 
-Dependencies: `aes` (with its `zeroize` feature), `ocb3`, `rand`, `prost`, `flate2` (with its `zlib` backend: the C zlib that libz-sys bundles, built from source and linked statically on every target, so compressed frames are byte-identical to upstream's; the pure-Rust `zlib-rs` backend used before made scrolling frames 2-3 bytes larger, docs/BENCHMARKS.md), `nix` (unix only), `libc`, `windows-sys` (Windows only), and `zeroize` (wipes the session key copy without `unsafe`, review F23).
+Dependencies: `aes` (with its `zeroize` feature), `ocb3`, `rand`, `prost`, `flate2` (with its `zlib` backend: the C zlib that libz-sys bundles, built from source and linked statically on every target except Android, where libz-sys always links the system `libz` (on Termux its `zlib` package, the same zlib), so compressed frames are byte-identical to upstream's; the pure-Rust `zlib-rs` backend used before made scrolling frames 2-3 bytes larger, docs/BENCHMARKS.md), `nix` (unix only), `libc`, `windows-sys` (Windows only), and `zeroize` (wipes the session key copy without `unsafe`, review F23).
 `unicode-width` was replaced by a width table generated from glibc `wcwidth` (INTERVENTIONS.md, Phase 0) and is no longer declared.
 `lexopt` is not used and no longer declared: the launcher ports mosh.pl's Getopt::Long parsing by hand (section 8), and `mosh-client` and `mosh-server` port upstream's `getopt`.
 Nothing else without a reason written in the PR.
@@ -281,7 +281,7 @@ The default client is `mosh-client` (`mosh-client.exe` on Windows) next to the l
    The Windows quoting of the ProxyCommand has no upstream counterpart and is described in sections 7 and 8; the sibling `mosh-client` lookup is item 16.
 2. utmp/wtmp records are written as upstream built with utempter writes them (the Debian and Ubuntu `mosh` package is; mosh-server.cc lines 652, 664, 837-840 and 928-932: `mosh [PID]` at session start, `<ip> via mosh [PID]` when a client attaches or roams, `mosh [PID]` again 30 s after the client was last heard, removed at exit), but through libutempter's setgid helper program instead of the library.
    `mosh_platform::server::utempter_add_record` and `utempter_remove_record` do what libutempter's `iface.c` does: run the helper with argv `add HOST` or `del`, the pty master as its stdin and stdout, and SIGCHLD at SIG_DFL while it runs.
-   The helper is looked up at `/usr/lib/<multiarch triplet>/utempter/utempter` (Debian, Ubuntu), `/usr/libexec/utempter/utempter` (Fedora, RHEL), `/usr/lib/utempter/utempter` (Arch, openSUSE) and `/usr/lib64/utempter/utempter`; when none exists nothing is written, as by an upstream `mosh-server` built without utempter.
+   The helper is looked up at `/usr/lib/<multiarch triplet>/utempter/utempter` (Debian, Ubuntu), `/usr/libexec/utempter/utempter` (Fedora, RHEL), `/usr/lib/utempter/utempter` (Arch, openSUSE) `/usr/lib64/utempter/utempter`, and `/run/wrappers/bin/utempter` (NixOS, where the `programs.mosh` module installs the setgid helper as a security wrapper); when none exists nothing is written, as by an upstream `mosh-server` built without utempter.
    Why not the library: the release `mosh-server` is a static musl binary, which cannot load the distribution's shared libutempter, and the helper is the library's own interface to the setgid program that writes utmp, so the records are identical.
    Linux only; other systems write no records.
    The remote address in the record comes from `getnameinfo( NI_NUMERICHOST )` as upstream (`mosh_platform::socket::getnameinfo_numerichost`).
@@ -322,6 +322,16 @@ The default client is `mosh-client` (`mosh-client.exe` on Windows) next to the l
     This is musl's behavior, not code in mosh-rs, and it only removes a refusal; with `LANG=C` both refuse as upstream does.
     musl names the C locale's charset `ASCII` where glibc says `ANSI_X3.4-1968`; `mosh_platform::locale::locale_charset` shows both as `US-ASCII`, so the refusal message is upstream's text.
     The glibc builds (`cargo install`, distribution packages built from source) behave exactly as upstream.
+
+20. Android (Termux), where upstream is built with Termux's patches and its patched NDK headers instead.
+    The shell: Android has no `/bin/sh`, and Termux builds upstream with `_PATH_BSHELL` and mosh.pl's `SHELL` (packages/mosh/mosh.pl.patch) pointing at `$PREFIX/bin/sh`.
+    mosh-rs decides at run time instead, with `mosh_platform::process::path_bshell`: `$PREFIX/bin/sh` when the `PREFIX` variable names a directory that holds one, else bionic's own `_PATH_BSHELL`, `/system/bin/sh`.
+    It is used for the launcher's `SHELL` for ssh's ProxyCommand, the server's fallback shell when the login shell is empty, and the server's `system( "locale" )`; every other system keeps `/bin/sh`.
+    Without it, ssh fails with "/bin/sh: No such file or directory" whenever termux-exec's `LD_PRELOAD` is not active.
+    The charset: bionic declares `nl_langinfo` only from API 26 and Termux builds for API 24, so `locale_charset` computes what bionic's `nl_langinfo( CODESET )` returns, `UTF-8` unless `MB_CUR_MAX` is 1 (shown as `US-ASCII`).
+    bionic's `setlocale( LC_ALL, "" )` always selects its UTF-8 locale, whatever `LANG` says, so mosh-client and mosh-server run there even with `LANG=C`, as upstream built for Termux does.
+    utmp: Android keeps no utmp records and bionic before API 26 has no `getutxent`, so there is no detached-session warning and no utempter helper is run (item 2 is Linux only).
+    The motd paths are not changed: Termux patches upstream's `/run/motd.dynamic` and `/var/run/motd.dynamic` to `$PREFIX/run/...`, but nothing on Termux writes those files, so neither build prints them.
 
 Anything else that differs from upstream is a bug.
 

@@ -92,7 +92,7 @@ pub fn get_ctype() -> LocaleVar {
 
 /// The charset of the current locale (`nl_langinfo(CODESET)`), with
 /// `ANSI_X3.4-1968` (glibc) and `ASCII` (musl) shown as `US-ASCII`.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "android")))]
 pub fn locale_charset() -> String {
     // SAFETY: nl_langinfo returns a pointer to a static NUL-terminated string.
     let ret = unsafe { std::ffi::CStr::from_ptr(libc::nl_langinfo(libc::CODESET)) };
@@ -103,6 +103,28 @@ pub fn locale_charset() -> String {
         return "US-ASCII".to_string();
     }
     ret
+}
+
+/// The charset of the current locale on Android, computed as bionic's own
+/// `nl_langinfo(CODESET)` does (`MB_CUR_MAX == 1 ? "ASCII" : "UTF-8"`),
+/// because bionic declares `nl_langinfo` only from API 26 and Termux builds
+/// for API 24. `__ctype_get_mb_cur_max`, the function behind `MB_CUR_MAX`,
+/// is in bionic from API 21. bionic's C locale is ASCII and every other
+/// locale it accepts is UTF-8; `setlocale( LC_ALL, "" )` always selects
+/// UTF-8 there (PLAN.md section 9 item 20).
+#[cfg(target_os = "android")]
+pub fn locale_charset() -> String {
+    extern "C" {
+        fn __ctype_get_mb_cur_max() -> libc::size_t;
+    }
+    // SAFETY: takes no arguments and only reads the current locale.
+    let mb_cur_max = unsafe { __ctype_get_mb_cur_max() };
+    /* bionic's "ASCII", shown as upstream's pleasant name */
+    if mb_cur_max == 1 {
+        "US-ASCII".to_string()
+    } else {
+        "UTF-8".to_string()
+    }
 }
 
 /// Always `UTF-8`: the console code page is set to UTF-8 in raw mode.
