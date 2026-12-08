@@ -1,0 +1,42 @@
+{
+    "version": "@VERSION@",
+    "description": "The mobile shell (mosh) in Rust: wire-compatible with mosh 1.4, with a native Windows client and real scrollback",
+    "homepage": "https://github.com/Arunjay4213/mosh-rs",
+    "license": "GPL-3.0-or-later",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/Arunjay4213/mosh-rs/releases/download/v@VERSION@/mosh-rs-v@VERSION@-x86_64-pc-windows-msvc.zip",
+            "hash": "@SHA256:x86_64-pc-windows-msvc@",
+            "extract_dir": "mosh-rs-v@VERSION@-x86_64-pc-windows-msvc"
+        },
+        "arm64": {
+            "url": "https://github.com/Arunjay4213/mosh-rs/releases/download/v@VERSION@/mosh-rs-v@VERSION@-aarch64-pc-windows-msvc.zip",
+            "hash": "@SHA256:aarch64-pc-windows-msvc@",
+            "extract_dir": "mosh-rs-v@VERSION@-aarch64-pc-windows-msvc"
+        }
+    },
+    "bin": [
+        "mosh.exe",
+        "mosh-client.exe"
+    ],
+    "checkver": {
+        "url": "https://api.github.com/repos/Arunjay4213/mosh-rs/releases",
+        "jsonpath": "$[0].tag_name",
+        "regex": "v([\\d.]+)"
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/Arunjay4213/mosh-rs/releases/download/v$version/mosh-rs-v$version-x86_64-pc-windows-msvc.zip",
+                "extract_dir": "mosh-rs-v$version-x86_64-pc-windows-msvc"
+            },
+            "arm64": {
+                "url": "https://github.com/Arunjay4213/mosh-rs/releases/download/v$version/mosh-rs-v$version-aarch64-pc-windows-msvc.zip",
+                "extract_dir": "mosh-rs-v$version-aarch64-pc-windows-msvc"
+            }
+        },
+        "hash": {
+            "url": "$url.sha256"
+        }
+    }
+}
