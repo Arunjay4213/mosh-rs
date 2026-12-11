@@ -111,9 +111,7 @@ To check the metadata before a release, against the current release's assets: `c
 
 ## AUR
 
-[`mosh-rs`](https://aur.archlinux.org/packages/mosh-rs) in the AUR is a community package maintained by Velocifyer, who opened issue #59.
-It builds from the tagged source with `cargo build`, and declares `provides=mosh` and `conflicts=mosh`.
-Its maintainer could add `install -Dm0644 -t "$pkgdir/usr/share/man/man1" man/*.1` to `package()` once a release has the `man/` folder.
+[`mosh-rs`](https://aur.archlinux.org/packages/mosh-rs) in the AUR is a community package maintained by Velocifyer, currently at version 0.1.5.
 
 ## Plan: an apt repository
 

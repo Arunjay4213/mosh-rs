@@ -193,7 +193,7 @@ A dnf repository (Fedora COPR), so that `dnf upgrade` picks up new releases, is 
 ### Arch Linux (AUR)
 
 Velocifyer maintains the community package [`mosh-rs`](https://aur.archlinux.org/packages/mosh-rs) in the AUR, which builds mosh-rs from the release source.
-Install it with your AUR helper, for example `yay -S mosh-rs`, or with `git clone https://aur.archlinux.org/mosh-rs.git && cd mosh-rs && makepkg -si`.
+Install it with your AUR helper, for example `paru -S mosh-rs`, or with `git clone https://aur.archlinux.org/mosh-rs.git && cd mosh-rs && makepkg -si`.
 It is maintained outside this project, so it can lag behind the latest release.
 
 ### Install script (Linux and macOS)
