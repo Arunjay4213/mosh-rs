@@ -17,7 +17,8 @@ The two keys:
 | v6 | `6FBB59C027DEDC6FE7FA0DE4E9B652CA7AF1AC13176F1280EC7258215D421D36` | [`packaging/keys/mosh-rs-release-v6.asc`](../packaging/keys/mosh-rs-release-v6.asc) |
 
 Both carry the user ID `mosh-rs release signing key`, can only sign, and expire on 2029-12-14.
-The v4 key is also on the keyserver pgpkeys.eu; that server does not accept the v6 key (it answered `ignored` on 2026-12-14), so the v6 public key is only in this repository.
+Both keys are on the keyserver pgpkeys.eu.
+The v4 key can be downloaded from it; the v6 key is listed in its index, but the server's download request (`op=get`) answered 404 for it on 2026-12-15, so take the v6 public key from this repository.
 The private keys are kept on the maintainer's own machine and are never given to GitHub, so a signature cannot be made by GitHub or by a release workflow.
 
 ## Verifying a download
