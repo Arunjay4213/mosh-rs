@@ -848,3 +848,10 @@ Also in this commit: the unused `unicode-width` and `lexopt` declarations are re
 - Laptop docker, `fedora:latest` (Fedora 45, aarch64), the job's two steps extracted from the workflow and run verbatim on a fresh clone, then `dnf builddep` and `rpmbuild --rebuild` of the result. Tag path (`GITHUB_REF=refs/tags/v0.1.5`): "Downloaded: mosh-rs-0.1.5.tar.gz" (1,239,101 B), "Wrote: /root/rpmbuild/SRPMS/mosh-rs-0.1.5-1.fc45.src.rpm", rebuild with Fedora's rust 1.100.0 wrote mosh-rs-0.1.5-1.fc45.aarch64.rpm (654,132 B) plus debuginfo and debugsource, `%check` passed; 1 m 43 s in all. Manual-run path: git archive 1,245,727 B, same source RPM name, rebuild wrote mosh-rs-0.1.5-1.fc45.aarch64.rpm (654,886 B); 1 m 46 s.
 - `actionlint` on release.yml: no finding in the new job (its only two findings are the existing `macos-15-intel` and `windows-11-arm` runner labels, which this actionlint version does not know).
 - Not yet live: needs the Fedora account, the COPR project and the `COPR_CONFIG` secret (docs/PACKAGING.md "What Arunjay does once"). The submit step itself has not run.
+
+## 2026-12-14 OpenPGP release signatures (laptop/copr, issue #84)
+
+- Two signing-only keys made with sq 1.5.1 (OpenSSL 3.5.10 backend, built on devbox): v4 Ed25519 `5F139ABA807AB18A1CCC255EC540279BA6080364` and v6 ML-DSA-87 + Ed448 `6FBB59C027DEDC6FE7FA0DE4E9B652CA7AF1AC13176F1280EC7258215D421D36`, both expiring 2029-12-14. Public keys in `packaging/keys/`; private keys only on the laptop (the user's decision: not in GitHub).
+- `scripts/sign-release.sh <tag>` checks every asset against its `.sha256`, packs `mosh-rs-<version>-source.tar.gz` from the tag, signs each file with both keys, verifies each signature, and uploads. `scripts/sign-release.sh v0.1.5 --no-upload`: "13 assets match", 13 files "signed and verified".
+- Test file signed with both keys: `sq verify` "1 authenticated signature" for each, `sqv` 1.6.0 printed both fingerprints, GnuPG 2.4.4 "Good signature" for the v4 key. GnuPG cannot read the v6 key.
+- docs/SIGNING.md has the fingerprints, the verify commands and the maintainer's steps; README, SECURITY.md and docs/PACKAGING.md link to it.
