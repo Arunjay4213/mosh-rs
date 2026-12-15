@@ -223,4 +223,4 @@ A dnf repository on the same GitHub Pages site as Option A (`createrepo_c` plus 
 | Repository `Arunjay4213/apt`, a signing key, secret `APT_SIGNING_KEY` | Option A apt repository | Steps above |
 | Or: a Cloudsmith account and secret `CLOUDSMITH_API_KEY` | Option B | Steps above |
 | Run `scripts/sign-release.sh <tag>` after each release, on the machine with the signing keys | The private keys are kept off GitHub, so no workflow can sign (#84) | [SIGNING.md](SIGNING.md) |
-| A Fedora account (user `arunjay4213`), COPR project `mosh-rs` with internet access during builds, secret `COPR_CONFIG` (renewed when its token expires) | The release workflow's `copr` job submits each tag to COPR (#58); until the secret exists it only builds the source RPM | "Fedora COPR repository" above |
+| Renew the secret `COPR_CONFIG` before its token expires (current token: 2027-06-13); the Fedora account `arunjay4213` and the COPR project exist since 2026-12-14 | The release workflow's `copr` job submits each tag to COPR (#58); with an expired token the job fails and the tag is not built there | "Fedora COPR repository" above |
