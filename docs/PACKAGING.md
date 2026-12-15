@@ -1,6 +1,6 @@
 # Packaging
 
-This file describes how mosh-rs is packaged, how each package is tested, and the plan for package repositories that update themselves (an apt repository and a Fedora COPR).
+This file describes how mosh-rs is packaged, how each package is tested, the plan for an apt repository that updates itself, and the Fedora COPR repository that the release workflow submits to.
 The README "Install" section is the user-facing side of the same thing.
 
 ## What a release ships
@@ -164,29 +164,47 @@ The cost is a dependency on a company's free tier and the required attribution.
 
 packagecloud has a general free plan (2 GB storage, 10 GB bandwidth a month at the time of writing) but no published open-source plan, so it is the weakest of the three.
 
-## Plan: a Fedora COPR repository (issue #58)
+## Fedora COPR repository (issue #58)
 
 [COPR](https://copr.fedorainfracloud.org) is Fedora's build service for third-party repositories, so it is what Fedora users expect (`dnf copr enable`).
 COPR builds from a source RPM, so `packaging/copr/mosh-rs.spec` builds mosh-rs from the tagged source with Fedora's Rust.
 The result links Fedora's glibc instead of being static, and is built for every Fedora release and CPU the project enables, including aarch64 (the reporter of #58 runs Fedora on an Apple silicon Mac mini).
 The spec has the same package name, files, `Provides` and `Conflicts` as the release `.rpm`.
-It was checked with `rpmbuild -ba` in a `fedora:latest` container (see the packaging report in STATUS.md).
+Source0 is GitHub's tarball of the tag (`archive/refs/tags/v<ver>/mosh-rs-<ver>.tar.gz`), which unpacks into `mosh-rs-<ver>/`, the folder `%autosetup -n` expects.
+Both paths of the job's source RPM step (tag and manual run) were run against v0.1.5 in a `fedora:latest` (Fedora 45) container, and each source RPM rebuilt into binary packages there (STATUS.md, 2026-12-14).
+The release workflow's `copr` job is in place, but the COPR project and the secret do not exist yet, so nothing is submitted and the repository is not live.
+
+What the `copr` job in `.github/workflows/release.yml` does:
+
+1. Runs in a `fedora:latest` container after the `build` and `linux-packages` jobs succeeded, and installs `rpm-build rpmdevtools copr-cli git` with dnf.
+2. Sets `Version:` in the spec to the tag without its `v` (a manual run uses the version in Cargo.toml).
+3. On a tag, `spectool -g -R` downloads the tag's tarball.
+   A manual run packs the checked-out commit with `git archive --prefix=mosh-rs-<ver>/` under the same file name instead, because the version in Cargo.toml may not be tagged yet.
+   Then `rpmbuild -bs` writes the source RPM, which is kept as the `copr-srpm` workflow artifact.
+4. On a tag only, if the Actions secret `COPR_CONFIG` exists, it writes the secret to `~/.config/copr` and runs `copr-cli build arunjay4213/mosh-rs <srpm>`, which waits for every chroot and fails the job if one fails.
+   Without the secret it prints a notice and succeeds, so the release stays green.
+
+No other job needs `copr`, so a COPR failure or outage never stops the other jobs or the release notes.
+It shows as a red job on the release run, and re-running that job submits again.
 
 What Arunjay does once:
 
 1. Log in at <https://copr.fedorainfracloud.org> with a Fedora account (create one at <https://accounts.fedoraproject.org> if needed).
+   The workflow submits to `arunjay4213/mosh-rs`, so the account name must be `arunjay4213`; with another name, change the `copr-cli build` line in the workflow.
 2. New project `mosh-rs`: choose the chroots (for example `fedora-43-x86_64`, `fedora-43-aarch64`, `fedora-rawhide-x86_64`, `fedora-rawhide-aarch64`; EPEL works only where its Rust is 1.89 or later), and tick "Enable internet access during builds", because cargo downloads the crates in `%build`.
-3. Copy the API configuration from <https://copr.fedorainfracloud.org/api/> and store the whole file as the mosh-rs Actions secret `COPR_CONFIG`.
-   COPR API tokens expire (the page shows the date), so it has to be renewed.
+3. Open <https://copr.fedorainfracloud.org/api/>, save the API configuration it shows as `~/.config/copr`, and store the whole file as the Actions secret:
 
-What the workflow does for each tag (a new job, skipped when `COPR_CONFIG` is absent):
+   ```sh
+   gh secret set COPR_CONFIG -R Arunjay4213/mosh-rs < ~/.config/copr
+   ```
 
-1. On a `fedora:latest` container job: `dnf install -y rpm-build rpmdevtools copr-cli`.
-2. Set the version: `sed -i "s/^Version:.*/Version:        ${GITHUB_REF_NAME#v}/" packaging/copr/mosh-rs.spec`.
-3. `spectool -g -R packaging/copr/mosh-rs.spec` (downloads the tag's source tarball), then `rpmbuild -bs packaging/copr/mosh-rs.spec`.
-4. Write `COPR_CONFIG` to `~/.config/copr` and run `copr-cli build arunjay4213/mosh-rs ~/rpmbuild/SRPMS/mosh-rs-*.src.rpm`, which waits for the builds and fails the job if one fails.
+4. Re-run the `Fedora COPR` job of the latest release run (or wait for the next tag), and check on the COPR project page that every chroot built.
+   Then announce it in issue #58 and replace the README's COPR sentence in the Fedora section with the `dnf copr enable` commands below.
 
-What users run:
+The COPR API token expires (the API page shows the date).
+After that the job fails at `copr-cli build`; renew the token on the same page and run the `gh secret set` command again.
+
+What users will run once it is live:
 
 ```sh
 sudo dnf copr enable arunjay4213/mosh-rs
@@ -202,4 +220,4 @@ A dnf repository on the same GitHub Pages site as Option A (`createrepo_c` plus 
 | Secret `PACKAGE_REPOS_TOKEN` | The release job pushes the new formula and manifest to the tap and bucket | Fine-grained token; repositories homebrew-mosh-rs and scoop-mosh-rs (plus `apt` for Option A); Contents: Read and write |
 | Repository `Arunjay4213/apt`, a signing key, secret `APT_SIGNING_KEY` | Option A apt repository | Steps above |
 | Or: a Cloudsmith account and secret `CLOUDSMITH_API_KEY` | Option B | Steps above |
-| A Fedora account, COPR project `mosh-rs`, secret `COPR_CONFIG` | COPR repository (#58) | Steps above |
+| A Fedora account (user `arunjay4213`), COPR project `mosh-rs` with internet access during builds, secret `COPR_CONFIG` (renewed when its token expires) | The release workflow's `copr` job submits each tag to COPR (#58); until the secret exists it only builds the source RPM | "Fedora COPR repository" above |

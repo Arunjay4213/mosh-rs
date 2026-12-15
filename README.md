@@ -189,7 +189,7 @@ sudo dnf install https://github.com/Arunjay4213/mosh-rs/releases/download/v0.1.5
 
 As with the `.deb`, the package is named `mosh-rs` and conflicts with the distribution's `mosh`; if that is installed, dnf stops with "conflicts with mosh" until you remove it (`sudo dnf remove mosh`).
 Remove mosh-rs with `sudo dnf remove mosh-rs`.
-A dnf repository (Fedora COPR), so that `dnf upgrade` picks up new releases, is planned ([#58](https://github.com/Arunjay4213/mosh-rs/issues/58)).
+A Fedora COPR repository, so that `dnf upgrade` picks up new releases, is prepared and will be announced in [#58](https://github.com/Arunjay4213/mosh-rs/issues/58) when it is live.
 
 ### Arch Linux (AUR)
 
