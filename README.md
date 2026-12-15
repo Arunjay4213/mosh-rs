@@ -65,6 +65,7 @@ The numbers and compatibility results in this README all come from real measurem
 Found a bug or something that behaves differently from mosh?
 Please [open an issue](https://github.com/Arunjay4213/mosh-rs/issues).
 For security problems, follow [SECURITY.md](SECURITY.md) instead.
+mosh-rs collects nothing and sends nothing to its publisher; see the [privacy policy](PRIVACY.md).
 
 ## mosh-rs or mosh 1.4?
 
