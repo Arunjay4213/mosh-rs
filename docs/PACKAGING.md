@@ -26,6 +26,8 @@ So before tagging, move the `[Unreleased]` entries under a new `## [VERSION] - D
 | `mosh-rs-<ver>-1.x86_64.rpm`, `mosh-rs-<ver>-1.aarch64.rpm` | ubuntu-24.04, ubuntu-24.04-arm | the same |
 
 Every asset has a `.sha256` file next to it.
+After the workflow has published a release, the maintainer signs it with `scripts/sign-release.sh <tag>`, which adds a `.sig` and a `.v6.sig` for every asset and a signed `mosh-rs-<version>-source.tar.gz` ([SIGNING.md](SIGNING.md)).
+The signing is done by hand on purpose: the private keys are not in GitHub, so the workflow cannot do it.
 Each archive unpacks into a folder with the archive's name.
 The Windows executables link the C runtime statically (`.cargo/config.toml`), so they need no Visual C++ redistributable.
 
@@ -220,4 +222,5 @@ A dnf repository on the same GitHub Pages site as Option A (`createrepo_c` plus 
 | Secret `PACKAGE_REPOS_TOKEN` | The release job pushes the new formula and manifest to the tap and bucket | Fine-grained token; repositories homebrew-mosh-rs and scoop-mosh-rs (plus `apt` for Option A); Contents: Read and write |
 | Repository `Arunjay4213/apt`, a signing key, secret `APT_SIGNING_KEY` | Option A apt repository | Steps above |
 | Or: a Cloudsmith account and secret `CLOUDSMITH_API_KEY` | Option B | Steps above |
+| Run `scripts/sign-release.sh <tag>` after each release, on the machine with the signing keys | The private keys are kept off GitHub, so no workflow can sign (#84) | [SIGNING.md](SIGNING.md) |
 | A Fedora account (user `arunjay4213`), COPR project `mosh-rs` with internet access during builds, secret `COPR_CONFIG` (renewed when its token expires) | The release workflow's `copr` job submits each tag to COPR (#58); until the secret exists it only builds the source RPM | "Fedora COPR repository" above |

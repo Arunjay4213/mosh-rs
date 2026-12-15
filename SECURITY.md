@@ -23,6 +23,11 @@ Only you and the maintainers can see the report.
 We aim to acknowledge every report within 72 hours, and to agree on a fix and disclosure date with you after that.
 You will be credited in the release notes unless you ask not to be.
 
+## Verifying releases
+
+Release files are signed with two OpenPGP keys whose private halves stay on the maintainer's machine.
+The fingerprints, the public keys and the commands to verify a download are in [docs/SIGNING.md](docs/SIGNING.md).
+
 ## Cryptography
 
 mosh-rs uses AES-128 in OCB3 mode (RFC 7253), ported from mosh master (decd9b7, March 2026) and wire-compatible with mosh 1.4.0, so that it interoperates with existing `mosh-server` and `mosh-client` installs.

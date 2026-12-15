@@ -133,6 +133,7 @@ The crypto and transport code is a line-by-line port of upstream's, backed by th
 ## Install
 
 Pre-built binaries and packages are attached to the [v0.1.5 release](https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.5), each archive with a `.sha256` file next to it for checking the download.
+From v0.1.5 on, every file also has two OpenPGP signatures (`.sig` and `.v6.sig`) made with keys that GitHub never holds; [docs/SIGNING.md](docs/SIGNING.md) has the fingerprints and the commands to verify a download.
 [Known limitations](#known-limitations) lists what has and has not been tested.
 
 Since mosh-rs works with the `mosh-server` already on your hosts (mosh 1.4), you can install only the client side.
