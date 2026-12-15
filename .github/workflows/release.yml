@@ -427,3 +427,93 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file release-notes.md
+
+  # Fedora COPR (docs/PACKAGING.md, issue #58): builds the source RPM from
+  # packaging/copr/mosh-rs.spec and submits it to the COPR project
+  # arunjay4213/mosh-rs, which builds the binary packages with Fedora's Rust.
+  # On a tag the source is GitHub's tarball of the tag (spectool downloads
+  # Source0); a manual run packs this commit with git archive under the same
+  # name and folder, builds the source RPM, keeps it as the copr-srpm
+  # workflow artifact and submits nothing.
+  # Submitting needs the COPR_CONFIG secret (the API configuration from
+  # https://copr.fedorainfracloud.org/api/); without it the job prints a
+  # notice and succeeds.
+  # It waits for the builds so that a tag whose binaries failed is not sent
+  # to COPR, and no job needs it, so a COPR failure or a COPR outage never
+  # stops the other jobs or the release notes. Its failure still shows as a
+  # red job on the run, which is the signal to look at COPR and re-run it.
+  copr:
+    name: Fedora COPR
+    needs: [build, linux-packages]
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # git before checkout, so that checkout makes a real clone that git
+      # archive can read.
+      - name: Install the tools
+        run: dnf install -y -q rpm-build rpmdevtools copr-cli git
+
+      - uses: actions/checkout@v4
+
+      - name: Build the source RPM
+        id: srpm
+        run: |
+          set -euo pipefail
+          spec=packaging/copr/mosh-rs.spec
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          fi
+          sed -i "s/^Version:.*/Version:        ${version}/" "$spec"
+          grep '^Version:' "$spec"
+          rpmdev-setuptree
+          sources=$(rpm --eval '%{_sourcedir}')
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            spectool -g -R "$spec"
+          else
+            # The workspace belongs to the runner's user, not to root.
+            git config --global --add safe.directory "$GITHUB_WORKSPACE"
+            git archive --format=tar.gz --prefix="mosh-rs-${version}/" -o "$sources/mosh-rs-${version}.tar.gz" HEAD
+          fi
+          ls -l "$sources"
+          rpmbuild -bs "$spec"
+          srpm=$(ls "$(rpm --eval '%{_srcrpmdir}')"/mosh-rs-"${version}"-*.src.rpm)
+          rpm -qlp "$srpm"
+          echo "srpm=$srpm" >> "$GITHUB_OUTPUT"
+
+      - name: Upload as workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: copr-srpm
+          path: ${{ steps.srpm.outputs.srpm }}
+
+      - name: Check for the COPR configuration
+        id: config
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
+        run: |
+          if [ -z "$COPR_CONFIG" ]; then
+            echo "::notice::COPR_CONFIG is not set, so nothing was submitted to Fedora COPR. Add the secret (docs/PACKAGING.md, COPR section) and re-run this job."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # copr-cli build waits until every chroot has finished and exits
+      # non-zero if any of them failed.
+      - name: Submit to COPR
+        if: startsWith(github.ref, 'refs/tags/') && steps.config.outputs.present == 'true'
+        env:
+          COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
+          SRPM: ${{ steps.srpm.outputs.srpm }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.config
+          printf '%s\n' "$COPR_CONFIG" > ~/.config/copr
+          chmod 600 ~/.config/copr
+          copr-cli build arunjay4213/mosh-rs "$SRPM"
