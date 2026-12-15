@@ -182,7 +182,14 @@ The package is not in an apt repository yet, so `apt upgrade` does not update it
 
 ### Fedora and RHEL (.rpm)
 
-dnf installs the package straight from its URL (use `aarch64` in place of `x86_64` on arm64):
+On Fedora 43 and later, the [COPR repository](https://copr.fedorainfracloud.org/coprs/arunjay4213/mosh-rs/) has packages for x86_64 and aarch64, built from the tagged source with Fedora's Rust, and `dnf upgrade` picks up new releases:
+
+```sh
+sudo dnf copr enable arunjay4213/mosh-rs
+sudo dnf install mosh-rs
+```
+
+Without the repository, dnf installs the release package straight from its URL (use `aarch64` in place of `x86_64` on arm64):
 
 ```sh
 sudo dnf install https://github.com/Arunjay4213/mosh-rs/releases/download/v0.1.5/mosh-rs-0.1.5-1.x86_64.rpm
@@ -190,7 +197,6 @@ sudo dnf install https://github.com/Arunjay4213/mosh-rs/releases/download/v0.1.5
 
 As with the `.deb`, the package is named `mosh-rs` and conflicts with the distribution's `mosh`; if that is installed, dnf stops with "conflicts with mosh" until you remove it (`sudo dnf remove mosh`).
 Remove mosh-rs with `sudo dnf remove mosh-rs`.
-A Fedora COPR repository, so that `dnf upgrade` picks up new releases, is prepared and will be announced in [#58](https://github.com/Arunjay4213/mosh-rs/issues/58) when it is live.
 
 ### Arch Linux (AUR)
 

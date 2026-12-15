@@ -855,3 +855,10 @@ Also in this commit: the unused `unicode-width` and `lexopt` declarations are re
 - `scripts/sign-release.sh <tag>` checks every asset against its `.sha256`, packs `mosh-rs-<version>-source.tar.gz` from the tag, signs each file with both keys, verifies each signature, and uploads. `scripts/sign-release.sh v0.1.5 --no-upload`: "13 assets match", 13 files "signed and verified".
 - Test file signed with both keys: `sq verify` "1 authenticated signature" for each, `sqv` 1.6.0 printed both fingerprints, GnuPG 2.4.4 "Good signature" for the v4 key. GnuPG cannot read the v6 key.
 - docs/SIGNING.md has the fingerprints, the verify commands and the maintainer's steps; README, SECURITY.md and docs/PACKAGING.md link to it.
+
+## 2026-12-14 Fedora COPR repository live (laptop/copr-live, issue #58)
+
+- Fedora account `arunjay4213`, COPR project https://copr.fedorainfracloud.org/coprs/arunjay4213/mosh-rs/ (internet access during builds on) with chroots fedora-43, fedora-44, fedora-45 and fedora-rawhide, each x86_64 and aarch64. Secret `COPR_CONFIG` set; its token expires 2027-06-13.
+- v0.1.5 submitted by hand from the laptop (`copr-cli build`, source RPM built in a `fedora:latest` container with the workflow's steps): build 11492549 succeeded in all 8 chroots.
+- Clean `fedora:latest` container (aarch64): `dnf copr enable -y arunjay4213/mosh-rs && dnf install -y mosh-rs` installed `mosh-rs-0.1.5-1.fc45.aarch64`; `mosh --version` printed `mosh-rs 0.1.5 [build 0.1.5]`.
+- The workflow's submit step has still not run on GitHub; the next tag is its first run.
