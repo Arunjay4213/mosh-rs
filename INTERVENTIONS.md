@@ -469,8 +469,14 @@ Evidence came from the `ci-status` branch (every run's failure excerpt) and the 
 - On devbox I set `sysctl abi.cp15_barrier=2` for about 3 minutes to measure the barrier cost, then restored it to 1 (it only affects 32-bit programs).
 - `.github/workflows` changes (release.yml ARMv6 build and arm1176 step, ci.yml clippy target) pushed over https with the gh token, as before.
 
-## 2026-12-22 cursor shapes and clipboard (agent/v016-terminal)
+## 2026-12-21 cursor shapes and clipboard (agent/v016-terminal)
 
 - New deviations PLAN 9.21 (DECSCUSR) and 9.22 (OSC 52 selections, size limit, repeats). Both were asked for by the user, for v0.1.6.
 - `HostBuffers::Instruction` field 11 is now `SelectionRepeats`; `transport_roundtrip` used 11 as its unknown field and now uses 12.
 - vt-check leaves out what upstream ignores (the shape in frames, OSC 52 forms other than `52;c;`), and vt-fuzz now generates both on purpose, so a side effect of either on the rest of the screen would show as a mismatch.
+
+## 2026-12-21 v0.1.6 preparation (agent/v016-terminal)
+
+- windows-sys 0.61.2 to 0.101.0 is Microsoft's new numbering, not 40 releases. Compared before taking it: `mosh-client.exe` built for `x86_64-pc-windows-gnu` has the same code byte for byte with both, and `mosh.exe` the same size, imports and data with its functions in another order. The MSVC builds that ship are only built by the Release workflow.
+- `tests/upstream-check.sh` stopped on devbox with "make would rebuild mosh-client or mosh-server in the copy": an Ubuntu update of the C++ headers made them newer than the build in `~/src/mosh`. That tree was left alone; the check ran against a rebuilt copy, through this worktree's `upstream` link.
+- `detached_warning` compares the login records of the whole machine, so it fails while other mosh sessions start and stop on devbox. It has to run on its own.
