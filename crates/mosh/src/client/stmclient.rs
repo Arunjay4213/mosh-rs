@@ -63,11 +63,16 @@ use mosh_platform::select::{Select, SIGCONT, SIGHUP, SIGINT, SIGPIPE, SIGTERM, S
 use mosh_platform::stdio::perror;
 use mosh_platform::tty::{self, RawModeGuard};
 use mosh_terminal::{
-    Actions, CursorShape, Display, Emulator, Framebuffer, Hyperlink, Resize, UTF8Parser, UserByte,
+    Actions, CursorShape, Display, Emulator, Framebuffer, Hyperlink, KeyboardMode, Resize,
+    UTF8Parser, UserByte,
 };
 
+use super::hostkeys::{HostKeys, Input, Key, KeyKind, ANSWER_TIMEOUT};
+use super::notify::Notifier;
 use super::terminaloverlay::{swprintf128, DisplayPreference, OverlayManager};
-use crate::statesync::{ClientCapabilities, Complete, ReceivedScrollback, UserStream};
+use crate::statesync::{
+    ClientCapabilities, Complete, ReceivedNotifications, ReceivedScrollback, UserStream,
+};
 
 type NetworkType = Transport<UserStream, Complete>;
 
@@ -147,6 +152,7 @@ const ERASE_SCREEN_KEEP_HISTORY: &[u8] = b"\x1b[0m\x1b[H\x1b[K\x1b[2;1H\x1b[J\x1
 /// was cut.
 fn host_rows(line: &[u8], width: usize, max_rows: usize) -> (Vec<String>, bool) {
     let mut emulator = Emulator::new(width.max(1), 1);
+    emulator.get_fb_mut().ext.text_styles = true;
     emulator.get_fb_mut().set_scroll_capture(true);
     let mut parser = UTF8Parser::new();
     let mut actions = Actions::new();
@@ -225,6 +231,19 @@ pub struct STMClient {
     /// mosh-rs scrollback (PLAN.md 6.6): the host terminal is in its
     /// alternate screen because the server's program is in its own.
     host_alternate: bool,
+
+    /// mosh-rs (PLAN.md 13.3): the host terminal's keyboard mode and colours.
+    host_keys: HostKeys,
+    /// Input that arrived while the client waited for the host terminal's
+    /// answers, before there was a network.
+    typed_early: Vec<Input>,
+    /// What the server was told last.
+    announced: ClientCapabilities,
+    /// The bytes the escape key arrived as, while `quit_sequence_started`.
+    escape_bytes: Vec<u8>,
+    /// mosh-rs notifications (PLAN.md 13.3).
+    notifier: Notifier,
+    received_notifications: Option<Rc<RefCell<ReceivedNotifications>>>,
 }
 
 impl STMClient {
@@ -236,6 +255,8 @@ impl STMClient {
     }
 
     /// Exits with status 1 on an unknown prediction mode, as upstream.
+    // Upstream's parameters plus the mosh-rs scrollback and notification ones.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         s_ip: &str,
         s_port: &str,
@@ -244,6 +265,7 @@ impl STMClient {
         s_verbose: u32,
         predict_overwrite: Option<&str>,
         scrollback: bool,
+        notifier: Notifier,
     ) -> STMClient {
         let mut c = STMClient {
             ip: s_ip.to_string(),
@@ -278,6 +300,12 @@ impl STMClient {
             notice_until: None,
             screen_given_away: false,
             host_alternate: false,
+            host_keys: HostKeys::default(),
+            typed_early: Vec::new(),
+            announced: ClientCapabilities::default(),
+            escape_bytes: Vec::new(),
+            notifier,
+            received_notifications: None,
         };
         if let Some(predict_mode) = predict_mode {
             let pref = match predict_mode {
@@ -309,8 +337,10 @@ impl STMClient {
             std::process::exit(1);
         }
 
+        /* mosh-rs: still set if the client was stopped from outside */
+        let mut out = self.host_keys.off();
         /* Put terminal in application-cursor-key mode */
-        let mut out = self.display.open();
+        out.extend(self.display.open());
         // mosh-rs scrollback: what the local shell printed while suspended
         // stays in the host's history; the repaint does not push it there.
         if self.scrollback == Scrollback::On && self.screen_given_away {
@@ -364,20 +394,30 @@ impl STMClient {
         out
     }
 
-    /// `Display::close`, and the host terminal's own cursor shape back if the
-    /// screen shows another one (mosh-rs, PLAN.md 9.21).
-    fn close(&self) -> Vec<u8> {
-        let mut out = self.display.close();
+    /// What gives the host terminal back: the keyboard mode first, because it
+    /// belongs to the screen that `Display::close` may leave (mosh-rs, PLAN.md
+    /// 13.3), then `Display::close`, and the host terminal's own cursor shape
+    /// if the screen shows another one (mosh-rs, PLAN.md 9.21).
+    fn close_bytes(&self) -> Vec<u8> {
+        let mut out = self.host_keys.off_bytes();
+        out.extend(self.display.close());
         if self.local_framebuffer.ds.cursor_shape != CursorShape::Default {
             out.extend_from_slice(b"\x1b[0 q");
         }
         out
     }
 
+    /// `close_bytes`, for the caller to write now.
+    fn close(&mut self) -> Vec<u8> {
+        let out = self.close_bytes();
+        self.host_keys.off();
+        out
+    }
+
     /// What the panic hook writes: `close()`, and with mosh-rs scrollback
     /// leaving the host's alternate screen if the client entered it.
     fn set_panic_close(&self) {
-        let mut close = self.close();
+        let mut close = self.close_bytes();
         if self.host_alternate {
             close.extend_from_slice(b"\x1b[?1049l");
         }
@@ -576,6 +616,7 @@ impl STMClient {
             .server_heard(timestamp());
         self.overlays.set_title_prefix("");
         self.output_new_frame();
+        self.update_host();
 
         /* Restore terminal and terminal-driver state */
         let mut out = self.close();
@@ -666,6 +707,9 @@ impl STMClient {
             .new_frame(false, &self.local_framebuffer, &self.local_framebuffer);
         swrite_frame(init.as_bytes());
 
+        /* mosh-rs (PLAN.md 13.3): before the server starts the program */
+        self.ask_host_terminal();
+
         /* open network */
         let blank = UserStream::new();
         let mut local_terminal = Complete::new(usize::from(ws_col), usize::from(ws_row));
@@ -673,17 +717,20 @@ impl STMClient {
             /* mosh-rs scrollback: every copy of the remote state shares it */
             self.received = Some(local_terminal.enable_scrollback_receive());
         }
+        if self.notifier.wanted() {
+            self.received_notifications = Some(local_terminal.enable_notifications_receive());
+        }
+        local_terminal.enable_text_styles();
         let mut network =
             NetworkType::new_client(&blank, &local_terminal, &self.key, &self.ip, &self.port)?;
 
         network.set_send_delay(1); /* minimal delay on outgoing keystrokes */
 
-        /* mosh-rs scrollback (PLAN.md 6.1): ask for it, as the first event */
-        if self.scrollback == Scrollback::Pending {
-            network
-                .get_current_state()
-                .push_back_capabilities(ClientCapabilities { scrollback: true });
-        }
+        /* mosh-rs (PLAN.md 6.1, 13.3): as the first event */
+        self.announced = self.capabilities();
+        network
+            .get_current_state()
+            .push_back_capabilities(self.announced);
 
         /* tell server the size of the terminal */
         network
@@ -695,7 +742,82 @@ impl STMClient {
         Select::set_verbose(self.verbose);
 
         self.network = Some(network);
-        Ok(true)
+        let typed_early = std::mem::take(&mut self.typed_early);
+        Ok(typed_early.iter().all(|i| self.process_input(i, false)))
+    }
+
+    /// mosh-rs: what the client supports beyond upstream (PLAN.md 6.1, 13.3).
+    fn capabilities(&self) -> ClientCapabilities {
+        ClientCapabilities {
+            scrollback: self.received.is_some(),
+            notifications: self.received_notifications.is_some(),
+            keyboard: self.use_keyboard().then(|| self.host_keys.kitty_flags()),
+            text_styles: true,
+            colors: self.host_keys.colors(),
+        }
+    }
+
+    /// mosh-rs: `mosh --keyboard=off` was not given (PLAN.md 13.3).
+    fn use_keyboard(&self) -> bool {
+        std::env::var_os("MOSH_KEYBOARD").is_none_or(|v| v != "off")
+    }
+
+    /// mosh-rs (PLAN.md 13.3): asks the host terminal for its keyboard flags
+    /// and colours and waits a moment for the answers. What the user types
+    /// meanwhile is kept for the session.
+    fn ask_host_terminal(&mut self) {
+        let term = std::env::var("TERM").unwrap_or_default();
+        if !self.use_keyboard() || ["", "dumb", "linux"].contains(&term.as_str()) {
+            return;
+        }
+        swrite(self.host_keys.ask());
+        freeze_timestamp();
+        let deadline = timestamp() + ANSWER_TIMEOUT;
+        while self.host_keys.waiting() && timestamp() < deadline {
+            self.sel.clear_fds();
+            self.sel.add_fd(tty::stdin_fd());
+            // At most ANSWER_TIMEOUT, so the cast is lossless.
+            let active_fds = self.sel.select((deadline - timestamp()) as i32);
+            freeze_timestamp();
+            let mut buf = [0u8; 4096];
+            // An error or end of file shows again in the main loop.
+            if active_fds.is_err() || !self.sel.read(tty::stdin_fd()) {
+                continue;
+            }
+            let Ok(n @ 1..) = tty::read_stdin(&mut buf) else {
+                return;
+            };
+            let (inputs, question) = self.host_keys.scan(&buf[..n]);
+            swrite(question);
+            self.typed_early.extend(inputs);
+        }
+    }
+
+    /// mosh-rs (PLAN.md 13.3): after each frame, sets the keyboard mode the
+    /// remote program wants and shows new notifications.
+    fn update_host(&mut self) {
+        let Some(network) = &self.network else {
+            return;
+        };
+        // While the escape key waits for the next one, keys arrive plainly.
+        let wanted = if self.quit_sequence_started || !self.use_keyboard() {
+            KeyboardMode::default()
+        } else {
+            network.get_latest_remote_state().state.keyboard_mode()
+        };
+        let mut out = self.host_keys.set_mode(wanted);
+        if !out.is_empty() {
+            self.set_panic_close();
+        }
+        self.notifier.bell(self.local_framebuffer.get_bell_count());
+        if let Some(received) = &self.received_notifications {
+            let (missed, notifications) = received.borrow_mut().take();
+            out.extend(self.notifier.show(missed, notifications));
+        }
+        if !out.is_empty() {
+            swrite(&out);
+        }
+        self.notifier.run_commands();
     }
 
     fn output_new_frame(&mut self) {
@@ -745,11 +867,13 @@ impl STMClient {
                 .alternate_screen();
             if alternate && !self.host_alternate {
                 out.extend(self.inject_history());
+                out.extend(self.host_keys.off()); /* one mode for each screen */
                 out.extend_from_slice(b"\x1b[?1049h");
                 self.host_alternate = true;
                 self.set_panic_close();
                 self.repaint_requested = true;
             } else if !alternate && self.host_alternate {
+                out.extend(self.host_keys.off());
                 out.extend_from_slice(b"\x1b[?1049l");
                 self.host_alternate = false;
                 self.set_panic_close();
@@ -838,116 +962,161 @@ impl STMClient {
             self.overlays.get_prediction_engine().reset();
         }
 
-        for &the_byte in &buf[..bytes_read] {
-            if !paste {
+        let (inputs, question) = self.host_keys.scan(&buf[..bytes_read]);
+        if !question.is_empty() {
+            swrite(question);
+        }
+        let capabilities = self.capabilities();
+        if capabilities != self.announced {
+            /* mosh-rs: an answer from the host terminal that came late */
+            self.announced = capabilities;
+            self.net()
+                .get_current_state()
+                .push_back_capabilities(capabilities);
+        }
+        inputs.iter().all(|input| self.process_input(input, paste))
+    }
+
+    /// The body of upstream's loop over the bytes read, for one byte or
+    /// (mosh-rs, PLAN.md 13.3) one key that arrived as an escape sequence.
+    /// False: quit now.
+    fn process_input(&mut self, input: &Input, paste: bool) -> bool {
+        if self.net().shutdown_in_progress() {
+            return true;
+        }
+        // `byte` is what upstream's code compares: the typed byte, or the one
+        // the key would have been. -1 is no byte.
+        let (byte, sent, predict) = match input {
+            Input::Byte(b) => (
+                i32::from(*b),
+                std::slice::from_ref(b),
+                std::slice::from_ref(b),
+            ),
+            Input::Key(k) => (k.plain.map_or(-1, i32::from), &k.bytes[..], &k.predict[..]),
+        };
+        if !paste {
+            for &the_byte in predict {
                 self.overlays
                     .get_prediction_engine()
                     .new_user_byte(the_byte, &self.local_framebuffer);
             }
-
-            let byte = i32::from(the_byte);
-
-            if self.quit_sequence_started {
-                if the_byte == b'.' {
-                    /* Quit sequence is Ctrl-^ . */
-                    if self.net().has_remote_addr() && (!self.net().shutdown_in_progress()) {
-                        self.overlays
-                            .get_notification_engine()
-                            .set_notification_string("Exiting on user request...", true, true);
-                        self.net().start_shutdown();
-                        return true;
-                    }
-                    return false;
-                } else if the_byte == 0x1a {
-                    /* Suspend sequence is escape_key Ctrl-Z */
-                    /* Restore terminal and terminal-driver state */
-                    let mut out = self.close();
-                    if self.scrollback == Scrollback::On {
-                        // mosh-rs scrollback: the screen is mosh's, not
-                        // history; the local shell gets an empty main
-                        // screen (the next frame re-enters the alternate
-                        // screen if the program is still in it).
-                        if self.host_alternate {
-                            out.extend_from_slice(b"\x1b[?1049l");
-                            self.host_alternate = false;
-                            self.set_panic_close();
-                        }
-                        out.extend_from_slice(ERASE_SCREEN_KEEP_HISTORY);
-                        self.screen_given_away = true;
-                    }
-                    swrite(&out);
-
-                    if let Err(e) = with_guard(|g| g.restore_saved()) {
-                        perror("tcsetattr", &e);
-                        std::process::exit(1);
-                    }
-
-                    outp!("\n\x1b[37;44m[mosh is suspended.]\x1b[m\n");
-
-                    let _ = std::io::stdout().flush();
-                    let _ = std::io::stderr().flush();
-
-                    /* actually suspend */
-                    tty::suspend_self();
-
-                    self.resume();
-                } else if (byte == self.escape_pass_key) || (byte == self.escape_pass_key2) {
-                    /* Emulation sequence to type escape_key is escape_key +
-                    escape_pass_key (that is escape key without Ctrl) */
-                    let escape_key = UserByte::new(self.escape_key as u8);
-                    self.net()
-                        .get_current_state()
-                        .push_back_userbyte(escape_key);
-                } else {
-                    /* Escape key followed by anything other than . and ^ gets sent literally */
-                    let escape_key = UserByte::new(self.escape_key as u8);
-                    let state = self.net().get_current_state();
-                    state.push_back_userbyte(escape_key);
-                    state.push_back_userbyte(UserByte::new(the_byte));
-                }
-
-                self.quit_sequence_started = false;
-
-                if self
-                    .overlays
-                    .get_notification_engine()
-                    .get_notification_string()
-                    == self.escape_key_help
-                {
-                    self.overlays
-                        .get_notification_engine()
-                        .set_notification_string("", false, true);
-                }
-
-                continue;
-            }
-
-            self.quit_sequence_started = (self.escape_key > 0)
-                && (byte == self.escape_key)
-                && (self.lf_entered || (!self.escape_requires_lf));
-            if self.quit_sequence_started {
-                self.lf_entered = false;
-                let help = self.escape_key_help.clone();
-                self.overlays
-                    .get_notification_engine()
-                    .set_notification_string(&help, true, false);
-                continue;
-            }
-
-            /* LineFeed, Ctrl-J, '\n' or CarriageReturn, Ctrl-M, '\r' */
-            self.lf_entered = (the_byte == 0x0A) || (the_byte == 0x0D);
-
-            if the_byte == 0x0C {
-                /* Ctrl-L */
-                self.repaint_requested = true;
-            }
-
-            self.net()
-                .get_current_state()
-                .push_back_userbyte(UserByte::new(the_byte));
         }
 
+        /* mosh-rs: key releases and modifier keys start and end nothing */
+        if let Input::Key(Key {
+            kind: KeyKind::Release | KeyKind::Modifier,
+            ..
+        }) = input
+        {
+            if byte != self.escape_key {
+                self.push_back_userbytes(sent);
+            }
+            return true;
+        }
+
+        if self.quit_sequence_started {
+            if byte == i32::from(b'.') {
+                /* Quit sequence is Ctrl-^ . */
+                if self.net().has_remote_addr() && (!self.net().shutdown_in_progress()) {
+                    self.overlays
+                        .get_notification_engine()
+                        .set_notification_string("Exiting on user request...", true, true);
+                    self.net().start_shutdown();
+                    return true;
+                }
+                return false;
+            } else if byte == 0x1a {
+                /* Suspend sequence is escape_key Ctrl-Z */
+                /* Restore terminal and terminal-driver state */
+                let mut out = self.close();
+                if self.scrollback == Scrollback::On {
+                    // mosh-rs scrollback: the screen is mosh's, not
+                    // history; the local shell gets an empty main
+                    // screen (the next frame re-enters the alternate
+                    // screen if the program is still in it).
+                    if self.host_alternate {
+                        out.extend_from_slice(b"\x1b[?1049l");
+                        self.host_alternate = false;
+                        self.set_panic_close();
+                    }
+                    out.extend_from_slice(ERASE_SCREEN_KEEP_HISTORY);
+                    self.screen_given_away = true;
+                }
+                swrite(&out);
+
+                if let Err(e) = with_guard(|g| g.restore_saved()) {
+                    perror("tcsetattr", &e);
+                    std::process::exit(1);
+                }
+
+                outp!("\n\x1b[37;44m[mosh is suspended.]\x1b[m\n");
+
+                let _ = std::io::stdout().flush();
+                let _ = std::io::stderr().flush();
+
+                /* actually suspend */
+                tty::suspend_self();
+
+                self.resume();
+            } else if (byte == self.escape_pass_key) || (byte == self.escape_pass_key2) {
+                /* Emulation sequence to type escape_key is escape_key +
+                escape_pass_key (that is escape key without Ctrl) */
+                let escape_key = std::mem::take(&mut self.escape_bytes);
+                self.push_back_userbytes(&escape_key);
+            } else {
+                /* Escape key followed by anything other than . and ^ gets sent literally */
+                let escape_key = std::mem::take(&mut self.escape_bytes);
+                self.push_back_userbytes(&escape_key);
+                self.push_back_userbytes(sent);
+            }
+
+            self.quit_sequence_started = false;
+
+            if self
+                .overlays
+                .get_notification_engine()
+                .get_notification_string()
+                == self.escape_key_help
+            {
+                self.overlays
+                    .get_notification_engine()
+                    .set_notification_string("", false, true);
+            }
+
+            return true;
+        }
+
+        self.quit_sequence_started = (self.escape_key > 0)
+            && (byte == self.escape_key)
+            && (self.lf_entered || (!self.escape_requires_lf));
+        if self.quit_sequence_started {
+            self.lf_entered = false;
+            let help = self.escape_key_help.clone();
+            self.overlays
+                .get_notification_engine()
+                .set_notification_string(&help, true, false);
+            self.escape_bytes = sent.to_vec();
+            return true;
+        }
+
+        /* LineFeed, Ctrl-J, '\n' or CarriageReturn, Ctrl-M, '\r' */
+        self.lf_entered = (byte == 0x0A) || (byte == 0x0D);
+
+        if byte == 0x0C {
+            /* Ctrl-L */
+            self.repaint_requested = true;
+        }
+
+        self.push_back_userbytes(sent);
+
         true
+    }
+
+    fn push_back_userbytes(&mut self, bytes: &[u8]) {
+        let state = self.net().get_current_state();
+        for &b in bytes {
+            state.push_back_userbyte(UserByte::new(b));
+        }
     }
 
     fn process_resize(&mut self) -> bool {
@@ -1016,8 +1185,12 @@ impl STMClient {
     /// One pass of upstream's `while ( 1 ) { try { ... } }`.
     fn main_loop_body(&mut self) -> Result<Step, Error> {
         self.output_new_frame();
+        self.update_host();
 
         let mut wait_time = self.net().wait_time().min(self.overlays.wait_time());
+        wait_time = wait_time
+            .min(self.host_keys.wait_time())
+            .min(self.notifier.wait_time());
 
         /* mosh-rs scrollback: the "no scrollback" notice expires */
         if let Some(until) = self.notice_until {
@@ -1079,6 +1252,11 @@ impl STMClient {
                     .set_notification_string("Exiting...", true, true);
                 self.net().start_shutdown();
             }
+        }
+
+        /* mosh-rs: a key sequence that did not go on */
+        for input in self.host_keys.flush() {
+            self.process_input(&input, false);
         }
 
         if self.sel.signal(SIGWINCH) && !self.process_resize() {

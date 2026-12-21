@@ -35,6 +35,8 @@
 //! parsing, `MOSH_KEY`, exit codes); `stmclient` and `terminaloverlay` are
 //! the files of the same names.
 
+pub mod hostkeys;
+pub mod notify;
 pub mod stmclient;
 pub mod terminaloverlay;
 
@@ -46,6 +48,7 @@ use mosh_network::Error;
 use mosh_platform::coredump::disable_dumping_core;
 use mosh_platform::locale::set_native_locale;
 
+use notify::Notifier;
 use stmclient::STMClient;
 
 use crate::BUILD_VERSION;
@@ -222,6 +225,15 @@ pub fn main() -> i32 {
 
     install_panic_hook();
 
+    /* mosh-rs notifications (PLAN.md 13.3): `mosh --notify` sets it */
+    let notifier = match Notifier::new(ip) {
+        Ok(notifier) => notifier,
+        Err(e) => {
+            errln!("{e}");
+            return 1;
+        }
+    };
+
     let mut client = STMClient::new(
         ip,
         desired_port,
@@ -230,6 +242,7 @@ pub fn main() -> i32 {
         verbose,
         predict_overwrite.as_deref(),
         scrollback,
+        notifier,
     );
     client.init();
 

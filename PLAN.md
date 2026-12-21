@@ -200,7 +200,7 @@ Design, all gated on negotiation so old peers see byte-identical behavior:
    Each window needs about one round trip plus the client's 100 ms delayed ack: the history of `seq 1 50000` (about 380 KiB rendered) is complete after 9 s on loopback and 17 s at 100 ms round trip, while the final screen arrives as fast as without scrollback (0.25 s and 0.35 s).
 4. Client rendering.
    Opt-in: `mosh --scrollback` starts the client with `MOSH_SCROLLBACK=1` (section 8); the client reads that variable, so `mosh-client` alone can be tested the same way.
-   Without it the client is upstream's, byte for byte, and sends no capability.
+   Without it the client is upstream's, byte for byte, and does not send this capability (since 0.2 it sends the others, 13.3).
    With it the client sends the capability as the first event and starts exactly as upstream, in the alternate screen, so the "Connecting..." and "Nothing received" messages never touch the host's main screen.
    It decides when the first frame from the server has been applied (`get_remote_state_num() != 0`): if the frame carried the announcement (6.3), it writes `close()` (which ends with rmcup: back to the main screen, cursor back where it was before mosh started), switches its `Display` to host-history mode (no smcup or rmcup from then on), and writes one CR LF per screen row, so the host's rows down to the cursor (the shell prompt that started mosh, and what was above it) scroll into the host's history before the first full repaint.
    Otherwise it stays in the alternate screen as upstream and shows "Server does not support scrollback; using the alternate screen." in the notification bar for 5 s (6.5).
@@ -334,9 +334,6 @@ The default client is `mosh-client` (`mosh-client.exe` on Windows) next to the l
     utmp: Android keeps no utmp records and bionic before API 26 has no `getutxent`, so there is no detached-session warning and no utempter helper is run (item 2 is Linux only).
     The motd paths are not changed: Termux patches upstream's `/run/motd.dynamic` and `/var/run/motd.dynamic` to `$PREFIX/run/...`, but nothing on Termux writes those files, so neither build prints them.
 
-23. Notifications, the keyboard protocols, more text styles and colour queries (section 13.3), only between mosh-rs peers that negotiated them.
-    `mosh-client` asks its terminal a few questions at startup, where upstream sends nothing; `--keyboard=off` stops that.
-
 Anything else that differs from upstream is a bug.
 21. Cursor shapes (DECSCUSR, `CSI Ps SP q`, Ps 0-6), which upstream ignores (upstream issue #352, PR #1355).
     `DrawState::cursor_shape` holds the shape, is part of equality, and `new_frame` writes the sequence when it changes, before the size check.
@@ -353,6 +350,8 @@ Anything else that differs from upstream is a bug.
     - Copying the text a selection already holds reaches the host again, because its clipboard may hold something else by then. The framebuffer counts such repeats per selection, and the diff carries the counts in a new `HostBuffers::Instruction` field 11, `SelectionRepeats { repeated uint32 count = 1; }` (order `c`, `p`, `q`, `s`), only when they change. Counts and not another OSC 52 in the host bytes, because a diff can cover several copies and be sent again after loss: with counts the client neither misses nor invents a copy. Old clients skip the unknown field, and empty copies and queries are not counted.
     - Queries (`?`): upstream forwards `52;c;?` to the host terminal, and so does this port. No other form of query is accepted.
     - vt-check skips the OSC 52 forms upstream ignores (all but `52;c;`), so everything else is still compared.
+23. Notifications, the keyboard protocols, more text styles and colour queries (section 13.3), only between mosh-rs peers that negotiated them.
+    `mosh-client` asks its terminal a few questions at startup, where upstream sends nothing; `--keyboard=off` stops that.
 
 ## 10. Phases, agents, gates
 
@@ -458,6 +457,7 @@ The client asks by default; `--notify=off` and `--keyboard=off` leave the two la
 - `Complete::last_unacknowledged_notification()` gives kind, title, body and wall-clock time for `mosh ls`. States: `None`, `Raised`, `Delivered`.
   A notification or bell raises it (a bell never replaces a text). It becomes `Delivered` when the client acknowledges a state that has it; for a client without the capability, a text counts as delivered at once.
   It clears when user input arrives while it is `Delivered`: the user could see it and then typed. Input that was already on its way does not clear it.
+- `Complete::forget_client_extensions()` is for a server that gives the session to another client (13.1): the new client gets the undelivered notifications and the keyboard mode if it asks, and what waits becomes `Delivered`, so it clears with the first key typed there.
 
 **Keyboard.**
 - Server: `KeyboardState` holds the kitty flags with one stack of 8 for the main and one for the alternate screen, and the modifyOtherKeys level. RIS clears it. It is tracked always and compared never; `Complete` copies the resulting mode into a compared field only when the capability is on.
@@ -468,11 +468,12 @@ The client asks by default; `--notify=off` and `--keyboard=off` leave the two la
   An answer that comes later is still removed from the input, and sent as a new capabilities event.
   TERM `linux`, `dumb` or unset is not asked.
 - Client: pushes one entry on the terminal's stack when a program first needs flags, changes it with `CSI = flags u`, and pops it when flags return to 0. It is popped before every switch of the terminal's screen, on exit, on suspend and from the panic hook, because the terminal keeps one stack per screen.
-- Input: while any of this has been on, or an answer is due, input goes through `KeyScanner`, which takes whole key sequences and works out the byte the old encoding would have sent. The escape key, `.`, Ctrl-Z and Ctrl-L are recognised by that byte, so they work in every encoding.
+- Input: while any of this has been on, or an answer is due, input goes through `HostKeys::scan`, which takes whole key sequences and works out the byte the old encoding would have sent. The escape key, `.`, Ctrl-Z and Ctrl-L are recognised by that byte, so they work in every encoding.
   When the escape key is seen, the client turns the keyboard modes off until the next key, so the next key arrives plainly on every layout. Key releases and modifier keys do not end the escape sequence.
-  The client also asks its terminal for alternate keys (flag 4) and removes them again if the program did not ask: `^` is not on the 6 key everywhere, and only this shows it.
+  The client sets exactly the flags the program asked for. An earlier version added alternate keys (flag 4) for its own use and removed them from the keys again; but WezTerm then sends Shift+1 as `CSI 49:33;2u` instead of `!`, and Neovim read a `1`.
+  The price: where `^` is Shift and a key other than 6 (an Italian keyboard), Ctrl-^ is recognised only if the program asked for alternate keys. Ctrl-6 is the same byte in the old encoding and works on those keyboards too.
   Prediction gets the plain byte for unmodified keys and no key releases.
-  An unfinished sequence at the end of a read is held for 50 ms at most; a lone ESC is never held.
+  An unfinished sequence at the end of a read is held for 50 ms at most; a lone ESC is held only while an answer is due, or while keys can arrive in the kitty encoding: in that mode and for one second after it.
 
 **Text styles.**
 Upstream 1.4 ignores SGR 2 and 9, drops a whole SGR that holds a colon (`4:3`), and reads `58;5;N` as blink plus something else.

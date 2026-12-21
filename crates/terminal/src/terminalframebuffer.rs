@@ -37,6 +37,8 @@ use std::io::{self, Write};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::extensions::Extensions;
+use crate::keyboard::KeyboardState;
 use crate::parseraction::wchar_t;
 
 /// A color number as upstream stores it.
@@ -66,6 +68,25 @@ pub enum attribute_type {
     inverse = 5,
     /// SGR 8.
     invisible = 6,
+    /// SGR 9 (mosh-rs, PLAN.md 13.3; like `faint`, upstream ignores it).
+    strikethrough = 7,
+}
+
+/// How an underline is drawn (mosh-rs, PLAN.md 13.3; upstream knows one
+/// kind). The values are the parameter of `SGR 4:n`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum UnderlineStyle {
+    /// Also the value when the text is not underlined.
+    Single = 1,
+    /// Double.
+    Double = 2,
+    /// Curly.
+    Curly = 3,
+    /// Dotted.
+    Dotted = 4,
+    /// Dashed.
+    Dashed = 5,
 }
 
 /// Character attributes and colors, with upstream's bitfield widths.
@@ -77,6 +98,11 @@ pub struct Renditions {
     background_color: u32,
     /// 8-bit field
     attributes: u8,
+    /// mosh-rs (PLAN.md 13.3); `Single` unless text styles are on.
+    underline_style: UnderlineStyle,
+    /// mosh-rs: the underline's own colour: 0 for the text's colour, a
+    /// 256-colour index plus 1, or a true colour. 0 unless text styles are on.
+    underline_color: u32,
 }
 
 impl Renditions {
@@ -88,6 +114,8 @@ impl Renditions {
             foreground_color: 0,
             background_color: s_background & COLOR_FIELD_MASK,
             attributes: 0,
+            underline_style: UnderlineStyle::Single,
+            underline_color: 0,
         }
     }
 
@@ -140,9 +168,7 @@ impl Renditions {
     /// Applies one SGR parameter (attributes, 8/16-color, defaults).
     pub fn set_rendition(&mut self, num: color_type) {
         if num == 0 {
-            self.clear_attributes();
-            self.foreground_color = 0;
-            self.background_color = 0;
+            *self = Renditions::new(0);
             return;
         }
 
@@ -208,6 +234,40 @@ impl Renditions {
         }
     }
 
+    /// mosh-rs (PLAN.md 13.3): applies one SGR parameter with text styles on:
+    /// dim, strikethrough and the underline styles, else `set_rendition`.
+    pub fn set_text_style(&mut self, num: color_type) {
+        match num {
+            2 => self.set_attribute(attribute_type::faint, true),
+            9 | 29 => self.set_attribute(attribute_type::strikethrough, num == 9),
+            4 => self.set_underline(Some(UnderlineStyle::Single)),
+            21 => self.set_underline(Some(UnderlineStyle::Double)),
+            24 => self.set_underline(None),
+            59 => self.underline_color = 0,
+            22 => {
+                self.set_attribute(attribute_type::faint, false);
+                self.set_rendition(num);
+            }
+            _ => self.set_rendition(num),
+        }
+    }
+
+    /// mosh-rs: underlined in this style, or not.
+    pub fn set_underline(&mut self, style: Option<UnderlineStyle>) {
+        self.set_attribute(attribute_type::underlined, style.is_some());
+        self.underline_style = style.unwrap_or(UnderlineStyle::Single);
+    }
+
+    /// mosh-rs: sets the underline's colour, with `set_foreground_color`'s
+    /// argument.
+    pub fn set_underline_color(&mut self, num: i32) {
+        if (0..=255).contains(&num) {
+            self.underline_color = num as u32 + 1;
+        } else if Self::is_true_color(num as u32) {
+            self.underline_color = (num as u32) & COLOR_FIELD_MASK;
+        }
+    }
+
     /// The SGR sequence that selects exactly these renditions, starting from a reset.
     pub fn sgr(&self) -> String {
         let mut ret = String::new();
@@ -215,6 +275,9 @@ impl Renditions {
         ret.push_str("\x1b[0");
         if self.get_attribute(attribute_type::bold) {
             ret.push_str(";1");
+        }
+        if self.get_attribute(attribute_type::faint) {
+            ret.push_str(";2");
         }
         if self.get_attribute(attribute_type::italic) {
             ret.push_str(";3");
@@ -230,6 +293,9 @@ impl Renditions {
         }
         if self.get_attribute(attribute_type::invisible) {
             ret.push_str(";8");
+        }
+        if self.get_attribute(attribute_type::strikethrough) {
+            ret.push_str(";9");
         }
 
         let fg = self.foreground_color;
@@ -267,6 +333,19 @@ impl Renditions {
             }
         }
         ret.push('m');
+
+        // mosh-rs (PLAN.md 13.3): in sequences of their own, so a terminal
+        // that does not know the colon form still shows the rest.
+        if self.underline_style != UnderlineStyle::Single {
+            ret.push_str(&format!("\x1b[4:{}m", self.underline_style as u8));
+        }
+        let ul = self.underline_color;
+        if Self::is_true_color(ul) {
+            let (r, g, b) = ((ul >> 16) & 0xff, (ul >> 8) & 0xff, ul & 0xff);
+            ret.push_str(&format!("\x1b[58:2::{r}:{g}:{b}m"));
+        } else if ul != 0 {
+            ret.push_str(&format!("\x1b[58:5:{}m", ul - 1));
+        }
 
         ret
     }
@@ -1123,6 +1202,18 @@ impl DrawState {
     pub fn add_rendition(&mut self, x: color_type) {
         self.renditions.set_rendition(x);
     }
+    /// mosh-rs: `add_rendition` with text styles on.
+    pub fn add_text_style(&mut self, x: color_type) {
+        self.renditions.set_text_style(x);
+    }
+    /// mosh-rs: see `Renditions::set_underline`.
+    pub fn set_underline(&mut self, style: Option<UnderlineStyle>) {
+        self.renditions.set_underline(style);
+    }
+    /// mosh-rs: see `Renditions::set_underline_color`.
+    pub fn set_underline_color(&mut self, x: i32) {
+        self.renditions.set_underline_color(x);
+    }
     /// Current renditions.
     pub fn get_renditions(&self) -> &Renditions {
         &self.renditions
@@ -1315,6 +1406,9 @@ pub struct Framebuffer {
     /// Cursor, modes and renditions.
     pub ds: DrawState,
 
+    /// mosh-rs extensions (PLAN.md 13.3). Not part of equality.
+    pub ext: Extensions,
+
     /// mosh-rs scrollback (PLAN.md 6.2, 9.4), not in upstream. `None`: rows
     /// that scroll off are discarded, as upstream. `Some`: `scroll` also
     /// appends here every row that leaves the top of a full-screen scrolling
@@ -1371,6 +1465,7 @@ impl Framebuffer {
             bell_count: 0,
             title_initialized: false,
             ds: DrawState::new(s_width, s_height),
+            ext: Extensions::default(),
             scrolled_rows: None,
             saved_main: None,
         }
@@ -1680,6 +1775,7 @@ impl Framebuffer {
             copied.data = Rc::default();
         }
         /* do not reset bell_count */
+        self.ext.keyboard = KeyboardState::default(); /* mosh-rs */
         self.saved_main = None; /* mosh-rs scrollback: back on the main screen */
     }
 

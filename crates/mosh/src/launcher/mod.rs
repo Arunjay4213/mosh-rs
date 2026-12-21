@@ -106,6 +106,14 @@ fn usage(argv0: &str) -> String {
         --scrollback         keep the session's output in this terminal's
                                 scrollback (needs a mosh-rs server)
 
+        --notify=MODE        how this terminal shows the notifications that
+                                remote programs send: auto, off, bell, osc9,
+                                osc777 or osc99 (default: auto)
+        --notify-command=PROGRAM  local program to run for each notification
+                                and bell
+        --keyboard=off       do not use this terminal's extended keyboard
+                                modes (Shift+Enter and the like)
+
         --local              run mosh-server locally without using ssh
 
         --experimental-remote-ip=(local|remote|proxy)  select the method for
@@ -465,7 +473,8 @@ enum Spec {
 }
 
 /// mosh.pl lines 155-174 in order (names and aliases, lowercase), plus
-/// `--scrollback` (mosh-rs only, PLAN section 6).
+/// `--scrollback` (mosh-rs only, PLAN section 6) and `--notify`,
+/// `--notify-command` and `--keyboard` (mosh-rs only, PLAN section 13.3).
 const OPTIONS: &[(&[&str], Spec)] = &[
     (&["client"], Spec::Value),
     (&["server"], Spec::Value),
@@ -488,6 +497,9 @@ const OPTIONS: &[(&[&str], Spec)] = &[
     (&["bind-server"], Spec::Value),
     (&["experimental-remote-ip"], Spec::Value),
     (&["scrollback"], Spec::Flag),
+    (&["notify"], Spec::Value),
+    (&["notify-command"], Spec::Value),
+    (&["keyboard"], Spec::Value),
 ];
 
 /// One option from the command line: the first name of its spec, whether
@@ -621,6 +633,8 @@ pub fn main() -> ! {
     let mut version = false;
     let mut fake_proxy_opt: Option<bool> = None;
     let mut scrollback = false;
+    /* mosh-rs (PLAN.md 13.3): variables for the client */
+    let mut client_env: Vec<(&str, String)> = Vec::new();
 
     let Some((opts, mut positional)) = get_options(&cmdline) else {
         die(&usage(&argv0), DIE);
@@ -648,6 +662,21 @@ pub fn main() -> ! {
             "bind-server" => bind_ip = Some(opt.value),
             "experimental-remote-ip" => use_remote_ip = opt.value,
             "scrollback" => scrollback = true,
+            "notify" => {
+                let modes = ["auto", "off", "bell", "osc9", "osc777", "osc99"];
+                if !modes.contains(&opt.value.as_str()) {
+                    let modes = modes.join(", ");
+                    die(&format!("{argv0}: --notify must be one of {modes}\n"), DIE);
+                }
+                client_env.push(("MOSH_NOTIFY", opt.value));
+            }
+            "notify-command" => client_env.push(("MOSH_NOTIFY_COMMAND", opt.value)),
+            "keyboard" => {
+                if !["auto", "off"].contains(&opt.value.as_str()) {
+                    die(&format!("{argv0}: --keyboard must be auto or off\n"), DIE);
+                }
+                client_env.push(("MOSH_KEYBOARD", opt.value));
+            }
             other => unreachable!("option {other} is in OPTIONS but not handled"),
         }
     }
@@ -971,6 +1000,7 @@ pub fn main() -> ! {
     if scrollback {
         client_cmd.env("MOSH_SCROLLBACK", "1");
     }
+    client_cmd.envs(client_env);
     let err = process::exec(&mut client_cmd);
     die(&format!("{argv0}: Cannot exec {client}: {err}\n"), DIE);
 }
