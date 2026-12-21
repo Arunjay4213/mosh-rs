@@ -93,6 +93,8 @@ const GIVEN_UP: Duration = Duration::from_millis(1100);
 /// The datagrams of one mosh instruction follow each other at once;
 /// instructions are at least 20 ms apart.
 const BURST_GAP: Duration = Duration::from_millis(5);
+/// Most receipts in one write.
+const RECEIPTS_MAX: usize = 256;
 /// Most bytes that wait.
 const WAITING_MAX: usize = 4 << 20;
 
@@ -215,9 +217,10 @@ impl Outbox {
         let mut q = self.lock();
         loop {
             if q.receipts_owed > 0 {
-                let receipts = vec![0u8; 2 * std::mem::take(&mut q.receipts_owed)];
+                let count = q.receipts_owed.min(RECEIPTS_MAX);
+                q.receipts_owed -= count;
                 drop(q);
-                to.write_all(&receipts)?;
+                to.write_all(&[0u8; 2 * RECEIPTS_MAX][..2 * count])?;
                 to.flush()?;
                 q = self.lock();
                 continue;
