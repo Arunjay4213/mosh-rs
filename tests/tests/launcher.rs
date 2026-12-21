@@ -427,6 +427,9 @@ fn observe(bin: &str, args: &[&str], env: &[(&str, &str)], tag: &str) -> String 
         .env("LANG", "C.UTF-8")
         .env("FAKE_DIR", &out_dir)
         .env_remove("MOSH_PREDICTION_DISPLAY")
+        /* mosh.pl has no ssh relay: without it (PLAN.md 13.2), the ssh and
+        client command lines are the same */
+        .env("MOSH_RELAY", "never")
         .stdin(Stdio::null());
     for name in ["LANGUAGE", "LC_ALL", "LC_CTYPE", "LC_MESSAGES"] {
         cmd.env_remove(name);
