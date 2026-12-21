@@ -92,13 +92,9 @@ fn instruction_wire_format() {
                 hostbytes: Some(host_buffers::HostBytes {
                     hoststring: Some(b"hi".to_vec()),
                 }),
-                resize: None,
-                echoack: None,
-                scrolledlines: None,
-                screenmode: None,
+                ..Default::default()
             },
             host_buffers::Instruction {
-                hostbytes: None,
                 resize: Some(host_buffers::ResizeMessage {
                     width: Some(80),
                     height: Some(24),
@@ -106,8 +102,7 @@ fn instruction_wire_format() {
                 echoack: Some(host_buffers::EchoAck {
                     echo_ack_num: Some(5),
                 }),
-                scrolledlines: None,
-                screenmode: None,
+                ..Default::default()
             },
         ],
     };
