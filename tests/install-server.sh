@@ -13,6 +13,8 @@
 # Needs docker, tmux, python3, ssh, the four Rust musl targets, and, for the
 # stock mosh cases, the real mosh 1.4 in /usr/bin.
 # Ports: 62300 (web server), 62301-62399 UDP (inside the containers).
+# start sets the ip_ variables by name.
+# shellcheck disable=SC2154
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -108,9 +110,17 @@ touch /etc/ssh/sshd_config; cat /etc/ssh/test.conf /etc/ssh/sshd_config >/etc/ss
 # x86_64 containers on an arm64 machine: binfmt_misc runs the emulator at a
 # path inside the container, so a static one is copied there.
 emulator=
+hosts=(debian alpine arm32 amd64)
 if [ "$(uname -m)" != x86_64 ]; then
-    emulator="COPY --from=qemu /usr/bin/qemu-x86_64 $(sed -n 's/^interpreter //p' /proc/sys/fs/binfmt_misc/qemu-x86_64)"
+    binfmt=/proc/sys/fs/binfmt_misc/qemu-x86_64
+    if [ -e $binfmt ]; then
+        emulator="COPY --from=qemu /usr/bin/qemu-x86_64 $(sed -n 's/^interpreter //p' $binfmt)"
+    else
+        echo "SKIPPED: the x86_64 host (no $binfmt; sudo systemctl restart systemd-binfmt)"
+        hosts=(debian alpine arm32)
+    fi
 fi
+has() { [[ " ${hosts[*]} " == *" $1 "* ]]; }
 # qemu cannot run the sandbox of OpenSSH's sshd, so those run dropbear, which
 # reads the key from the home directory.
 dropbear='["sh", "-c", "for h in /home/*; do mkdir -p $h/.ssh; cp /etc/ssh/keys/all $h/.ssh/authorized_keys; chown -R ${h##*/} $h/.ssh; done; exec dropbear -R -E -F"]'
@@ -149,14 +159,14 @@ for b in "${bases[@]}"; do docker image inspect "$b" >/dev/null 2>&1 || images+=
 build debian "linux/$(docker version -f '{{.Server.Arch}}')" debian:12 "$apt openssh-server fish tcsh" & jobs_=($!)
 build alpine "linux/$(docker version -f '{{.Server.Arch}}')" alpine:3 "apk add -q openssh-server" & jobs_+=($!)
 build arm32 linux/arm/v7 arm32v7/debian:12 "$apt openssh-server" "" "${sshd/[/[\"linux32\", }" & jobs_+=($!)
-build amd64 linux/amd64 amd64/alpine:3 "apk add -q dropbear openssh-keygen" "$emulator" "$dropbear" & jobs_+=($!)
+! has amd64 || build amd64 linux/amd64 amd64/alpine:3 "apk add -q dropbear openssh-keygen" "$emulator" "$dropbear" & jobs_+=($!)
 for j in "${jobs_[@]}"; do wait "$j" || { echo "an image did not build" >&2; exit 1; }; done
 build stock "linux/$(docker version -f '{{.Server.Arch}}')" "$id-debian" "$apt mosh locales-all"
 
 start debian debian --tmpfs /home/ro:ro --tmpfs /home/noexec:noexec,mode=777 --tmpfs /home/full:size=200k,mode=777
 start alpine alpine
 start arm32 arm32 --platform linux/arm/v7
-start amd64 amd64 --platform linux/amd64
+! has amd64 || start amd64 amd64 --platform linux/amd64
 start stock stock
 
 ### Running mosh in a terminal
@@ -194,11 +204,9 @@ logins() { docker logs "$id-$1" 2>&1 | grep -c -e '^Accepted' -e 'auth succeeded
 on() { docker exec "$id-$1" sh -c "$2"; }
 session=(-- sh -c 'echo "SESSION on $(uname -m)"; sleep 1.5')
 
-[ "${1:-}" != --keep-images ] || echo "setup done in ${SECONDS}s"
-
 ### Cases
 
-for h in debian alpine arm32 amd64; do
+for h in "${hosts[@]}"; do
     ip=ip_$h; ip=${!ip}
     # dropbear under qemu cannot open a terminal.
     pty=(); [ $h != amd64 ] || pty=(--no-ssh-pty)
@@ -218,8 +226,6 @@ for h in debian alpine arm32 amd64; do
     echo "      $(on $h 'ls -lA /home/user/.local/bin | tail -n +2; uname -m' | tr '\n' ' ')"
 done
 
-# start sets the ip_ variables by name.
-# shellcheck disable=SC2154
 d=$ip_debian
 pane refuse "$(mosh_cmd release good "two@$d")"
 wait_for refuse 'Install it and connect?' && keys refuse n
@@ -245,11 +251,15 @@ pane nocurl "PATH=$work/nocurl $(mosh_cmd release good --install-server "two@$d"
 expect "no curl or wget on the client: clear message" nocurl 'neither curl nor wget' 'EXIT=10'
 if [ -z "$(on debian 'ls -A /home/two/.local 2>/dev/null')" ]; then ok "after refusals and bad downloads the host is untouched"; else bad "files left in /home/two"; fi
 
-on arm32 'printf "#!/bin/sh\necho Linux armv6l\n" >/usr/local/bin/uname; chmod +x /usr/local/bin/uname'
+fake_uname() { # HOST SYSTEM CPU
+    on "$1" "printf '#!/bin/sh\n[ \$1 = -s ] && echo $2 || echo $3\n' >/usr/local/bin/uname; chmod +x /usr/local/bin/uname"
+}
+fake_uname arm32 Linux armv6l
 pane armv6 "$(mosh_cmd release good --install-server "two@$ip_arm32" "${session[@]}")"
 expect "ARMv6 system: installs and connects" armv6 'SESSION on armv6l' 'EXIT=0' 'arm-unknown-linux-musleabihf.tar.gz'
 on arm32 'rm /usr/local/bin/uname'
 for h in debian:aarch64-unknown-linux-musl arm32:armv7-unknown-linux-musleabihf amd64:x86_64-unknown-linux-musl; do
+    has "${h%%:*}" || continue
     want=$(sha256sum <"$work/servers/mosh-server-${h#*:}/mosh-server")
     [ "$(on "${h%%:*}" 'cat /home/user/.local/bin/mosh-server' | sha256sum)" = "$want" ] && ok "${h%%:*} has the ${h#*:} server" || bad "${h%%:*} has another server"
 done
@@ -318,6 +328,9 @@ pane server "$(mosh_cmd release good --server=mosh-server "user@$d")"
 expect "--server: mosh.pl's command, no offer" server 'Did not find mosh server startup message' 'EXIT=10'
 hide "--server: no question" server 'has no mosh-server'
 
+pane remote "$(mosh_cmd release good --install-server --experimental-remote-ip=remote "cut@$ip_alpine" "${session[@]}")"
+expect "--experimental-remote-ip=remote: installs and connects" remote 'SESSION on' 'EXIT=0'
+
 before=$(logins alpine)
 ssh_override="ssh -F /dev/null -o PubkeyAuthentication=no -o UserKnownHostsFile=$work/known"
 pane password "$(mosh_cmd source good "two@$ip_alpine" "${session[@]}")"
@@ -330,9 +343,9 @@ keys password pass-two
 expect "password login: installs and connects" password 'SESSION on' 'EXIT=0'
 echo "      password questions: $(screen password | grep -c 'password:'), logins: $(($(logins alpine) - before))"
 
-on alpine 'printf "#!/bin/sh\necho FreeBSD amd64\n" >/usr/local/bin/uname; chmod +x /usr/local/bin/uname'
+fake_uname alpine FreeBSD amd64
 pane unknown "$(mosh_cmd release good --install-server "race@$ip_alpine")"
-expect "unknown system: clear message" unknown 'has no mosh-server to install on this system (FreeBSD' 'EXIT=10'
+expect "unknown system: clear message" unknown 'has no mosh-server to install on this system (FreeBSD amd64)' 'EXIT=10'
 
 echo
 echo "$failures failed; ${SECONDS}s"

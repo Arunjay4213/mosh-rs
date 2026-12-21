@@ -254,11 +254,11 @@ install_mosh_rs() {
 		esac
 	fi
 	if [ "$prefix" != /usr/local ]; then
-		say "If this computer is a mosh server: ssh does not search $bindir for mosh-server, so connect to it with"
+		say "If this computer is a mosh server: mosh-rs 0.2 and later finds mosh-server in $bindir by itself. From another mosh, connect to it with"
 		say "  mosh --server=~/.local/bin/mosh-server host"
 		say "That is needed for --scrollback, which needs the mosh-rs mosh-server."
 	elif [ "$os" = Darwin ]; then
-		say "If this Mac is a mosh server: ssh's PATH on macOS does not include /usr/local/bin, so connect to it with"
+		say "If this Mac is a mosh server: mosh-rs 0.2 and later finds mosh-server in /usr/local/bin by itself. From another mosh, connect to it with"
 		say "  mosh --server=/usr/local/bin/mosh-server host"
 	fi
 	have ssh || say "Note: mosh starts sessions through ssh, which is not installed (openssh-client on Debian and Ubuntu)."
