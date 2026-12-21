@@ -205,7 +205,9 @@ fn piece(r: &mut Rng, out: &mut Vec<u8>) {
                     r.pick::<&[u8]>(&V)
                 }),
                 _ => out.extend_from_slice({
-                    const V: [&[u8]; 4] = [b"0;", b"2;", b"8;;", b"52;c;"];
+                    // 52;;, 52;p; and 52;c0; are mosh-rs's (PLAN.md 9.22).
+                    const V: [&[u8]; 7] =
+                        [b"0;", b"2;", b"8;;", b"52;c;", b"52;;", b"52;p;", b"52;c0;"];
                     r.pick::<&[u8]>(&V)
                 }),
             }
@@ -276,7 +278,9 @@ fn piece(r: &mut Rng, out: &mut Vec<u8>) {
         }
         // Cursor movement, save/restore, tabs, reports.
         17..=18 => {
-            let s = match r.below(10) {
+            let s = match r.below(11) {
+                // DECSCUSR, which is mosh-rs's (PLAN.md 9.21).
+                10 => format!("\x1b[{} q", r.below(8)),
                 0 => format!("\x1b[{};{}{}", param(r), param(r), r.pick(&["H", "f"])),
                 1 => format!(
                     "\x1b[{}{}",

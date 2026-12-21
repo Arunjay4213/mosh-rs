@@ -818,6 +818,8 @@ pub struct DrawState {
     pub reverse_video: bool,
     /// Mode 2004.
     pub bracketed_paste: bool,
+    /// DECSCUSR (mosh-rs, PLAN.md 9.21; upstream ignores it).
+    pub cursor_shape: CursorShape,
 
     /// Mouse reporting mode.
     pub mouse_reporting_mode: MouseReportingMode,
@@ -853,6 +855,7 @@ impl PartialEq for DrawState {
             && (self.reverse_video == x.reverse_video)
             && (self.renditions == x.renditions)
             && (self.bracketed_paste == x.bracketed_paste)
+            && (self.cursor_shape == x.cursor_shape)
             && (self.mouse_reporting_mode == x.mouse_reporting_mode)
             && (self.mouse_focus_event == x.mouse_focus_event)
             && (self.mouse_alternate_scroll == x.mouse_alternate_scroll)
@@ -893,6 +896,7 @@ impl DrawState {
             cursor_visible: true,
             reverse_video: false,
             bracketed_paste: false,
+            cursor_shape: CursorShape::Default,
             mouse_reporting_mode: MOUSE_REPORTING_NONE,
             mouse_focus_event: false,
             mouse_alternate_scroll: false,
@@ -1188,6 +1192,91 @@ impl DrawState {
     }
 }
 
+/// The cursor shape a program asked for with DECSCUSR, `CSI Ps SP q`
+/// (mosh-rs, PLAN.md 9.21; upstream ignores the sequence). The values are the
+/// sequence's parameter.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum CursorShape {
+    /// The host terminal's own cursor: nothing was asked for, or a reset.
+    #[default]
+    Default = 0,
+    /// Blinking block.
+    BlinkingBlock = 1,
+    /// Steady block.
+    SteadyBlock = 2,
+    /// Blinking underline.
+    BlinkingUnderline = 3,
+    /// Steady underline.
+    SteadyUnderline = 4,
+    /// Blinking bar.
+    BlinkingBar = 5,
+    /// Steady bar.
+    SteadyBar = 6,
+}
+
+impl CursorShape {
+    /// The shape for a DECSCUSR parameter, or None if there is no such shape.
+    pub fn from_param(param: i32) -> Option<CursorShape> {
+        Some(match param {
+            0 => CursorShape::Default,
+            1 => CursorShape::BlinkingBlock,
+            2 => CursorShape::SteadyBlock,
+            3 => CursorShape::BlinkingUnderline,
+            4 => CursorShape::SteadyUnderline,
+            5 => CursorShape::BlinkingBar,
+            6 => CursorShape::SteadyBar,
+            _ => return None,
+        })
+    }
+}
+
+/// A selection OSC 52 can write to (mosh-rs, PLAN.md 9.22; upstream knows
+/// only `c`). xterm's cut buffers 0-7 are not kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Selection {
+    /// `c`, the clipboard; also what an empty selection means here.
+    Clipboard,
+    /// `p`, the primary selection.
+    Primary,
+    /// `q`, the secondary selection.
+    Secondary,
+    /// `s`, the selection the host terminal is configured to use.
+    Select,
+}
+
+impl Selection {
+    /// Every selection, in the order they are stored and sent.
+    pub const ALL: [Selection; 4] = [
+        Selection::Clipboard,
+        Selection::Primary,
+        Selection::Secondary,
+        Selection::Select,
+    ];
+
+    /// The selection's letter in OSC 52.
+    pub fn letter(self) -> char {
+        match self {
+            Selection::Clipboard => 'c',
+            Selection::Primary => 'p',
+            Selection::Secondary => 'q',
+            Selection::Select => 's',
+        }
+    }
+}
+
+/// What programs last wrote to one selection.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Copied {
+    /// The base64 text as received. Shared, because every saved state of the
+    /// screen holds a copy of the framebuffer.
+    data: Rc<title_type>,
+    /// How many times a program copied the text the selection already held.
+    /// Such a copy changes nothing else, but must reach the host terminal,
+    /// whose clipboard may hold something else by then.
+    repeats: u32,
+}
+
 /// Window title, icon name or clipboard, as code points.
 // Upstream name, kept so the port can be compared line by line.
 #[allow(non_camel_case_types)]
@@ -1216,8 +1305,8 @@ pub struct Framebuffer {
     icon_name: title_type,
     /// Window title (OSC 0/2).
     window_title: title_type,
-    /// Clipboard contents (OSC 52).
-    clipboard: title_type,
+    /// Selection contents (OSC 52), indexed by `Selection`.
+    copied: [Copied; Selection::ALL.len()],
     /// Number of BELs received.
     bell_count: u32,
     /// true if the window title has been set via an OSC
@@ -1252,7 +1341,7 @@ impl PartialEq for Framebuffer {
                 .zip(x.rows.iter())
                 .all(|(a, b)| Rc::ptr_eq(a, b)))
             && (self.window_title == x.window_title)
-            && (self.clipboard == x.clipboard)
+            && (self.copied == x.copied)
             && (self.bell_count == x.bell_count)
             && (self.ds == x.ds)
     }
@@ -1278,7 +1367,7 @@ impl Framebuffer {
             rows: vec![row; idx(s_height)],
             icon_name: Vec::new(),
             window_title: Vec::new(),
-            clipboard: Vec::new(),
+            copied: Default::default(),
             bell_count: 0,
             title_initialized: false,
             ds: DrawState::new(s_width, s_height),
@@ -1587,7 +1676,9 @@ impl Framebuffer {
         let row = self.newrow();
         self.rows = vec![row; idx(height)];
         self.window_title.clear();
-        self.clipboard.clear();
+        for copied in &mut self.copied {
+            copied.data = Rc::default();
+        }
         /* do not reset bell_count */
         self.saved_main = None; /* mosh-rs scrollback: back on the main screen */
     }
@@ -1621,9 +1712,31 @@ impl Framebuffer {
     pub fn set_window_title(&mut self, s: &title_type) {
         self.window_title = s.clone();
     }
-    /// Sets the clipboard contents.
-    pub fn set_clipboard(&mut self, s: &title_type) {
-        self.clipboard = s.clone();
+    /// A program wrote `data` (base64) to `selection`. Copying the same text
+    /// again counts as a repeat; an empty text or a query (`?`) does not, as
+    /// upstream forwards those only when they change the contents.
+    pub fn set_selection(&mut self, selection: Selection, data: Rc<title_type>) {
+        let copied = &mut self.copied[selection as usize];
+        if copied.data != data {
+            copied.data = data;
+        } else if !data.is_empty() && *data != [wchar_t::from(b'?')] {
+            copied.repeats = copied.repeats.wrapping_add(1);
+        }
+    }
+    /// The contents (base64) of `selection`.
+    pub fn get_selection(&self, selection: Selection) -> &title_type {
+        &self.copied[selection as usize].data
+    }
+    /// Per selection, in `Selection::ALL` order, how many times the text it
+    /// held was copied again.
+    pub fn selection_repeats(&self) -> [u32; Selection::ALL.len()] {
+        self.copied.each_ref().map(|c| c.repeats)
+    }
+    /// Client side: takes over the server's counts (`selection_repeats`).
+    pub fn set_selection_repeats(&mut self, repeats: [u32; Selection::ALL.len()]) {
+        for (copied, n) in self.copied.iter_mut().zip(repeats) {
+            copied.repeats = n;
+        }
     }
     /// The icon name.
     pub fn get_icon_name(&self) -> &title_type {
@@ -1635,7 +1748,7 @@ impl Framebuffer {
     }
     /// The clipboard contents.
     pub fn get_clipboard(&self) -> &title_type {
-        &self.clipboard
+        self.get_selection(Selection::Clipboard)
     }
 
     /// Prepends `s` to the window title (and the icon name, if they were equal).

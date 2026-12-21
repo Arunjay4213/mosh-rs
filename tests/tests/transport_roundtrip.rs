@@ -96,6 +96,7 @@ fn instruction_wire_format() {
                 echoack: None,
                 scrolledlines: None,
                 screenmode: None,
+                selectionrepeats: None,
             },
             host_buffers::Instruction {
                 hostbytes: None,
@@ -108,6 +109,7 @@ fn instruction_wire_format() {
                 }),
                 scrolledlines: None,
                 screenmode: None,
+                selectionrepeats: None,
             },
         ],
     };
@@ -121,10 +123,10 @@ fn instruction_wire_format() {
         host
     );
 
-    /* the same with an unknown field 11 inside an Instruction (fields 9 and
-    10 are the mosh-rs ScrolledLines and ScreenMode) and an unknown field 9
+    /* the same with an unknown field 12 inside an Instruction (fields 9 to 11
+    are mosh-rs's ScrolledLines, ScreenMode and SelectionRepeats) and an unknown field 9
     inside HostMessage */
-    let with_unknown = unhex("0a0a 1204 22026869 5a02 0102 0a0a 1a04 28503018 3a02 4005 4a01 ff");
+    let with_unknown = unhex("0a0a 1204 22026869 6202 0102 0a0a 1a04 28503018 3a02 4005 4a01 ff");
     assert_eq!(
         host_buffers::HostMessage::decode(with_unknown.as_slice()).unwrap(),
         host

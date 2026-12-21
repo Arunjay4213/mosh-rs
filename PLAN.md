@@ -335,6 +335,21 @@ The default client is `mosh-client` (`mosh-client.exe` on Windows) next to the l
     The motd paths are not changed: Termux patches upstream's `/run/motd.dynamic` and `/var/run/motd.dynamic` to `$PREFIX/run/...`, but nothing on Termux writes those files, so neither build prints them.
 
 Anything else that differs from upstream is a bug.
+21. Cursor shapes (DECSCUSR, `CSI Ps SP q`, Ps 0-6), which upstream ignores (upstream issue #352, PR #1355).
+    `DrawState::cursor_shape` holds the shape, is part of equality, and `new_frame` writes the sequence when it changes, before the size check.
+    `Default` (0) is the host terminal's own cursor: the initial state, and what a full terminal reset (RIS) returns to. DECSTR leaves the shape alone.
+    When the host's state is unknown (a repaint), a shape other than `Default` is written again and `Default` is not, so a cursor that the user's own shell set is not touched by a session that never asks for one.
+    The client writes `CSI 0 SP q` on exit, on suspend and from the panic hook when its screen shows another shape.
+    The sequence clears the pending wrap, as upstream does for every unknown sequence, so the screen contents stay identical to upstream's.
+    A mosh 1.4.0 client ignores the sequence and a 1.4.0 server never sends it, so the shape needs both ends of mosh-rs.
+    vt-check compares frames with the shape left out; everything else about the sequence is compared.
+22. Clipboard (OSC 52) beyond upstream, which accepts only the selection `c` and cuts the sequence at 16 KiB (upstream PRs #1054 and #1104).
+    - An empty selection, which tmux sends, means `c`. `p`, `q` and `s` are stored and sent separately, so a program that writes `c` and `p` at once loses neither. A list such as `pc` writes each one. xterm's cut buffers `0`-`7` are skipped; any other letter makes the sequence invalid, and it is ignored.
+    - The limit is 32 KiB (about 24 KB of text), and a longer copy is dropped whole instead of cut. The other OSC strings keep upstream's 16 KiB. Reason for 32 KiB: SSP delivers states, so every later frame waits until the copy has arrived whole. Measured through `udp-impair` with 100 ms each way, 5 seeds: at 30% loss 32 KB took 2.7-7.6 s, 48 KB up to more than 60 s, 64 KB 20 s to more than 60 s; at 10% loss 32 KB took up to 1.4 s.
+    - To a client, a `c` copy that upstream's client would cut (over 16 KiB) is sent without a selection (`52;;`). A 1.4.0 client ignores that form, so its user keeps the old clipboard instead of getting a cut one; ours reads it as `c`. The client always writes `52;c;` to the host terminal.
+    - Copying the text a selection already holds reaches the host again, because its clipboard may hold something else by then. The framebuffer counts such repeats per selection, and the diff carries the counts in a new `HostBuffers::Instruction` field 11, `SelectionRepeats { repeated uint32 count = 1; }` (order `c`, `p`, `q`, `s`), only when they change. Counts and not another OSC 52 in the host bytes, because a diff can cover several copies and be sent again after loss: with counts the client neither misses nor invents a copy. Old clients skip the unknown field, and empty copies and queries are not counted.
+    - Queries (`?`): upstream forwards `52;c;?` to the host terminal, and so does this port. No other form of query is accepted.
+    - vt-check skips the OSC 52 forms upstream ignores (all but `52;c;`), so everything else is still compared.
 
 ## 10. Phases, agents, gates
 

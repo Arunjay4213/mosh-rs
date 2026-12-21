@@ -33,8 +33,31 @@
 
 use std::io::{Read, Write};
 
-use mosh_terminal::{Actions, Display, Emulator, Resize, UTF8Parser};
+use mosh_terminal::{
+    ActionType, Actions, CursorShape, Display, Emulator, Framebuffer, Resize, UTF8Parser,
+};
 use mosh_tests::dump::{dump, hex};
+
+/// The OSC 52 forms that mosh-rs accepts and upstream ignores (PLAN.md 9.22):
+/// every one but `52;c;`. They are skipped, so that the rest of the input is
+/// compared with upstream's.
+fn ignored_by_upstream(osc: &[u32]) -> bool {
+    let is = |prefix: &str| {
+        osc.iter()
+            .copied()
+            .take(prefix.len())
+            .eq(prefix.bytes().map(u32::from))
+    };
+    is("52;") && !is("52;c;")
+}
+
+/// `emu`'s framebuffer without its cursor shape: upstream ignores cursor
+/// shapes (PLAN.md 9.21), so its frames never contain one.
+fn screen(emu: &Emulator) -> Framebuffer {
+    let mut fb = emu.get_fb().clone();
+    fb.ds.cursor_shape = CursorShape::Default;
+    fb
+}
 
 /// Feed bytes exactly as Terminal::Complete::act does.
 fn feed(parser: &mut UTF8Parser, emu: &mut Emulator, s: &[u8], to_host: &mut Vec<u8>) {
@@ -42,6 +65,9 @@ fn feed(parser: &mut UTF8Parser, emu: &mut Emulator, s: &[u8], to_host: &mut Vec
     for &c in s {
         parser.input(c, &mut actions);
         for act in actions.iter() {
+            if act.kind == ActionType::OSC_End && ignored_by_upstream(emu.get_OSC_string()) {
+                continue;
+            }
             act.act_on_terminal(emu);
         }
         actions.clear();
@@ -118,11 +144,11 @@ fn do_frame_resize(
     let mut parser = UTF8Parser::new();
     let mut to_host = Vec::new();
     feed(&mut parser, &mut emu, oldb, &mut to_host);
-    let last = emu.get_fb().clone();
+    let last = screen(&emu);
     Resize::new(w2, h2).act_on_terminal(&mut emu);
     feed(&mut parser, &mut emu, newb, &mut to_host);
     let display = Display::new(false);
-    display.new_frame(initialized, &last, emu.get_fb())
+    display.new_frame(initialized, &last, &screen(&emu))
 }
 
 fn do_frame(w: usize, h: usize, oldb: &[u8], newb: &[u8], initialized: bool) -> String {
@@ -130,10 +156,10 @@ fn do_frame(w: usize, h: usize, oldb: &[u8], newb: &[u8], initialized: bool) -> 
     let mut parser = UTF8Parser::new();
     let mut to_host = Vec::new();
     feed(&mut parser, &mut emu, oldb, &mut to_host);
-    let last = emu.get_fb().clone();
+    let last = screen(&emu);
     feed(&mut parser, &mut emu, newb, &mut to_host);
     let display = Display::new(false);
-    display.new_frame(initialized, &last, emu.get_fb())
+    display.new_frame(initialized, &last, &screen(&emu))
 }
 
 fn die(msg: &str) -> ! {

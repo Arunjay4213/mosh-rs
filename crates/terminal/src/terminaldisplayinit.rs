@@ -40,7 +40,7 @@
 //! `src/terminal/terminaldisplayinit.cc`, with the generated `terminfo` table in
 //! place of runtime terminfo (PLAN.md 9.6).
 
-use crate::terminaldisplay::Display;
+use crate::terminaldisplay::{Display, Reader};
 use crate::terminfo::{lookup, TermCaps};
 
 /// The terminfo answers for `term_type`: its own entry, or xterm's when it is
@@ -78,6 +78,11 @@ impl Display {
             smcup: None,
             rmcup: None,
             host_history: false,
+            reader: if use_environment {
+                Reader::HostTerminal
+            } else {
+                Reader::Client
+            },
         };
 
         if use_environment {
