@@ -190,6 +190,26 @@ impl Packet {
     }
 }
 
+/// mosh-rs relay (PLAN.md 13.2): the way a client's datagram travels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// Straight to the server's address.
+    Udp,
+    /// Through the relay (the client's bridge, ssh, `mosh-server relay`).
+    Relay,
+}
+
+/// mosh-rs relay (PLAN.md 13.2): where a client sends its datagrams.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Route {
+    /// To the server's address, as upstream.
+    Udp,
+    /// To the relay (nowhere while none is attached).
+    Relay,
+    /// The same ciphertext both ways: the UDP copy asks whether UDP works.
+    Both,
+}
+
 /// The encrypted UDP connection: sockets, port hopping, roaming, and RTT estimation (`Network::Connection`).
 pub struct Connection {
     socks: VecDeque<UdpSocket>,
@@ -218,6 +238,12 @@ pub struct Connection {
 
     /* Error from send()/sendto(). */
     send_error: String,
+
+    /* mosh-rs relay (PLAN.md 13.2), client only: the socket connected to the
+    bridge, where to send, and how and when the newest datagram arrived */
+    relay: Option<UdpSocket>,
+    route: Route,
+    last_way: Way,
 }
 
 impl Connection {
@@ -293,6 +319,9 @@ impl Connection {
             srtt: 1000.0,
             rttvar: 500.0,
             send_error: String::new(),
+            relay: None,
+            route: Route::Udp,
+            last_way: Way::Udp,
         }
     }
 
@@ -450,7 +479,9 @@ impl Connection {
         )
     }
 
-    fn hop_port(&mut self) -> Result<(), NetworkError> {
+    /// Client: send from a new local port from now on. Upstream does this by
+    /// itself in `send`; a mosh-rs UDP probe does it too.
+    pub fn hop_port(&mut self) -> Result<(), NetworkError> {
         assert!(!self.server);
 
         self.setup();
@@ -495,8 +526,23 @@ impl Connection {
 
         let p = self.session.encrypt(&px.to_message())?;
 
+        if self.route != Route::Udp {
+            /* mosh-rs relay: a failure means that the bridge is gone, which
+            the client's path state learns from the bridge itself */
+            if let Some(relay) = &self.relay {
+                let _ = relay.send(&p);
+            }
+        }
+        if self.route == Route::Relay {
+            return Ok(());
+        }
+
         let remote_addr = self.remote_addr.expect("has_remote_addr");
         let sent = self.sock().send_to(&p, remote_addr);
+        if self.route == Route::Both {
+            /* a failed probe is not an error to show */
+            return Ok(());
+        }
         let failed_errno = match sent {
             Ok(n) if n == p.len() => None,
             Ok(_) => Some(last_errno()),
@@ -533,22 +579,33 @@ impl Connection {
         assert!(!self.socks.is_empty());
         for i in 0..self.socks.len() {
             /* a would-block result (EAGAIN/EWOULDBLOCK) moves on to the next socket */
-            if let Some(payload) = self.recv_one(i)? {
+            let received = sys::recv_raw(&self.socks[i], Session::RECEIVE_MTU)?;
+            if let Some(payload) = self.recv_one(received, Way::Udp)? {
                 /* succeeded */
                 self.prune_sockets();
+                return Ok(payload);
+            }
+        }
+        if let Some(relay) = &self.relay {
+            /* an error means that the bridge is gone, as in send() */
+            let received = sys::recv_raw(relay, Session::RECEIVE_MTU).unwrap_or(None);
+            if let Some(payload) = self.recv_one(received, Way::Relay)? {
                 return Ok(payload);
             }
         }
         Err(NetworkError::new("No packet received", 0).into())
     }
 
-    /// Returns `Ok(None)` where upstream's `recv_one` throws EAGAIN/EWOULDBLOCK.
-    fn recv_one(&mut self, sock_index: usize) -> Result<Option<Vec<u8>>, Error> {
-        let (msg_payload, packet_remote_addr, congestion_experienced) =
-            match sys::recv_raw(&self.socks[sock_index], Session::RECEIVE_MTU)? {
-                None => return Ok(None),
-                Some(r) => r,
-            };
+    /// Upstream's `recv_one` after its `recvmsg`. `None`, in and out, is where
+    /// upstream throws EAGAIN/EWOULDBLOCK.
+    fn recv_one(
+        &mut self,
+        received: Option<(Vec<u8>, SocketAddr, bool)>,
+        way: Way,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        let Some((msg_payload, packet_remote_addr, congestion_experienced)) = received else {
+            return Ok(None);
+        };
 
         let p = Packet::from_message(&self.session.decrypt(&msg_payload)?)?;
 
@@ -614,6 +671,7 @@ impl Connection {
         /* auto-adjust to remote host */
         self.has_remote_addr = true;
         self.last_heard = timestamp();
+        self.last_way = way;
 
         if self.server /* only client can roam */ && self.remote_addr != Some(packet_remote_addr) {
             self.remote_addr = Some(packet_remote_addr);
@@ -626,9 +684,30 @@ impl Connection {
         Ok(Some(p.payload))
     }
 
-    /// Socket handles to poll for input, oldest first.
+    /// Socket handles to poll for input, oldest first (the relay's last).
     pub fn fds(&self) -> Vec<SocketHandle> {
-        self.socks.iter().map(sys::socket_handle).collect()
+        self.socks
+            .iter()
+            .chain(&self.relay)
+            .map(sys::socket_handle)
+            .collect()
+    }
+
+    /// mosh-rs relay: attach the socket connected to the relay's bridge, or
+    /// detach it.
+    pub fn set_relay(&mut self, relay: Option<UdpSocket>) {
+        self.relay = relay;
+    }
+
+    /// mosh-rs relay: where to send from now on.
+    pub fn set_route(&mut self, route: Route) {
+        self.route = route;
+    }
+
+    /// mosh-rs relay: when the newest datagram (by sequence number) arrived,
+    /// and which way. The time is `u64::MAX` before the first one.
+    pub fn get_last_heard(&self) -> (u64, Way) {
+        (self.last_heard, self.last_way)
     }
 
     /// Current application datagram MTU.

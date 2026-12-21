@@ -41,6 +41,8 @@
 //! hosts with IPv4 and IPv6 addresses.
 
 use mosh_platform::{errln, errp, outp};
+mod relay;
+
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
@@ -106,6 +108,12 @@ fn usage(argv0: &str) -> String {
         --scrollback         keep the session's output in this terminal's
                                 scrollback (needs a mosh-rs server)
 
+        --relay=auto         run over ssh when the network blocks UDP [default]
+        --relay=always       run over ssh, without UDP
+        --relay=never        use UDP only
+        --relay-server=COMMAND  mosh-rs server on remote machine that carries
+                                the session over ssh (default: --server's)
+
         --local              run mosh-server locally without using ssh
 
         --experimental-remote-ip=(local|remote|proxy)  select the method for
@@ -148,7 +156,7 @@ fn predict_check(argv0: &str, predict: &str, env_set: bool) {
 
 /// Text::ParseWords::shellwords: split on whitespace, honoring single
 /// quotes, double quotes and backslash escapes.
-fn shellwords(line: &str) -> Vec<String> {
+pub(crate) fn shellwords(line: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut word = String::new();
     let mut in_word = false;
@@ -411,6 +419,10 @@ fn fake_proxy(argv0: &str, family: &str, host: &str, port: &str) -> ! {
         );
     };
 
+    /* mosh-rs relay (PLAN.md 13.2): a keystroke must not wait for the
+    acknowledgement of the last one */
+    let _ = sock.set_nodelay(true);
+
     /* Act like netcat */
     let socket_to_stdout = match sock.try_clone() {
         Ok(mut from) => std::thread::spawn(move || {
@@ -465,7 +477,8 @@ enum Spec {
 }
 
 /// mosh.pl lines 155-174 in order (names and aliases, lowercase), plus
-/// `--scrollback` (mosh-rs only, PLAN section 6).
+/// `--scrollback` (mosh-rs only, PLAN section 6), `--relay` and
+/// `--relay-server` (mosh-rs only, PLAN section 13.2).
 const OPTIONS: &[(&[&str], Spec)] = &[
     (&["client"], Spec::Value),
     (&["server"], Spec::Value),
@@ -488,6 +501,8 @@ const OPTIONS: &[(&[&str], Spec)] = &[
     (&["bind-server"], Spec::Value),
     (&["experimental-remote-ip"], Spec::Value),
     (&["scrollback"], Spec::Flag),
+    (&["relay"], Spec::Value),
+    (&["relay-server"], Spec::Value),
 ];
 
 /// One option from the command line: the first name of its spec, whether
@@ -621,6 +636,8 @@ pub fn main() -> ! {
     let mut version = false;
     let mut fake_proxy_opt: Option<bool> = None;
     let mut scrollback = false;
+    let mut relay_mode: Option<String> = None;
+    let mut relay_server: Option<String> = None;
 
     let Some((opts, mut positional)) = get_options(&cmdline) else {
         die(&usage(&argv0), DIE);
@@ -648,6 +665,8 @@ pub fn main() -> ! {
             "bind-server" => bind_ip = Some(opt.value),
             "experimental-remote-ip" => use_remote_ip = opt.value,
             "scrollback" => scrollback = true,
+            "relay" => relay_mode = Some(opt.value),
+            "relay-server" => relay_server = Some(opt.value),
             other => unreachable!("option {other} is in OPTIONS but not handled"),
         }
     }
@@ -674,6 +693,16 @@ pub fn main() -> ! {
             Err(_) => "adaptive".to_string(),
         },
     };
+
+    /* mosh-rs relay (PLAN.md 13.2): the option, else the environment */
+    let relay_env = std::env::var("MOSH_RELAY").ok().filter(|m| !m.is_empty());
+    let relay_mode = relay_mode
+        .or(relay_env)
+        .unwrap_or_else(|| "auto".to_string());
+    if !relay::is_mode(&relay_mode) {
+        errp!("{argv0}: Unknown relay mode \"{relay_mode}\" (use auto, always or never).\n\n");
+        die(&usage(&argv0), DIE);
+    }
 
     if !["local", "remote", "proxy"].contains(&use_remote_ip.as_str()) {
         // mosh.pl line 196; Perl's " at SCRIPT line N." suffix is not copied.
@@ -793,6 +822,8 @@ pub fn main() -> ! {
 
     /* Lines the child prints before anything ssh prints. */
     let mut first_lines: Vec<Vec<u8>> = Vec::new();
+    /* mosh-rs relay: what the relay's ssh needs from the first one */
+    let mut relay_proxy: Option<(String, Option<String>)> = None;
     let mut cmd;
     if localhost {
         cmd = Command::new("sh");
@@ -847,9 +878,20 @@ pub fn main() -> ! {
                 .map(|a| process::proxy_command_quote(a))
                 .collect::<Vec<_>>()
                 .join(" ");
-            cmd.args(["-S", "none", "-o"]).arg(format!(
-                "ProxyCommand={quoted_proxy_command} --fake-proxy -- %h %p"
-            ));
+            /* mosh-rs relay: keep this connection open for a moment */
+            let control = if relay_mode == "never" {
+                None
+            } else {
+                relay::control_socket()
+            };
+            cmd.args(["-S", control.as_deref().unwrap_or("none"), "-o"])
+                .arg(format!(
+                    "ProxyCommand={quoted_proxy_command} --fake-proxy -- %h %p"
+                ));
+            if control.is_some() {
+                cmd.args(relay::keep_open_options());
+            }
+            relay_proxy = Some((quoted_proxy_command, control));
         }
         cmd.arg(&userhost)
             .arg("--")
@@ -970,6 +1012,25 @@ pub fn main() -> ! {
     /* mosh-rs scrollback (PLAN.md 6.4): the client asks the server for history */
     if scrollback {
         client_cmd.env("MOSH_SCROLLBACK", "1");
+    }
+    /* mosh-rs relay (PLAN.md 13.2): how the client can use ssh instead of UDP */
+    client_cmd
+        .env_remove("MOSH_RELAY")
+        .env_remove("MOSH_RELAY_SSH");
+    if relay_mode != "never" && !localhost {
+        let reach = match &relay_proxy {
+            Some((command, control)) => relay::Reach::Proxy {
+                command,
+                ip: &ip,
+                control: control.as_deref(),
+            },
+            None => relay::Reach::Direct,
+        };
+        let relay_server = relay_server.as_ref().unwrap_or(&server);
+        client_cmd.env("MOSH_RELAY", &relay_mode).env(
+            "MOSH_RELAY_SSH",
+            relay::ssh_commands(&ssh, &reach, &userhost, relay_server, &port),
+        );
     }
     let err = process::exec(&mut client_cmd);
     die(&format!("{argv0}: Cannot exec {client}: {err}\n"), DIE);

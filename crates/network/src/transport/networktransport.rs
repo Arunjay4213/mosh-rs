@@ -312,6 +312,23 @@ impl<MyState: State, RemoteState: State> Transport<MyState, RemoteState> {
         self.sender.shutdown_ack_timed_out()
     }
 
+    /// mosh-rs relay (PLAN.md 13.2): the network connection, whose relay and
+    /// route the client's path state sets.
+    pub fn get_connection(&mut self) -> &mut Connection {
+        &mut self.connection
+    }
+
+    /// mosh-rs relay: the next `tick` sends the current state, or an empty
+    /// ack, whatever the timers say.
+    pub fn send_now(&mut self) {
+        self.sender.send_now();
+    }
+
+    /// mosh-rs relay: whether the peer has yet to acknowledge the current state.
+    pub fn has_unacked_data(&self) -> bool {
+        self.sender.has_unacked_data()
+    }
+
     /// Whether a peer address is known.
     pub fn has_remote_addr(&self) -> bool {
         self.connection.get_has_remote_addr()
