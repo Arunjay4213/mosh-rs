@@ -56,6 +56,37 @@ the helper no entry is written.
 
 \fBmosh-server\fP exits when the client terminates the connection.
 
+.SH COMMANDS FOR RUNNING SESSIONS
+These are normally run by \fBmosh \-\-ls\fP and \fBmosh \-\-attach\fP.
+(mosh-rs only.)
+
+.TP
+.B mosh-server ls \fR[\fB\-\-width \fICOLUMNS\fR]
+List this user's sessions: number, state, size, when it started, when it
+was last active, and title.  The state is \fIattached\fP until the
+client has been silent for 30 seconds, then \fIdetached\fP.
+
+.TP
+.B mosh-server attach \fR[\fISESSION\fR] [\fB\-s\fR] [\fB\-i \fIIP\fR] [\fB\-p \fIPORT\fR[:\fIPORT2\fR]]
+Print a new port and key for a running session, by default the one typed
+into last.  When a client connects there, the client the session had
+before is ended and its key stops working.  Other options of "new" are
+accepted and ignored, so a mosh without \fB\-\-attach\fP can use
+.nf
+$ mosh \-\-server='mosh-server attach 2' host
+.fi
+
+.PP
+A session is found through a socket in \fI/tmp/mosh-rs-UID\fP, a
+directory only its user can use.
+
+On a system where logind has \fBKillUserProcesses=yes\fP, every session
+ends when its user logs out.  To keep them, run \fBloginctl
+enable-linger\fP once and start sessions with
+.nf
+$ mosh \-\-server='systemd-run \-\-user \-\-scope \-q mosh-server' host
+.fi
+
 .SH OPTIONS
 
 The argument "new" must be first on the command line to use
@@ -121,6 +152,13 @@ indefinitely for a client to reappear.  This variable is somewhat
 similar to the \fBTMOUT\fP variable found in many Bourne shells.
 However, it is not a login-session inactivity timeout; it only applies
 to network connectivity.
+
+.TP
+.B MOSH_SERVER_SOCKET_DIR
+Directory for the sockets of sessions, instead of
+\fI/tmp/mosh-rs-UID\fP.  It must belong to the user and be closed to
+others (mode 700).  \fBmosh-server ls\fP and \fBattach\fP need the
+same value.  (mosh-rs only.)
 
 .TP
 .B MOSH_SERVER_SIGNAL_TMOUT

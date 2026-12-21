@@ -247,6 +247,20 @@ notice and falls back to the alternate screen.  Without
 \fB\-\-scrollback\fP the session keeps no local history.
 
 .TP
+.B \-\-ls
+List your running sessions on the host (mosh-rs only).
+
+.TP
+.B \-\-attach
+Go on with a session that is already running on the host, instead of
+starting one (mosh-rs only).  Without a number it is the session you
+typed into last; \fBmosh \-\-attach host 2\fP takes number 2 from
+\fBmosh \-\-ls host\fP.  The client that had the session before ends.
+A session runs until its program ends or its client quits, so it is
+still there after its client was killed, its computer was restarted or
+its battery ran out.
+
+.TP
 .B \-\-local
 Invoke \fBmosh-server\fP locally, without using \fBssh\fP.  This
 option requires the \fBhost\fP argument to be a local, numeric

@@ -455,7 +455,8 @@ Names: the lowest free number from 1, so there is nothing to choose and little t
 Without a number, `attach` takes the session that was typed into last.
 
 The socket is `/tmp/mosh-rs-UID/NUMBER`, as tmux does it.
-- `XDG_RUNTIME_DIR` does not work: logind deletes it at the last logout, while the session lives on. A home directory may be shared between hosts or closed at logout.
+- `/tmp` is there on every system, for every kind of login. `XDG_RUNTIME_DIR` exists only with systemd logins (not on macOS, the BSDs, Alpine or in most containers), and a home directory may be shared between hosts or closed at logout.
+  logind does not delete `XDG_RUNTIME_DIR` under a running session, as was assumed: mosh-server stays in the login's scope and the user stays in state "closing" (systemd 255, 75 s after the last logout).
 - systemd-tmpfiles, which empties `/tmp` by age, skips a socket that is in use, and so its directory.
 - `MOSH_SERVER_SOCKET_DIR` names another directory; it gets the same checks.
 - Creating, numbering and removing sockets is done under `flock` on the directory, so a socket that refuses connections there is really dead and is removed (by `ls`, `attach` and new sessions).
@@ -471,16 +472,24 @@ Without such a client nothing is kept, because capturing changes the alternate s
 How long a detached session lives: until its program ends, as upstream, because ending it would lose the work this feature is meant to save.
 `MOSH_SERVER_NETWORK_TMOUT`, `MOSH_SERVER_SIGNAL_TMOUT` and SIGUSR1 count from the last client, whichever it was.
 A client that quits (`Ctrl-^ .`) or is closed (SIGHUP) still ends the session, as upstream.
-With logind's `KillUserProcesses=yes` (off in Debian, Ubuntu and Fedora) every session dies at logout, attached or not; upstream has the same problem.
-The answer is lingering plus a scope of its own: `loginctl enable-linger`, then `mosh --server='systemd-run --user --scope mosh-server' HOST`.
+With logind's `KillUserProcesses=yes` every session dies at logout, attached or not; upstream has the same problem.
+It is off in Ubuntu 24.04 but on in systemd's own defaults.
+The answer is lingering plus a scope of its own: `loginctl enable-linger`, then `mosh --server='systemd-run --user --scope -q mosh-server' HOST`; the scope alone is not enough.
+Measured in an Ubuntu 24.04 container, all logins closed and the client killed: default, the session and its socket survive; `KillUserProcesses=yes`, gone; with the scope but no lingering, gone; with both, survives.
 
 Attacks considered:
 - Another user connects: the directory is 0700 and owned by the user, and both ends check the other's uid (`SO_PEERCRED`, `getpeereid`).
 - A planted directory, symlink or loose mode: the directory is opened with `O_NOFOLLOW` and its owner and mode are checked on that descriptor. Another user can then only prevent listing, not read anything.
 - A path as the session (`../x`): only digits are accepted.
 - Old packets replayed after an attach: a new key and socket; the old endpoint never passes input on.
+- Requests that are garbage, or connections that say nothing: one read, at most 200 ms, then dropped.
 - A nonce used twice: every key is new, and the sequence counter runs on through the process.
 - A program sets a title with control characters: they are removed by the session and again by the launcher, with bidirectional overrides, and the length is bounded.
 - Keys: only on the socket and in the `MOSH CONNECT` line, never in arguments, `ls` or messages.
 
-Limit: an attach needs a UDP port other than the one the current client uses, so a fixed `-p PORT` needs a range of two or more.
+Limits:
+- An attach needs a UDP port other than the one the current client uses, so a fixed `-p PORT` needs a range of two or more.
+- TERM and the locale were given to the program when it started; the new client's are ignored.
+- If somebody empties `/tmp`, sessions already running can no longer be listed.
+
+Tests: `tests/tests/attach.rs`.
