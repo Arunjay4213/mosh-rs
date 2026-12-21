@@ -334,6 +334,9 @@ The default client is `mosh-client` (`mosh-client.exe` on Windows) next to the l
     utmp: Android keeps no utmp records and bionic before API 26 has no `getutxent`, so there is no detached-session warning and no utempter helper is run (item 2 is Linux only).
     The motd paths are not changed: Termux patches upstream's `/run/motd.dynamic` and `/var/run/motd.dynamic` to `$PREFIX/run/...`, but nothing on Termux writes those files, so neither build prints them.
 
+22. A running session can be listed and attached to from another client (section 13.1, mosh-rs only): `mosh-server ls` and `mosh-server attach`, `mosh --ls` and `mosh --attach`, a per-user control socket, and `HostBuffers::Instruction` field 13, which only a client that was replaced ever receives.
+    `--ls` makes the abbreviation `--l` of `--local` ambiguous.
+
 Anything else that differs from upstream is a bug.
 
 ## 10. Phases, agents, gates
@@ -409,3 +412,75 @@ Not yet done: public repo, tag v0.1.0.
 ## 12. Deferred
 
 X forwarding, port forwarding, SOCKS (mosh never had them), IPv6 beyond what the interop matrix exercises, `--bind-server=IP`, Windows server.
+
+## 13. v0.2
+
+### 13.1 Attaching to a running session
+
+`mosh --ls HOST` lists the user's sessions on HOST, and `mosh --attach HOST [SESSION]` moves one of them to this terminal.
+The code is `crates/mosh/src/server/session.rs` (inside the session), `crates/mosh/src/server/attach.rs` (the two commands on the host), `crates/mosh/src/launcher/sessions.rs` and `crates/platform/src/control.rs`.
+
+Why it needs no protocol change: a client knows only an address, a port and a key, all from the `MOSH CONNECT` line.
+`mosh-server attach`, run over ssh, asks the session process for a new endpoint (a new socket, a new random key, a `Transport` that starts at state 0) and prints that line.
+The first diff from state 0 holds the whole screen, so a stock 1.4 client attaches too: `mosh --server='mosh-server attach 2' HOST`, where the parser takes the `new -c 256 -s -l ...` that mosh.pl appends.
+This was tried first with a throwaway patch and the apt client on a vim session: same screen, attributes, title and mouse modes, and typing worked.
+
+Syntax: options, not `mosh ls HOST`.
+In mosh's grammar the first word is the host and the rest is a command, so `mosh ls top` already means "run top on the host called ls", and no test on the words can tell the two apart.
+After `--attach`, the word after the host is the session.
+The launcher sends `mosh-server ls --width N`, because a server without `ls` would take a lone `ls` as an address to bind and start a session; with two more arguments it prints its usage and exits.
+
+States of a session (`SessionState`), each change being one named method:
+
+| State | Meaning | Leaves by |
+|---|---|---|
+| `Serving(NotYet)` | started, no client has spoken (upstream's 60 s limit applies here only) | `observe_client` |
+| `Serving(Attached)` | a client was heard within 30 s, upstream's limit for its utmp record | `observe_client`, `offer`, `end` |
+| `Serving(Detached)` | the client has been silent for longer | the same |
+| `Replacing(contact, offer)` | an endpoint was handed out and nobody has used it yet; the old client is still served | `take_over`, `withdraw_offer` (60 s), `offer` (a newer one), `end` |
+| `Ended` | the program ended or the server was told to stop; not listed, takes no requests | nothing |
+
+- The switch happens when the new client's first state arrives, not at the request. If its UDP is blocked, the old client keeps working.
+- The new client begins at state 0 on both sides: the echo ack and input history are cleared, and the server's state 0 is a blank 1x1 screen, so the first frame always carries the size and a full repaint.
+  The bell count and the clipboard are cleared too, or an attach would ring an old bell and overwrite the new device's clipboard with old text.
+- Two attaches at once: the newer request wins, and the client of the older one is told so.
+
+The old client gets a last state with `SessionInfo { opened_elsewhere }` (`HostBuffers::Instruction` field 13) and upstream's shutdown.
+Ours prints why it ended; a stock one ignores the field and prints `[mosh is exiting.]`.
+Its endpoint takes no input and shows no newer screen from that moment.
+A client that was asleep is the usual case (a closed laptop), so up to 4 old endpoints stay until their client has heard; they send nothing while it is silent.
+`ClientCapabilities` field 4, reserved for this work, is not needed.
+
+Names: the lowest free number from 1, so there is nothing to choose and little to type.
+Without a number, `attach` takes the session that was typed into last.
+
+The socket is `/tmp/mosh-rs-UID/NUMBER`, as tmux does it.
+- `XDG_RUNTIME_DIR` does not work: logind deletes it at the last logout, while the session lives on. A home directory may be shared between hosts or closed at logout.
+- systemd-tmpfiles, which empties `/tmp` by age, skips a socket that is in use, and so its directory.
+- `MOSH_SERVER_SOCKET_DIR` names another directory; it gets the same checks.
+- Creating, numbering and removing sockets is done under `flock` on the directory, so a socket that refuses connections there is really dead and is removed (by `ls`, `attach` and new sessions).
+- If the directory is not safe or cannot be made, the session starts as before and says that it cannot be attached to.
+
+The request is one line, `list` or `attach ADDRESS PORTS` (`-` for none), and the answer is `ok` or `error TEXT` with one `name=value` per line; unknown names are ignored, because a session may be older than the command that asks.
+The session reads a request once and waits at most 200 ms for it, so nobody can hold it up.
+
+History: a session that has had a `--scrollback` client keeps the last 1 MiB of delivered lines (within `--scrollback N`).
+A new client that asks for scrollback gets them, and everything not yet delivered, as new lines numbered from 1.
+Without such a client nothing is kept, because capturing changes the alternate screen (section 6.2).
+
+How long a detached session lives: until its program ends, as upstream, because ending it would lose the work this feature is meant to save.
+`MOSH_SERVER_NETWORK_TMOUT`, `MOSH_SERVER_SIGNAL_TMOUT` and SIGUSR1 count from the last client, whichever it was.
+A client that quits (`Ctrl-^ .`) or is closed (SIGHUP) still ends the session, as upstream.
+With logind's `KillUserProcesses=yes` (off in Debian, Ubuntu and Fedora) every session dies at logout, attached or not; upstream has the same problem.
+The answer is lingering plus a scope of its own: `loginctl enable-linger`, then `mosh --server='systemd-run --user --scope mosh-server' HOST`.
+
+Attacks considered:
+- Another user connects: the directory is 0700 and owned by the user, and both ends check the other's uid (`SO_PEERCRED`, `getpeereid`).
+- A planted directory, symlink or loose mode: the directory is opened with `O_NOFOLLOW` and its owner and mode are checked on that descriptor. Another user can then only prevent listing, not read anything.
+- A path as the session (`../x`): only digits are accepted.
+- Old packets replayed after an attach: a new key and socket; the old endpoint never passes input on.
+- A nonce used twice: every key is new, and the sequence counter runs on through the process.
+- A program sets a title with control characters: they are removed by the session and again by the launcher, with bidirectional overrides, and the length is bounded.
+- Keys: only on the socket and in the `MOSH CONNECT` line, never in arguments, `ls` or messages.
+
+Limit: an attach needs a UDP port other than the one the current client uses, so a fixed `-p PORT` needs a range of two or more.
