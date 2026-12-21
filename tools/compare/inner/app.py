@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """The program a user "types into" on the server during a comparison run.
 
-Row 24 is an input line, row 23 shows an acknowledgement, rows 1-22 scroll
-output when --flood is given. For key number n it
+It keeps an input line at the bottom of the screen and, with --flood, prints
+lines above it that scroll off the top into the terminal's history, the way
+a build tool or a coding agent does. For key number n the input line gets
 
-  * draws the letter on the input line, the one thing local echo can predict;
-  * draws a glyph that stands for n on row 23, which no client can predict.
+  * the letter, the one thing local echo can predict;
+  * at its start, a symbol that stands for n, which no client can predict.
 
 So the client side can tell "the user saw the letter" from "the server's
-answer arrived" for the same key. Every key is also logged with the time it
-arrived, to check afterwards that none was lost, doubled or reordered.
+answer arrived" for the same key. Every key is also logged, to check
+afterwards that none was lost, doubled or reordered.
 """
 import argparse, os, random, select, sys, termios, time, tty
 
@@ -37,8 +38,9 @@ def main():
     old = termios.tcgetattr(0)
     tty.setraw(0)
     os.set_blocking(1, False)
-    out = bytearray(("\x1b[2J\x1b[1;22r\x1b[23;1H%s\x1b[24;1H" % START).encode())
-    n, col, line, t0, printed = 0, 1, 0, time.monotonic(), 0
+    out = bytearray(("\x1b[2J\x1b[24;1H%s " % START).encode())
+    n, typed, line, t0, printed = 0, "", 0, time.monotonic(), 0
+    mark = START
     next_tick, ticks = 0, 0
     rng = random.Random(1)
     quiet = True  # no output until the first key, so the start is the same for all
@@ -51,17 +53,17 @@ def main():
                     printed += due - a.flood
                     due = a.flood
                 if due >= 100:
-                    chunk = bytearray(b"\x1b[22;1H")
+                    chunk = bytearray(b"\r\x1b[K")
                     while due > 0 and len(chunk) < 16384:
                         line += 1
-                        s = b"\r\n" + log_line(line, rng)
+                        s = log_line(line, rng) + b"\r\n"
                         chunk += s
                         due -= len(s)
                         printed += len(s)
-                    out += chunk + b"\x1b[24;%dH" % col
+                    out += chunk + f"{mark} {typed}".encode()
             if a.tick and now >= next_tick:
                 next_tick, ticks = now + 0.1, ticks + 1
-                out += ("\x1b[22;1H%s\x1b[24;%dH" % (chr(TICK + ticks % TICKS), col)).encode()
+                out += ("\x1b[22;1H%s\x1b[24;%dH" % (chr(TICK + ticks % TICKS), len(typed) + 3)).encode()
             wait = 0.005 if a.flood else max(0, next_tick - now) if a.tick else None
             r, w, _ = select.select([0], [1] if out else [], [], wait)
             if r:
@@ -75,13 +77,13 @@ def main():
                     log.write("%.6f %d\n" % (time.monotonic(), c))
                     if quiet:
                         quiet, t0 = False, time.monotonic()
+                    mark = chr(BASE + n % SPAN)
                     if c == 13:
-                        col = 1
-                        out += b"\x1b[24;1H\x1b[K"
+                        typed = ""
+                        out += f"\r\x1b[K{mark} ".encode()
                     else:
-                        out += b"\x1b[24;%dH%c" % (col, c)
-                        col += 1
-                    out += ("\x1b[23;1H%s\x1b[24;%dH" % (chr(BASE + n % SPAN), col)).encode()
+                        typed += chr(c)
+                        out += f"{chr(c)}\r{mark}\x1b[24;{len(typed) + 3}H".encode()
             if w or r:
                 try:
                     del out[: os.write(1, out[:65536])]
@@ -89,7 +91,7 @@ def main():
                     pass
     finally:
         os.set_blocking(1, True)
-        sys.stdout.write("\x1b[r\x1b[2J\x1b[H")
+        sys.stdout.write("\x1b[2J\x1b[H")
         sys.stdout.flush()
         termios.tcsetattr(0, termios.TCSANOW, old)
 

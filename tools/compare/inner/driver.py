@@ -190,7 +190,9 @@ class Typist:
                     if c != self.rune:
                         self.rune = c
                         self.ticks.append(t)
-                elif c in C.LETTERS:
+                # Until the line's Enter is answered, output on its way can
+                # still redraw the line before, with the same letters.
+                elif c in C.LETTERS and self.acked >= self.line:
                     for k in self.keys[self.line :]:
                         if k[0] == c and k[2] is None:
                             k[2] = t
@@ -222,17 +224,21 @@ def cmd_echo(a, argv):
     say(ev="go", t=time.monotonic(), nbytes=t.nbytes)
     end = time.monotonic() + a.secs
     done = 0
+
+    def settle():
+        give_up = time.monotonic() + 30
+        while ty.acked < len(ty.keys) and time.monotonic() < give_up and t.alive:
+            ty.look(min(give_up, time.monotonic() + 0.05))
+
     while done < a.keys and time.monotonic() < end and t.alive:
         for ch in rng.sample(C.LETTERS, len(C.LETTERS)):
             ty.type(ch)
             done += 1
             ty.look(time.monotonic() + rng.uniform(0.12, 0.28))
-        # A user finishes the line and looks at it. Waiting also keeps a
-        # late echo of this line from being taken for one of the next.
-        give_up = time.monotonic() + 30
-        while ty.acked < len(ty.keys) and time.monotonic() < give_up and t.alive:
-            ty.look(min(give_up, time.monotonic() + 0.05))
+        # A user finishes the line, looks at it, and starts a new one.
+        settle()
         ty.type("\r")
+        settle()
         ty.look(time.monotonic() + 0.3)
     say(ev="stop", t=time.monotonic(), nbytes=t.nbytes)
     ks = [k for k in ty.keys[first:] if k[0] != "\r"]

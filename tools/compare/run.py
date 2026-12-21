@@ -19,6 +19,7 @@ import threading
 import time
 import traceback
 
+sys.dont_write_bytecode = True
 sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), "inner"))
 import report
 from lab import HERE, IMAGE, NETS, Lab, sh, sweep
