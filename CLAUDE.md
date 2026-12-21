@@ -61,7 +61,7 @@ Rust reimplementation of mosh, ported from mosh master (decd9b7, March 2026), wi
   Main is protected (branch protection with the 10 CI checks required, linear history, no force pushes, admins included) and only moves when CI is green.
 - Work on a branch named `agent/<topic>` (the laptop uses `laptop/<topic>`), commit, and push the branch.
 - The push opens a PR against main by itself (`.github/workflows/pr-open.yml`), and CI runs on the pushed commit (`.github/workflows/ci.yml`: rustfmt, clippy, and four test shards on x86_64 and arm64; about 10 minutes for a green run).
-- When CI is green, `.github/workflows/auto-merge.yml` fast-forwards main to that exact commit, the PR shows as merged, and the branch is deleted.
+- When CI is green, `.github/workflows/auto-merge.yml` merges the PR with GitHub's "rebase and merge" and deletes the branch. The commit gets a new sha on main.
 - Check whether your commit landed with `scripts/landed.sh <sha>` (exit 0 landed, 1 not yet).
 - If CI is red, read the failures with `scripts/ci-status.sh --pr <branch>` (add `--wait 25` to wait for the result), fix on the same branch, and push again.
 - If the PR gets the comment "Rebase onto main and push again", main moved while CI ran: run `git pull --rebase origin main` on the branch and push again (`--force-with-lease`).
