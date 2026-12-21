@@ -110,7 +110,10 @@ fn main() {
     if capability {
         network
             .get_current_state()
-            .push_back_capabilities(ClientCapabilities { scrollback: true });
+            .push_back_capabilities(ClientCapabilities {
+                scrollback: true,
+                ..Default::default()
+            });
     }
     network
         .get_current_state()
