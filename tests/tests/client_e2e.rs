@@ -30,8 +30,8 @@
 //
 // Ported from: (new; no upstream equivalent)
 //
-// End-to-end tests of `mosh-client` against the real mosh 1.4.0
-// `mosh-server` from apt, started by our launcher over `ssh localhost`.
+// End-to-end tests of `mosh-client`, all but `clipboard_and_cursor_shape`
+// against the real mosh 1.4.0 `mosh-server` from apt, started by our launcher over `ssh localhost`.
 // The client runs in a tmux pane (the host terminal), and every assertion
 // reads that pane, as a user would see it. Every test runs the same steps
 // with the real (C++) `mosh-client` from PATH first, so a failure of our client is not a
@@ -87,6 +87,17 @@ fn release_dir() -> PathBuf {
             .expect("target/release")
     })
     .clone()
+}
+
+/// Builds our `mosh-server` next to the client.
+fn build_server() {
+    let dir = release_dir();
+    let status = Command::new(env!("CARGO"))
+        .args(["build", "--release", "-p", "mosh", "--bin", "mosh-server"])
+        .current_dir(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".."))
+        .status()
+        .expect("run cargo build");
+    assert!(status.success() && dir.join("mosh-server").exists());
 }
 
 /// The clients under test: upstream's first, so the test proves itself.
@@ -385,6 +396,161 @@ fn killed_server_shows_last_contact() {
             done.contains("[mosh is exiting.]"),
             "[{name}] no exit message"
         );
+    }
+}
+
+/// PLAN.md 9.21 and 9.22: cursor shapes and OSC 52 copies through every mix
+/// of our programs and mosh 1.4.0. What needs both of ours must work with
+/// both, and an old peer must never do worse than it does with its own kind.
+#[test]
+fn clipboard_and_cursor_shape() {
+    let Some(upstream) = mosh_tests::upstream::require() else {
+        return;
+    };
+    require_ssh_localhost();
+    let ours = |name: &str| release_dir().join(name).display().to_string();
+    build_server();
+    let mixes = [
+        (true, true),
+        (false, true), /* old client, new server */
+        (true, false), /* new client, old server */
+        (false, false),
+    ];
+    for (i, (new_client, new_server)) in mixes.into_iter().enumerate() {
+        let port = 61370 + i as u16;
+        let name = format!("client new={new_client}, server new={new_server}");
+        let client = if new_client {
+            ours("mosh-client")
+        } else {
+            upstream.client.clone()
+        };
+        let server = if new_server {
+            ours("mosh-server")
+        } else {
+            upstream.server.clone()
+        };
+        let tmux = Tmux::start(&format!("copy-{i}"));
+        tmux.tmux(&["set", "-s", "set-clipboard", "on"]);
+        let raw = tmux.socket.with_extension("raw");
+        tmux.tmux(&["pipe-pane", &format!("cat > {}", raw.display())]);
+        // The bytes the client wrote to the host terminal.
+        let written =
+            || String::from_utf8_lossy(&std::fs::read(&raw).unwrap_or_default()).into_owned();
+        // Runs a command that prints an escape sequence, then a marker; the
+        // host has handled the sequence once the marker is on its screen.
+        let step = std::cell::Cell::new(0);
+        let run = |command: &str| {
+            step.set(step.get() + 1);
+            tmux.type_line(&format!("clear; {command}; echo STEP''{}", step.get()));
+            tmux.wait_line(&format!("STEP{}", step.get()), OUTPUT);
+        };
+        let copy = |selection: &str, text: &str| {
+            run(&format!(
+                "printf '\\033]52;{selection};%s\\007' $(printf %s {text} | base64)"
+            ));
+            tmux.tmux(&["show-buffer"])
+        };
+        tmux.type_line(&format!(
+            "{} --client={client} --server={server} -p {port} localhost -- env PS1='R$ ' bash --norc; echo MOSH_EXIT=$?",
+            ours("mosh")
+        ));
+        tmux.wait_line("R$", CONNECT);
+
+        assert_eq!(copy("c", "FIRST"), "FIRST", "[{name}] plain copy");
+        // tmux copies with an empty selection.
+        let want = if new_server { "FROM_TMUX" } else { "FIRST" };
+        assert_eq!(copy("", "FROM_TMUX"), want, "[{name}] tmux copy");
+
+        copy("c", "AGAIN");
+        tmux.tmux(&["set-buffer", "LOCAL"]);
+        let want = if new_client && new_server {
+            "AGAIN"
+        } else {
+            "LOCAL"
+        };
+        assert_eq!(copy("c", "AGAIN"), want, "[{name}] the same text again");
+
+        // Both selections at once: neither may replace the other.
+        run("printf '\\033]52;c;Q0xJUA==\\007\\033]52;p;UFJJTQ==\\007'");
+        let bytes = written();
+        assert!(
+            bytes.contains("\x1b]52;c;Q0xJUA==\x07"),
+            "[{name}] clipboard"
+        );
+        assert_eq!(
+            bytes.contains("\x1b]52;p;UFJJTQ==\x07"),
+            new_client && new_server,
+            "[{name}] primary selection"
+        );
+
+        // 20,000 bytes of text are over mosh 1.4.0's limit, 30,000 over ours.
+        // What cannot arrive whole must not arrive at all, except between two
+        // old programs, which cut it (and tmux then refuses the bad base64).
+        tmux.tmux(&["set-buffer", "BEFORE"]);
+        for (bytes, delivered) in [(20_000, new_client && new_server), (30_000, false)] {
+            run(&format!(
+                "printf '\\033]52;c;%s\\007' $(yes MOSH | head -c {bytes} | base64 -w0)"
+            ));
+            let got = tmux.tmux(&["show-buffer"]);
+            if delivered {
+                assert_eq!(
+                    got,
+                    "MOSH\n".repeat(bytes / 5),
+                    "[{name}] {bytes}-byte copy"
+                );
+                tmux.tmux(&["set-buffer", "BEFORE"]);
+            } else {
+                assert_eq!(got, "BEFORE", "[{name}] {bytes}-byte copy");
+            }
+        }
+        if new_server && !new_client {
+            let longest = written()
+                .split("\x1b]52;")
+                .skip(1)
+                .map(|s| s.find('\x07').unwrap_or(0))
+                .max();
+            assert!(
+                longest < Some(1000),
+                "[{name}] a cut copy reached the terminal"
+            );
+        }
+
+        // A program may not newly ask the user's terminal for its clipboard.
+        run("printf '\\033]52;;?\\007\\033]52;p;?\\007'");
+        assert!(
+            !written().contains(";?\x07"),
+            "[{name}] clipboard query forwarded"
+        );
+
+        // The shape survives a repaint, and the host's own comes back on exit.
+        let shapes = || {
+            let bytes = written();
+            let n = |shape: &str| bytes.matches(&format!("\x1b[{shape} q")).count();
+            (n("5"), n("0"))
+        };
+        run("printf '\\033[5 q'");
+        tmux.tmux(&["resize-window", "-x", "90", "-y", "30"]);
+        run("until [ $(tput cols) = 90 ]; do sleep 0.1; done");
+        let (bar, reset) = shapes();
+        assert_eq!(
+            (bar > 0, reset),
+            (new_client && new_server, 0),
+            "[{name}] shape"
+        );
+        tmux.type_line("exit");
+        let done = tmux.wait_exit(EXIT);
+        assert!(
+            done.contains("MOSH_EXIT=0"),
+            "[{name}] exit; screen:\n{done}"
+        );
+        assert_eq!(
+            shapes().1 > 0,
+            new_client && new_server,
+            "[{name}] shape after exit"
+        );
+        println!("[{name}] ok");
+        let _ = std::fs::remove_file(&raw);
+        kill_server(port);
     }
 }
 

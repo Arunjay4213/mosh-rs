@@ -31,10 +31,14 @@
 
 //! Every CSI, ESC, control and OSC function the emulator implements. Port of upstream `src/terminal/terminalfunctions.cc`.
 
+use std::rc::Rc;
+
 use crate::parseraction::{wchar_t, Action};
 use crate::terminaldispatcher::Function_Type::{CONTROL, CSI, ESCAPE};
 use crate::terminaldispatcher::{DispatchRegistry, Dispatcher, Function_Type};
+use crate::terminaldispatcher::{MAXIMUM_CLIPBOARD_SIZE, OSC_52};
 use crate::terminalframebuffer::{title_type, Framebuffer, Hyperlink, Renditions};
+use crate::terminalframebuffer::{CursorShape, Selection};
 use crate::terminalframebuffer::{MouseEncodingMode, MouseReportingMode};
 use crate::terminalframebuffer::{MOUSE_ENCODING_DEFAULT, MOUSE_REPORTING_NONE};
 
@@ -674,24 +678,55 @@ fn OSC_8(OSC_string: &str, fb: &mut Framebuffer) {
     ));
 }
 
+/// OSC 52 after `52;`: `<selections>;<base64>`. Upstream accepts only the
+/// selection `c`; the rest is mosh-rs (PLAN.md 9.22): no selection, which
+/// tmux sends, means `c`, and `p`, `q` and `s` are kept apart. xterm's cut
+/// buffers `0`-`7` are skipped, and any other character makes the sequence
+/// invalid. A query (data `?`) is taken only in upstream's form, `52;c;?`,
+/// so no more programs than with upstream can ask the host terminal for its
+/// clipboard.
+// Named like its neighbours.
+#[allow(non_snake_case)]
+fn OSC_52_copy(rest: &[wchar_t], fb: &mut Framebuffer) {
+    let c = |x: char| x as wchar_t;
+    let Some(end) = rest.iter().position(|&x| x == c(';')) else {
+        return;
+    };
+    let (names, data) = (&rest[..end], &rest[end + 1..]);
+    if data == [c('?')] && names != [c('c')] {
+        return;
+    }
+    let known = |x: wchar_t| Selection::ALL.into_iter().find(|s| c(s.letter()) == x);
+    if !names
+        .iter()
+        .all(|&x| known(x).is_some() || (c('0')..=c('7')).contains(&x))
+    {
+        return;
+    }
+    let data = Rc::new(data.to_vec());
+    for selection in Selection::ALL {
+        let named = names.contains(&c(selection.letter()));
+        if named || (names.is_empty() && selection == Selection::Clipboard) {
+            fb.set_selection(selection, data.clone());
+        }
+    }
+}
+
 impl Dispatcher {
     /* xterm uses an Operating System Command to set the window title */
-    /// Handles a completed OSC string: clipboard (52;c;), title and icon name (0, 1, 2), hyperlink (8).
+    /// Handles a completed OSC string: clipboard (52), title and icon name (0, 1, 2), hyperlink (8).
     // Upstream name, kept so the port can be compared line by line.
     #[allow(non_snake_case)]
     pub fn OSC_dispatch(&mut self, _act: &Action, fb: &mut Framebuffer) {
-        let s = &self.OSC_string;
+        // Taken, not borrowed: a large clipboard must not stay in the
+        // dispatcher, which is copied with every saved state.
+        let s = &std::mem::take(&mut self.OSC_string);
         let c = |x: char| x as wchar_t;
-        /* handle osc copy clipboard sequence 52;c; */
-        if s.len() >= 5
-            && s[0] == c('5')
-            && s[1] == c('2')
-            && s[2] == c(';')
-            && s[3] == c('c')
-            && s[4] == c(';')
-        {
-            let clipboard: title_type = s[5..].to_vec();
-            fb.set_clipboard(&clipboard);
+        /* handle osc copy clipboard sequence 52 */
+        if let Some(rest) = s.strip_prefix(&OSC_52) {
+            if s.len() <= MAXIMUM_CLIPBOARD_SIZE {
+                OSC_52_copy(rest, fb);
+            }
             /* handle osc terminal title sequence */
         } else if !s.is_empty() {
             let mut cmd_num: i64 = -1;
@@ -751,6 +786,15 @@ fn CSI_SU(fb: &mut Framebuffer, dispatch: &mut Dispatcher) {
     fb.scroll(-dispatch.getparam(0, 1));
 }
 
+/// DECSCUSR, the cursor shape (mosh-rs, PLAN.md 9.21; not in upstream).
+// Named like its neighbours.
+#[allow(non_snake_case)]
+fn CSI_DECSCUSR(fb: &mut Framebuffer, dispatch: &mut Dispatcher) {
+    if let Some(shape) = CursorShape::from_param(dispatch.getparam(0, 0)) {
+        fb.ds.cursor_shape = shape;
+    }
+}
+
 /// The static `Function` objects of terminalfunctions.cc, in file order.
 pub(crate) fn register_all(r: &mut DispatchRegistry) {
     let mut f = |ty: Function_Type,
@@ -806,4 +850,6 @@ pub(crate) fn register_all(r: &mut DispatchRegistry) {
     f(CSI, b"!p", CSI_DECSTR, true);
     f(CSI, b"S", CSI_SD, true);
     f(CSI, b"T", CSI_SU, true);
+    /* mosh-rs; clears the wrap state as upstream does for unknown sequences */
+    f(CSI, b" q", CSI_DECSCUSR, true);
 }

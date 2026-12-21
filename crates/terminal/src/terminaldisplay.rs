@@ -34,9 +34,11 @@
 use std::rc::Rc;
 
 use crate::parseraction::wchar_t;
+use crate::terminaldispatcher::{MAXIMUM_OSC_SIZE, OSC_52};
 use crate::terminalframebuffer::{
     color_type, rows_type, Cell, Framebuffer, Hyperlink, Renditions, Row,
 };
+use crate::terminalframebuffer::{CursorShape, Selection};
 use crate::terminalframebuffer::{MOUSE_ENCODING_DEFAULT, MOUSE_REPORTING_NONE};
 
 /* Print a new "frame" to the terminal, using ANSI/ECMA-48 escape codes. */
@@ -193,6 +195,20 @@ pub struct Display {
     /// history on `CSI H CSI 2J` and on `CSI H CSI J`, but not on
     /// `CSI 2;1H CSI J`).
     pub(crate) host_history: bool,
+
+    /// mosh-rs clipboard (PLAN.md 9.22): who reads the output.
+    pub(crate) reader: Reader,
+}
+
+/// mosh-rs clipboard (PLAN.md 9.22): who reads what a `Display` writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reader {
+    /// A `mosh-client`, of any version, through the protocol. It gets a
+    /// selection when its contents change (repeats travel beside the host
+    /// bytes, see `Complete::diff_from`).
+    Client,
+    /// The terminal the user sits at. It also gets repeats.
+    HostTerminal,
 }
 
 impl Display {
@@ -269,9 +285,28 @@ impl Display {
         }
 
         /* has clipboard changed? */
-        if f.get_clipboard() != frame.last_frame.get_clipboard() {
-            frame.append("\x1b]52;c;");
-            for &i in f.get_clipboard() {
+        // mosh-rs: also the other selections, and repeats (PLAN.md 9.22).
+        let (repeats, last_repeats) = (f.selection_repeats(), last.selection_repeats());
+        for selection in Selection::ALL {
+            let data = f.get_selection(selection);
+            let i = selection as usize;
+            let repeated = self.reader == Reader::HostTerminal && repeats[i] != last_repeats[i];
+            if data == last.get_selection(selection) && !repeated {
+                continue;
+            }
+            frame.append("\x1b]52;");
+            // Upstream's client cuts an OSC string at MAXIMUM_OSC_SIZE and
+            // would put a truncated text in the user's clipboard. It ignores
+            // the form without a selection, which our client reads as `c`.
+            let upstream_cuts = OSC_52.len() + 2 + data.len() > MAXIMUM_OSC_SIZE;
+            if !(self.reader == Reader::Client
+                && selection == Selection::Clipboard
+                && upstream_cuts)
+            {
+                frame.append_char(selection.letter());
+            }
+            frame.append_char(';');
+            for &i in data {
                 frame.append_wchar(i);
             }
             frame.append_char('\x07');
@@ -282,6 +317,14 @@ impl Display {
             /* set reverse video */
             let tmp = format!("\x1b[?5{}", if f.ds.reverse_video { 'h' } else { 'l' });
             frame.append(&tmp);
+        }
+
+        /* has cursor shape changed? */
+        // mosh-rs (PLAN.md 9.21). On an unknown terminal the default shape is
+        // not written, so a cursor the user's shell set stays as it is.
+        let shape = f.ds.cursor_shape;
+        if shape != last.ds.cursor_shape || (!initialized && shape != CursorShape::Default) {
+            frame.append(&format!("\x1b[{} q", shape as u8));
         }
 
         /* has size changed? */
@@ -697,6 +740,7 @@ impl Display {
             smcup: None,
             rmcup: None,
             host_history: false,
+            reader: Reader::HostTerminal,
         };
         let f = Framebuffer::from_row(row.clone());
         let mut frame = FrameState::new(&f);

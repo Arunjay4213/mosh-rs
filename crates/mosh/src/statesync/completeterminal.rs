@@ -66,6 +66,7 @@ use std::rc::Rc;
 use mosh_network::prost::Message;
 use mosh_network::proto::host_buffers::{
     EchoAck, HostBytes, HostMessage, Instruction, ResizeMessage, ScreenMode, ScrolledLines,
+    SelectionRepeats,
 };
 use mosh_network::transport::dos_detected;
 use mosh_network::{CryptoError, State};
@@ -656,6 +657,18 @@ impl Complete {
                     ..Default::default()
                 });
             }
+            // mosh-rs clipboard (PLAN.md 9.22): the same text was copied
+            // again. Counts, because a diff may cover several copies and a
+            // retransmitted one repeats them. Old clients skip the field.
+            let repeats = self.get_fb().selection_repeats();
+            if repeats != existing.get_fb().selection_repeats() {
+                output.instruction.push(Instruction {
+                    selectionrepeats: Some(SelectionRepeats {
+                        count: repeats.to_vec(),
+                    }),
+                    ..Default::default()
+                });
+            }
         }
 
         output.encode_to_vec()
@@ -777,6 +790,11 @@ impl State for Complete {
                 // itself comes as host bytes.
                 self.terminal.get_fb_mut().ds.alternate_screen =
                     m.alternate_screen.unwrap_or(false);
+            } else if let Some(r) = &inst.selectionrepeats {
+                // mosh-rs clipboard (PLAN.md 9.22).
+                let count = <[u32; 4]>::try_from(r.count.as_slice())
+                    .map_err(|_| dos_detected("four selection counts", "Complete::apply_string"))?;
+                self.terminal.get_fb_mut().set_selection_repeats(count);
             }
         }
         Ok(())

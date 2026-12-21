@@ -63,7 +63,7 @@ use mosh_platform::select::{Select, SIGCONT, SIGHUP, SIGINT, SIGPIPE, SIGTERM, S
 use mosh_platform::stdio::perror;
 use mosh_platform::tty::{self, RawModeGuard};
 use mosh_terminal::{
-    Actions, Display, Emulator, Framebuffer, Hyperlink, Resize, UTF8Parser, UserByte,
+    Actions, CursorShape, Display, Emulator, Framebuffer, Hyperlink, Resize, UTF8Parser, UserByte,
 };
 
 use super::terminaloverlay::{swprintf128, DisplayPreference, OverlayManager};
@@ -355,7 +355,7 @@ impl STMClient {
         }
         /* leave the alternate screen (the cursor goes back to where it was
         before mosh started) and keep the host's screen above the cursor */
-        let mut out = self.display.close();
+        let mut out = self.close();
         self.display.set_host_history();
         out.extend(self.display.open());
         out.extend(self.push_screen_to_history());
@@ -364,10 +364,20 @@ impl STMClient {
         out
     }
 
-    /// mosh-rs scrollback: what the panic hook writes: `close()`, after
+    /// `Display::close`, and the host terminal's own cursor shape back if the
+    /// screen shows another one (mosh-rs, PLAN.md 9.21).
+    fn close(&self) -> Vec<u8> {
+        let mut out = self.display.close();
+        if self.local_framebuffer.ds.cursor_shape != CursorShape::Default {
+            out.extend_from_slice(b"\x1b[0 q");
+        }
+        out
+    }
+
+    /// What the panic hook writes: `close()`, and with mosh-rs scrollback
     /// leaving the host's alternate screen if the client entered it.
     fn set_panic_close(&self) {
-        let mut close = self.display.close();
+        let mut close = self.close();
         if self.host_alternate {
             close.extend_from_slice(b"\x1b[?1049l");
         }
@@ -568,7 +578,7 @@ impl STMClient {
         self.output_new_frame();
 
         /* Restore terminal and terminal-driver state */
-        let mut out = self.display.close();
+        let mut out = self.close();
         if self.scrollback == Scrollback::On && self.host_alternate {
             // mosh-rs scrollback: back to the host's main screen and the
             // cursor it saved there, as when the program ends over ssh.
@@ -774,6 +784,9 @@ impl STMClient {
 
         // `local_framebuffer = new_state`; new_state is replaced before its next use.
         std::mem::swap(&mut self.local_framebuffer, &mut self.new_state);
+        if self.local_framebuffer.ds.cursor_shape != self.new_state.ds.cursor_shape {
+            self.set_panic_close();
+        }
     }
 
     fn process_network_input(&mut self) -> Result<(), Error> {
@@ -848,7 +861,7 @@ impl STMClient {
                 } else if the_byte == 0x1a {
                     /* Suspend sequence is escape_key Ctrl-Z */
                     /* Restore terminal and terminal-driver state */
-                    let mut out = self.display.close();
+                    let mut out = self.close();
                     if self.scrollback == Scrollback::On {
                         // mosh-rs scrollback: the screen is mosh's, not
                         // history; the local shell gets an empty main

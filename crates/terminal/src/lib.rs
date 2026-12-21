@@ -56,4 +56,6 @@ pub use parser::UTF8Parser;
 pub use parseraction::{Action, ActionType, Actions, Resize, UserByte};
 pub use terminal::Emulator;
 pub use terminaldisplay::{Display, FrameState};
-pub use terminalframebuffer::{Cell, DrawState, Framebuffer, Hyperlink, Renditions, Row};
+pub use terminalframebuffer::{
+    Cell, CursorShape, DrawState, Framebuffer, Hyperlink, Renditions, Row, Selection,
+};

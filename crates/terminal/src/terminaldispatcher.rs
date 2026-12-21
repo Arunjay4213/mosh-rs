@@ -120,7 +120,18 @@ pub fn get_global_dispatch_registry() -> &'static DispatchRegistry {
     })
 }
 
-const MAXIMUM_CLIPBOARD_SIZE: usize = 16 * 1024;
+/// The longest OSC string kept, in characters: upstream's
+/// MAXIMUM_CLIPBOARD_SIZE. The rest of a longer one is cut off.
+pub(crate) const MAXIMUM_OSC_SIZE: usize = 16 * 1024;
+
+/// The longest OSC 52 string kept (mosh-rs, PLAN.md 9.22): about 24 KB of
+/// text in base64. A longer one is dropped whole. Every later frame waits
+/// until the copy has arrived, so a larger limit would freeze a session on a
+/// lossy link: measured at 30% loss, 32 KB took up to 8 s and 64 KB 20-60 s.
+pub(crate) const MAXIMUM_CLIPBOARD_SIZE: usize = 32 * 1024;
+
+/// The start of an OSC 52 string.
+pub(crate) const OSC_52: [wchar_t; 3] = [b'5' as wchar_t, b'2' as wchar_t, b';' as wchar_t];
 
 /// Upstream `Terminal::Dispatcher`: collects parameters, intermediates and OSC strings, and dispatches functions.
 // Upstream field name `OSC_string`, kept for line-by-line comparison; the allow
@@ -313,12 +324,19 @@ impl Dispatcher {
         &self.OSC_string
     }
 
-    /// Appends a character to the OSC string (at most 16 KiB).
+    /// Appends a character to the OSC string, up to `MAXIMUM_OSC_SIZE`, or
+    /// for OSC 52 one more than `MAXIMUM_CLIPBOARD_SIZE`, which marks it as
+    /// too long to deliver.
     // Upstream name, kept so the port can be compared line by line.
     #[allow(non_snake_case)]
     pub fn OSC_put(&mut self, act: &Action) {
         assert!(act.char_present);
-        if self.OSC_string.len() < MAXIMUM_CLIPBOARD_SIZE {
+        let limit = if self.OSC_string.starts_with(&OSC_52) {
+            MAXIMUM_CLIPBOARD_SIZE + 1
+        } else {
+            MAXIMUM_OSC_SIZE
+        };
+        if self.OSC_string.len() < limit {
             self.OSC_string.push(act.ch);
         }
     }
