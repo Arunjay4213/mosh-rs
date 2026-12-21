@@ -1,6 +1,11 @@
 <div align="center">
 
-<h1>mosh-rs</h1>
+<h1>
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/logo-dark.svg">
+<img src="docs/assets/logo/logo-light.svg" alt="mosh-rs" width="420">
+</picture>
+</h1>
 
 <p><strong>The mobile shell, rewritten in Rust: wire-compatible with mosh 1.4, with a native Windows client and real scrollback.</strong></p>
 
