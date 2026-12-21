@@ -123,7 +123,7 @@ fi
 has() { [[ " ${hosts[*]} " == *" $1 "* ]]; }
 # qemu cannot run the sandbox of OpenSSH's sshd, so those run dropbear, which
 # reads the key from the home directory.
-dropbear='["sh", "-c", "for h in /home/*; do mkdir -p $h/.ssh; cp /etc/ssh/keys/all $h/.ssh/authorized_keys; chown -R ${h##*/} $h/.ssh; done; exec dropbear -R -E -F"]'
+dropbear='["dropbear", "-R", "-E", "-F"]'
 # The arm64 kernel says aarch64 to a 32-bit container unless asked not to.
 sshd='["/usr/sbin/sshd", "-D", "-e", "-f", "/etc/ssh/sshd_test"]'
 build() { # TAG PLATFORM BASE INSTALL-COMMAND [EMULATOR-LINE [SERVER]]
@@ -133,7 +133,6 @@ FROM $3
 ${5:-}
 RUN $4
 RUN echo $(base64 -w0 <<<"$setup_users") | base64 -d | sh
-RUN echo '$(cat "$work/key.pub")' >/etc/ssh/keys/all && chmod 644 /etc/ssh/keys/all
 CMD ${6:-$sshd}
 DOCKER
 }
@@ -142,6 +141,11 @@ start() { # NAME IMAGE [docker args]: sets ip_NAME
     shift 2
     containers+=("$id-$name")
     docker run -d --name "$id-$name" --network "$id" "$@" "$id-$image" >/dev/null
+    # Not in the image, so that the next run finds every layer in the cache.
+    docker exec -i "$id-$name" sh -c 'cat >/etc/ssh/keys/all; chmod 644 /etc/ssh/keys/all
+        if command -v dropbear >/dev/null; then for h in /home/*; do
+            mkdir -p "$h/.ssh"; cp /etc/ssh/keys/all "$h/.ssh/authorized_keys"; chown -R "${h##*/}" "$h/.ssh"
+        done; fi' <"$work/key.pub"
     ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$id-$name")
     printf -v "ip_$name" %s "$ip"
     for _ in $(seq 100); do
