@@ -34,7 +34,7 @@ prost = "^0.14.4"
 # level 6 runs zlib-ng's deflate_medium and produced 2.7 bytes more per frame).
 flate2 = { version = "^1.1.10", default-features = false, features = ["zlib"] }
 libz-sys = { version = "^1.1.20", default-features = false, features = ["libc", "static"] }
-nix = { version = "^0.31.3", features = ["term", "process", "poll", "signal", "fs", "ioctl", "socket", "net"] }
+nix = { version = "^0.32.0", features = ["term", "process", "poll", "signal", "fs", "ioctl", "socket", "net"] }
 libc = "^0.2.190"
 windows-sys = { version = "^0.61.2", features = ["Win32_System_Console", "Win32_Foundation", "Win32_System_Threading"] }
 
