@@ -261,7 +261,7 @@ jobs:
       # ARMv7 code; the next step runs the binaries on the Pi Zero's CPU.
       - name: Set up qemu
         if: matrix.qemu
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
         with:
           platforms: ${{ matrix.qemu }}
 
