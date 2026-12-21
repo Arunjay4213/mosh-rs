@@ -1,6 +1,6 @@
 .\"                                      Hey, EMACS: -*- nroff -*-
 .\" mosh-rs: adapted from upstream mosh man/mosh.1 (master decd9b7).
-.\" Changes: the name mosh-rs, the --scrollback option, and the bug address.
+.\" Changes: the name mosh-rs, the --scrollback and --install-server options, and the bug address.
 .\" First parameter, NAME, should be all caps
 .\" Second parameter, SECTION, should be 1-8, maybe w/ subsection
 .\" other parameters are allowed: see man(7), man(1)
@@ -245,6 +245,18 @@ This needs the mosh-rs \fBmosh-server\fP on the remote host (see
 \fB\-\-server\fP).  Against an upstream server, \fBmosh\fP prints a
 notice and falls back to the alternate screen.  Without
 \fB\-\-scrollback\fP the session keeps no local history.
+
+.TP
+.B \-\-install\-server
+If the host has no \fBmosh-server\fP, install the one of this version of
+mosh-rs as \fI~/.local/bin/mosh-server\fP there, without asking (mosh-rs only).
+Without this option \fBmosh\fP asks first, and when its input is not a
+terminal it only prints the command to run.
+No root access is needed, an existing file is never replaced, and
+\fBssh\fP logs in a second time to do it.
+\fBmosh\fP looks for the server on the PATH, then in \fI~/.local/bin\fP,
+\fI/usr/local/bin\fP and \fI/opt/homebrew/bin\fP; with \fB\-\-server\fP it
+does neither.
 
 .TP
 .B \-\-local

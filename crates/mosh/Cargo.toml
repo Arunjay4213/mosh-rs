@@ -34,6 +34,8 @@ pkg-fmt = "zip"
 mosh-terminal.workspace = true
 mosh-network.workspace = true
 mosh-platform.workspace = true
+flate2.workspace = true
+sha2.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

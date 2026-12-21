@@ -51,9 +51,67 @@ jobs:
           name: release-notes
           path: release-notes.md
 
+  # The mosh-server binaries, before the clients: `mosh` carries the SHA-256
+  # of every one of them (MOSH_RS_SERVER_SHA256, scripts/server-hashes.sh) and
+  # installs only those exact files on hosts that have no mosh-server
+  # (PLAN.md section 13.4). The archives and packages hold these same files.
+  servers:
+    name: mosh-server ${{ matrix.target }}
+    needs: release-notes
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+            tool: cargo
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-latest
+            tool: cross
+          - target: armv7-unknown-linux-musleabihf
+            os: ubuntu-latest
+            tool: cross
+          - target: arm-unknown-linux-musleabihf
+            os: ubuntu-latest
+            tool: cross
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            tool: cargo
+          - target: x86_64-apple-darwin
+            os: macos-15-intel
+            tool: cargo
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: server-${{ matrix.target }}
+
+      - name: Install musl tools
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Install cross
+        if: matrix.tool == 'cross'
+        run: cargo install cross --locked
+
+      - name: Build
+        run: ${{ matrix.tool }} build --release --locked --target ${{ matrix.target }} -p mosh --bin mosh-server
+
+      - name: Upload as workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: mosh-server-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/mosh-server
+          if-no-files-found: error
+
   build:
     name: ${{ matrix.target }}
-    needs: release-notes
+    needs: servers
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -62,19 +120,19 @@ jobs:
           - target: x86_64-unknown-linux-musl
             os: ubuntu-latest
             tool: cargo
-            bins: --bin mosh --bin mosh-client --bin mosh-server
+            bins: --bin mosh --bin mosh-client
             archive: tar.gz
           - target: aarch64-unknown-linux-musl
             os: ubuntu-latest
             tool: cross
-            bins: --bin mosh --bin mosh-client --bin mosh-server
+            bins: --bin mosh --bin mosh-client
             archive: tar.gz
           # 32-bit ARM Linux, ARMv7 and later with hard float (32-bit
           # Raspberry Pi OS on a Pi 2 or newer, and similar).
           - target: armv7-unknown-linux-musleabihf
             os: ubuntu-latest
             tool: cross
-            bins: --bin mosh --bin mosh-client --bin mosh-server
+            bins: --bin mosh --bin mosh-client
             archive: tar.gz
           # 32-bit ARM Linux, ARMv6 with VFPv2 hard float (Raspberry Pi 1,
           # Zero and Zero W, whose Raspberry Pi OS also calls itself armhf).
@@ -82,18 +140,18 @@ jobs:
           - target: arm-unknown-linux-musleabihf
             os: ubuntu-latest
             tool: cross
-            bins: --bin mosh --bin mosh-client --bin mosh-server
+            bins: --bin mosh --bin mosh-client
             archive: tar.gz
           - target: aarch64-apple-darwin
             os: macos-latest
             tool: cargo
-            bins: --bin mosh --bin mosh-client --bin mosh-server
+            bins: --bin mosh --bin mosh-client
             archive: tar.gz
           # Intel Macs: built and smoke-tested on GitHub's Intel macOS runner.
           - target: x86_64-apple-darwin
             os: macos-15-intel
             tool: cargo
-            bins: --bin mosh --bin mosh-client --bin mosh-server
+            bins: --bin mosh --bin mosh-client
             archive: tar.gz
           # mosh-server is Unix-only, as upstream, so Windows ships the client side only.
           - target: x86_64-pc-windows-msvc
@@ -126,9 +184,36 @@ jobs:
         if: matrix.tool == 'cross'
         run: cargo install cross --locked
 
-      - name: Build
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: mosh-server-*
+          path: servers
+
+      - name: Build the client with the servers' SHA-256 list
         shell: bash
-        run: ${{ matrix.tool }} build --release --locked --target ${{ matrix.target }} -p mosh ${{ matrix.bins }}
+        env:
+          # cross builds in a container, which sees only the variables named here.
+          CROSS_BUILD_ENV_PASSTHROUGH: MOSH_RS_SERVER_SHA256
+        run: |
+          set -euo pipefail
+          MOSH_RS_SERVER_SHA256=$(scripts/server-hashes.sh servers)
+          export MOSH_RS_SERVER_SHA256
+          echo "$MOSH_RS_SERVER_SHA256" | tr ',' '\n'
+          ${{ matrix.tool }} build --release --locked --target ${{ matrix.target }} -p mosh ${{ matrix.bins }}
+          out="target/${{ matrix.target }}/release"
+          ext=""
+          if [ "${{ matrix.archive }}" = "zip" ]; then
+            ext=".exe"
+          else
+            # Artifacts lose the executable bit.
+            install -m 755 "servers/mosh-server-${{ matrix.target }}/mosh-server" "$out/mosh-server"
+          fi
+          # Without the list, mosh would fall back to the weaker check of a
+          # build from source, so a release must not ship without it.
+          if ! LC_ALL=C grep -a -q -F "$MOSH_RS_SERVER_SHA256" "$out/mosh$ext"; then
+            echo "::error::mosh does not hold the SHA-256 list of the servers"
+            exit 1
+          fi
 
       - name: Smoke test
         # Runs the binaries on runners that can execute them (not the cross-built

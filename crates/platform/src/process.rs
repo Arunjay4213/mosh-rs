@@ -37,7 +37,7 @@
 //! ignoring SIGHUP in the `--fake-proxy` relay, quoting for the
 //! ProxyCommand string ssh runs, and the path of the Bourne shell.
 
-use std::io::{self, BufRead, BufReader, PipeReader};
+use std::io::{self, BufRead, BufReader, PipeReader, Write};
 use std::process::{Child, Command, ExitStatus, Stdio};
 
 /// A child process whose stdout and stderr are merged into one pipe that we
@@ -49,18 +49,32 @@ pub struct LineProcess {
     reader: BufReader<PipeReader>,
 }
 
-/// Spawn `cmd` with stdout and stderr into one pipe and stdin inherited.
-pub fn spawn_merged(cmd: &mut Command) -> io::Result<LineProcess> {
+/// Spawn `cmd` with stdout and stderr into one pipe and stdin inherited, or
+/// fed with `input` and then closed (the server the launcher installs,
+/// PLAN.md section 13.4; ssh asks for passwords on the terminal itself).
+pub fn spawn_merged(cmd: &mut Command, input: Option<Vec<u8>>) -> io::Result<LineProcess> {
     let (reader, writer) = io::pipe()?;
-    cmd.stdin(Stdio::inherit())
-        .stdout(writer.try_clone()?)
-        .stderr(writer);
+    cmd.stdin(if input.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::inherit()
+    })
+    .stdout(writer.try_clone()?)
+    .stderr(writer);
     let child = cmd.spawn();
     // `cmd` still holds our copies of the write end; replace them so the
     // pipe reaches end of file when the child exits.
     cmd.stdout(Stdio::null()).stderr(Stdio::null());
+    let mut child = child?;
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        // A thread, because the child may write before it has read all of it.
+        // A write error means the child ended early; its output says why.
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&input);
+        });
+    }
     Ok(LineProcess {
-        child: child?,
+        child,
         reader: BufReader::new(reader),
     })
 }
