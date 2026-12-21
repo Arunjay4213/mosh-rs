@@ -1023,9 +1023,7 @@ pub fn main() -> ! {
         client_cmd.env("MOSH_SCROLLBACK", "1");
     }
     /* mosh-rs relay (PLAN.md 13.2): how the client can use ssh instead of UDP */
-    client_cmd
-        .env_remove("MOSH_RELAY")
-        .env_remove("MOSH_RELAY_SSH");
+    client_cmd.env_remove("MOSH_RELAY_SSH");
     if relay_mode != "never" && !localhost {
         let reach = match &relay_proxy {
             Some((command, control)) => relay::Reach::Proxy {

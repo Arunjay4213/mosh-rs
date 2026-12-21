@@ -1,6 +1,7 @@
 .\"                                      Hey, EMACS: -*- nroff -*-
 .\" mosh-rs: adapted from upstream mosh man/mosh-server.1 (master decd9b7).
-.\" Changes: the name mosh-rs, the --scrollback option, and the bug address.
+.\" Changes: the name mosh-rs, the --scrollback option, the relay command, and the
+.\" bug address.
 .\" First parameter, NAME, should be all caps
 .\" Second parameter, SECTION, should be 1-8, maybe w/ subsection
 .\" other parameters are allowed: see man(7), man(1)
@@ -30,6 +31,10 @@ new
 [\-\-scrollback \fIMIB\fP]
 [\-\- command...]
 .br
+.B mosh-server
+relay
+\-p \fIPORT\fP
+.br
 .SH DESCRIPTION
 \fBmosh-server\fP is a helper program for the 
 .BR mosh(1)
@@ -55,6 +60,14 @@ the library's helper program directly, with the same result.  Without
 the helper no entry is written.
 
 \fBmosh-server\fP exits when the client terminates the connection.
+
+\fBmosh-server relay\fP (mosh-rs only) carries a session over
+\fBssh\fP when the network blocks UDP.
+.BR mosh (1)
+starts it; see \fB\-\-relay\fP there.  It copies encrypted datagrams
+between its standard input and output and the UDP port \fIPORT\fP of a
+running session of the same user on this host, opens no port, and exits
+with the \fBssh\fP connection or the session.
 
 .SH OPTIONS
 

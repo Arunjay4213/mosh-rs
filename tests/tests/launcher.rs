@@ -612,8 +612,8 @@ fn options_and_messages_match_mosh_pl() {
     );
 
     // The usage text differs only where PLAN allows: `--bind-server` takes
-    // ssh or any (PLAN 9.3), `--scrollback` exists (PLAN section 6), and bug
-    // reports go to this repository (PLAN 9.16).
+    // ssh or any (PLAN 9.3), `--scrollback` (PLAN section 6) and `--relay`
+    // (PLAN 13.2) exist, and bug reports go to this repository (PLAN 9.16).
     let help = |bin: &str| {
         let out = Command::new(bin).arg("--help").output().unwrap();
         String::from_utf8_lossy(&out.stdout).replace(bin, "$0")
@@ -626,12 +626,12 @@ fn options_and_messages_match_mosh_pl() {
         )
         .replace(
             "\n\n        --local ",
-            "\n\n        --scrollback         keep the session's output in this terminal's\n                                scrollback (needs a mosh-rs server)\n\n        --local ",
+            "\n\n        --scrollback         keep the session's output in this terminal's\n                                scrollback (needs a mosh-rs server)\n\n        --relay=auto         run over ssh when the network blocks UDP [default]\n        --relay=always       run over ssh, without UDP\n        --relay=never        use UDP only\n        --relay-server=COMMAND  mosh-rs server on remote machine that carries\n                                the session over ssh (default: --server's)\n\n        --local ",
         );
     assert_eq!(
         help(&ours),
         want,
-        "usage text differs from mosh.pl beyond PLAN 9.3 and section 6"
+        "usage text differs from mosh.pl beyond PLAN 9.3 and sections 6 and 13.2"
     );
 }
 
@@ -736,7 +736,8 @@ fn numeric_addresses_resolve_the_same_in_both_paths() {
 
 /// With an ssh ControlMaster socket open for localhost, the default mode
 /// prints the mosh-rs hint and still connects (through a new ssh connection,
-/// `-S none`), and `--experimental-remote-ip=remote` reuses the master
+/// `-S none`; `--relay=never`, because the relay's own shared connection
+/// would write the same debug lines), and `--experimental-remote-ip=remote` reuses the master
 /// socket (ssh's debug log shows `mux_client_request_session`) with no hint.
 #[test]
 fn control_master_hint_and_remote_mode_reuses_socket() {
@@ -785,7 +786,7 @@ fn control_master_hint_and_remote_mode_reuses_socket() {
     let tmux = Tmux::start(
         "cm-default",
         &session(&format!(
-            "{} {ssh_opt} -p 60520 localhost -- sh -c 'echo CM_DEFAULT_OK; sleep 1'",
+            "{} {ssh_opt} --relay=never -p 60520 localhost -- sh -c 'echo CM_DEFAULT_OK; sleep 1'",
             real_client_server()
         )),
     );
