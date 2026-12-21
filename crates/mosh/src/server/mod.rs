@@ -992,6 +992,7 @@ impl Serve<'_> {
             terminal.start_new_client();
             self.last_remote_num = 0;
             self.acked_scrolled = 0;
+            self.backlog_progress = timestamp();
             network_ready = true;
         }
 
