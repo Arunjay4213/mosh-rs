@@ -1,4 +1,4 @@
-result: failure
+result: success
 commit: c90a6734d960fe27b115748548d04b75ff6fffcb
 branch: release/v0.1.6
 pr: none
@@ -6,7 +6,7 @@ subject: STATUS, INTERVENTIONS: v0.1.6 prepared
 run: https://github.com/Arunjay4213/mosh-rs/actions/runs/50927936826
 fmt: success
 clippy: success
-test: failure
+test: success
 
 ## log-clippy: failures
 ```
@@ -370,61 +370,62 @@ shard conformance: all passed
 
 ## log-test-conformance-ubuntu-24.04: failures
 ```
-test blackout_silences_then_resumes ... FAILED
-test loss_half_each_direction ... ok
-test delay_applies_both_directions ... ok
-test rebind_changes_source_port ... ok
-test reorder_delivers_out_of_sequence ... ok
---
-thread 'blackout_silences_then_resumes' (24577) panicked at tests/tests/udp_impair.rs:476:5:
-too few packets sent inside the blackout
-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
-
-
---
-test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 19.42s
-
-error: test failed, to rerun pass `-p mosh-tests --test udp_impair`
-== cargo test --release -p mosh-tests --test platform_tty
-   Compiling mosh-tests v0.1.6 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 5.18s
-     Running tests/platform_tty.rs (target/release/build/mosh-tests/68a8d16e3c98bab3/out/platform_tty-68a8d16e3c98bab3)
---
-test launches_session_on_localhost_with_command ... FAILED
-test options_and_messages_match_mosh_pl ... ok
-
-failures:
-
---
-thread 'launches_session_on_localhost_with_command' (24675) panicked at tests/tests/launcher.rs:133:13:
-timed out waiting for "LAUNCH_OK"; screen:
-
-
-[mosh is exiting.]
---
-test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 50.51s
-
-error: test failed, to rerun pass `-p mosh-tests --test launcher`
-
-shard conformance: FAILED: cargo test --release -p mosh-tests --test udp_impair cargo test --release -p mosh-tests --test launcher
 ```
 
 ## log-test-conformance-ubuntu-24.04 (last 80 lines)
 ```
-thread 'blackout_silences_then_resumes' (24577) panicked at tests/tests/udp_impair.rs:476:5:
-too few packets sent inside the blackout
-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test userstream_roundtrip ... ok
+test malformed_diffs_through_transport ... ok
+test complete_roundtrip ... ok
 
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.79s
 
-failures:
-    blackout_silences_then_resumes
+== cargo test --release -p mosh-tests --test transport_roundtrip
+   Compiling mosh-tests v0.1.6 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 6.98s
+     Running tests/transport_roundtrip.rs (target/release/build/mosh-tests/9c4397141e0d1ae4/out/transport_roundtrip-9c4397141e0d1ae4)
 
-test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 19.42s
+running 6 tests
+test instruction_wire_format ... ok
+test compressor_output_matches_upstream ... ok
+test malformed_fragments_are_errors ... ok
+test fragment_round_trip ... ok
+Server now attached to client at 127.0.0.1:45602
+test malformed_packets_through_transport ... ok
+test compressor_round_trip ... ok
 
-error: test failed, to rerun pass `-p mosh-tests --test udp_impair`
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+== cargo test --release -p mosh-tests --test transport_sync
+   Compiling mosh-tests v0.1.6 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 5.15s
+     Running tests/transport_sync.rs (target/release/build/mosh-tests/3acfc3e60d32a68d/out/transport_sync-3acfc3e60d32a68d)
+
+running 1 test
+Server now attached to client at 127.0.0.1:53644
+test transport_sync ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.00s
+
+== cargo test --release -p mosh-tests --test udp_impair
+   Compiling mosh-tests v0.1.6 (/home/runner/work/mosh-rs/mosh-rs/tests)
+    Finished `release` profile [optimized] target(s) in 5.77s
+     Running tests/udp_impair.rs (target/release/build/mosh-tests/e8b2076a23669d3f/out/udp_impair-e8b2076a23669d3f)
+
+running 6 tests
+    Finished `release` profile [optimized] target(s) in 0.04s
+test delay_applies_both_directions ... ok
+test blackout_silences_then_resumes ... ok
+test loss_half_each_direction ... ok
+test rebind_changes_source_port ... ok
+test reorder_delivers_out_of_sequence ... ok
+test stats_and_sigterm ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.10s
+
 == cargo test --release -p mosh-tests --test platform_tty
    Compiling mosh-tests v0.1.6 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 5.18s
+    Finished `release` profile [optimized] target(s) in 5.13s
      Running tests/platform_tty.rs (target/release/build/mosh-tests/68a8d16e3c98bab3/out/platform_tty-68a8d16e3c98bab3)
 
 running 1 test
@@ -434,63 +435,25 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 == cargo test --release -p mosh-tests --test launcher
    Compiling mosh-tests v0.1.6 (/home/runner/work/mosh-rs/mosh-rs/tests)
-    Finished `release` profile [optimized] target(s) in 5.80s
+    Finished `release` profile [optimized] target(s) in 5.87s
      Running tests/launcher.rs (target/release/build/mosh-tests/fe5422a17bc0dead/out/launcher-fe5422a17bc0dead)
 
 running 9 tests
 test launches_session_on_dual_stack_name ... ok
-    Finished `release` profile [optimized] target(s) in 0.02s
+    Finished `release` profile [optimized] target(s) in 0.03s
 test missing_server_is_reported ... ok
 test numeric_addresses_resolve_the_same_in_both_paths ... ok
 test launches_session_with_user_at_ip_literal ... ok
 test proxy_resolves_canonical_name_like_mosh_pl ... ok
 test windows_proxy_command_quoting ... ok
+test launches_session_on_localhost_with_command ... ok
 test control_master_hint_and_remote_mode_reuses_socket ... ok
-test launches_session_on_localhost_with_command ... FAILED
 test options_and_messages_match_mosh_pl ... ok
 
-failures:
-
----- launches_session_on_localhost_with_command stdout ----
-
-thread 'launches_session_on_localhost_with_command' (24675) panicked at tests/tests/launcher.rs:133:13:
-timed out waiting for "LAUNCH_OK"; screen:
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.66s
 
 
-[mosh is exiting.]
-MOSH_EXIT=0
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
-
-
-failures:
-    launches_session_on_localhost_with_command
-
-test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 50.51s
-
-error: test failed, to rerun pass `-p mosh-tests --test launcher`
-
-shard conformance: FAILED: cargo test --release -p mosh-tests --test udp_impair cargo test --release -p mosh-tests --test launcher
+shard conformance: all passed
 ```
 
 ## log-test-scrollback-sh-ubuntu-24.04-arm: failures
