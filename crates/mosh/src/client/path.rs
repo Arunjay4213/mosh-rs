@@ -490,6 +490,7 @@ impl Path {
 
     /// In `Relay`: asks by UDP when it is time, and judges a probe that UDP
     /// did not answer. Returns what to do next.
+    // The arguments are what `step` read from the state it has taken apart.
     #[allow(clippy::too_many_arguments)]
     fn probe_udp(
         &mut self,
