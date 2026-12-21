@@ -863,7 +863,7 @@ Also in this commit: the unused `unicode-width` and `lexopt` declarations are re
 - Clean `fedora:latest` container (aarch64): `dnf copr enable -y arunjay4213/mosh-rs && dnf install -y mosh-rs` installed `mosh-rs-0.1.5-1.fc45.aarch64`; `mosh --version` printed `mosh-rs 0.1.5 [build 0.1.5]`.
 - The workflow's submit step has still not run on GitHub; the next tag is its first run.
 
-## 2026-12-22 cursor shapes and clipboard (agent/v016-terminal)
+## 2026-12-21 cursor shapes and clipboard (agent/v016-terminal)
 
 Reproduced first in real sessions with mosh-rs 0.1.5 and mosh 1.4.0 at both ends, the same with both: a copy in an inner tmux 3.4 did not reach the host's clipboard, vim's insert-mode bar did not show, copying the same text again after a local copy kept the local text, and a copy of about 22 KB was lost.
 With this branch at both ends all four work.
@@ -876,3 +876,12 @@ A branch server with a 0.1.5 or 1.4.0 client delivers tmux copies; the rest need
 - Size limit measured through `udp-impair` (100 ms each way, source code as the text, 5 seeds), seconds until the copy and the text after it arrived:
   30% loss: 32 KB of base64 2.7-7.6; 48 KB 2.0-18.7 and one over 60; 64 KB 20-44 and one over 60; 96 KB 17-52 and three over 60.
   10% loss: 32 KB 0.3-1.4; 48 KB 0.3-2.2; 64 KB 0.4-2.0.
+
+## 2026-12-21 v0.1.6 prepared, not released (agent/v016-terminal)
+
+- Dependency updates #88 to #92, version 0.1.6, changelog, README (winget is live).
+- `tests/run-all.sh`: 21 items, all passed but `detached_warning` and `upstream-check.sh`, for the two reasons in INTERVENTIONS.md of this date.
+- `tests/interop.sh --client all --server all` with a 10 s blackout: `120 cells, 120 passed, 0 failed`.
+- `tests/upstream-check.sh` against the rebuilt upstream copy, all four client and server mixes: `total=32 pass=30 xfail=2 fail=0` each.
+- vim 9 with `t_SI` and `t_EI` set, in a session and in a plain tmux pane: the same cursor shapes in the same order.
+- `cargo publish --dry-run` of the four crates: verified. Not run: the Release workflow (macOS, Windows MSVC, packages, qemu).
