@@ -155,6 +155,18 @@ pub mod host_buffers {
         /// mosh-rs extension `screenmode = 10` (PLAN.md 6.6)
         #[prost(message, optional, tag = "10")]
         pub screenmode: Option<ScreenMode>,
+        /// mosh-rs extension `sessioninfo = 13` (PLAN.md 13.1)
+        #[prost(message, optional, tag = "13")]
+        pub sessioninfo: Option<SessionInfo>,
+    }
+
+    /// mosh-rs `HostBuffers::SessionInfo` (PLAN.md 13.1): sent only in the
+    /// last state for a client whose session was attached to from elsewhere.
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct SessionInfo {
+        /// The session goes on with another client.
+        #[prost(bool, optional, tag = "1")]
+        pub opened_elsewhere: Option<bool>,
     }
 
     /// mosh-rs `HostBuffers::ScreenMode` (PLAN.md 6.6): which screen the

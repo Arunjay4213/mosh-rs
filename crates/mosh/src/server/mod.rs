@@ -74,6 +74,11 @@ use mosh_platform::socket::{getnameinfo_numerichost, strerror};
 
 use crate::statesync::{Complete, UserAction, UserStream};
 
+mod attach;
+mod session;
+
+use session::Session;
+
 type ServerConnection = Transport<Complete, UserStream>;
 
 /// Upstream `PACKAGE_STRING`, following the launcher's naming.
@@ -136,6 +141,12 @@ fn print_usage(stream: &mut dyn Write, argv0: &str) {
     let _ = writeln!(
         stream,
         "Usage: {argv0} new [-s] [-v] [-i LOCALADDR] [-p PORT[:PORT2]] [-c COLORS] [-l NAME=VALUE] [--scrollback MIB] [-- COMMAND...]"
+    );
+    /* mosh-rs (PLAN.md 13.1) */
+    let _ = writeln!(stream, "       {argv0} ls [--width COLUMNS]");
+    let _ = writeln!(
+        stream,
+        "       {argv0} attach [SESSION] [-s] [-i LOCALADDR] [-p PORT[:PORT2]]"
     );
 }
 
@@ -302,6 +313,14 @@ pub fn main() -> i32 {
             argc = i; /* rest of options before -- */
             break;
         }
+    }
+
+    /* mosh-rs (PLAN.md 13.1): commands for running sessions */
+    if argc >= 2 && argv[1] == "ls" {
+        return attach::ls(&argv[2..argc]);
+    }
+    if argc >= 2 && argv[1] == "attach" {
+        return attach::attach(&argv[1..argc], command_argv.is_some());
     }
 
     /* Parse new command-line syntax */
@@ -591,6 +610,9 @@ fn run_server(
     network.set_verbose(verbose);
     Select::set_verbose(verbose);
 
+    /* mosh-rs (PLAN.md 13.1): before the fork, so that a warning is seen */
+    let mut session = Session::new(&command_argv[0].to_string_lossy());
+
     /*
      * If mosh-server is run on a pty, then typeahead may echo and break mosh.pl's
      * detection of the MOSH CONNECT message.  Print it on a new line to bodge
@@ -757,6 +779,8 @@ fn run_server(
         pipe_write,
         &mut terminal,
         &mut network,
+        &mut session,
+        verbose,
         network_timeout,
         network_signaled_timeout,
     ) {
@@ -810,6 +834,9 @@ struct Serve<'a> {
     pipe_fd: Option<OwnedFd>,
     terminal: &'a mut Complete,
     network: &'a mut ServerConnection,
+    /* mosh-rs (PLAN.md 13.1) */
+    session: &'a mut Session,
+    verbose: u32,
     network_timeout_ms: u64,
     network_signaled_timeout_ms: u64,
     sel: Select,
@@ -832,11 +859,15 @@ enum Next {
     Break,
 }
 
+// Upstream's parameters plus the mosh-rs session and its verbosity.
+#[allow(clippy::too_many_arguments)]
 fn serve(
     host_fd: &OwnedFd,
     pipe_fd: OwnedFd,
     terminal: &mut Complete,
     network: &mut ServerConnection,
+    session: &mut Session,
+    verbose: u32,
     network_timeout: i64,
     network_signaled_timeout: i64,
 ) -> Result<(), Error> {
@@ -856,6 +887,8 @@ fn serve(
         pipe_fd: Some(pipe_fd),
         terminal,
         network,
+        session,
+        verbose,
         network_timeout_ms,
         network_signaled_timeout_ms,
         sel,
@@ -869,24 +902,26 @@ fn serve(
         saved_addr: None,
     };
 
-    loop {
+    let result = loop {
         match s.serve_iteration() {
             Ok(Next::Continue) => {}
-            Ok(Next::Break) => break,
+            Ok(Next::Break) => break Ok(()),
             Err(Error::Network(e)) => {
                 errln!("{e}");
                 spin();
             }
             Err(Error::Crypto(e)) => {
                 if e.fatal {
-                    return Err(Error::Crypto(e));
+                    break Err(Error::Crypto(e));
                 } else {
                     errln!("Crypto exception: {e}");
                 }
             }
         }
-    }
-    Ok(())
+    };
+    s.session.end(s.terminal);
+    s.session.linger(s.terminal);
+    result
 }
 
 impl Serve<'_> {
@@ -896,6 +931,7 @@ impl Serve<'_> {
         let host_fd = self.host_fd;
         let network = &mut *self.network;
         let terminal = &mut *self.terminal;
+        let session = &mut *self.session;
         let sel = &mut self.sel;
 
         let mut timeout = i32::MAX;
@@ -923,6 +959,7 @@ impl Serve<'_> {
             }
             timeout = timeout.min(network_sleep as i32);
         }
+        timeout = timeout.min(session.wait_time());
 
         /* poll for events */
         sel.clear_fds();
@@ -933,6 +970,7 @@ impl Serve<'_> {
         if !network.shutdown_in_progress() && !self.host_eof {
             sel.add_fd(host_fd.as_raw_fd());
         }
+        session.add_fds(sel);
 
         let active_fds = sel.select(timeout);
         freeze_timestamp(); /* inside upstream's Select::select */
@@ -941,13 +979,31 @@ impl Serve<'_> {
             return Ok(Next::Break);
         }
 
+        /* mosh-rs (PLAN.md 13.1): requests for this session, and the switch
+        to a new client once its first state has arrived */
+        let mut network_ready = sel.read(network_fd);
+        if network.shutdown_in_progress() {
+            session.end(terminal);
+        }
+        let new_client = session.handle_events(sel, terminal, self.verbose);
+        let switched = new_client.is_some();
+        if let Some(new_client) = new_client {
+            session.replace(std::mem::replace(network, new_client));
+            terminal.start_new_client();
+            self.last_remote_num = 0;
+            self.acked_scrolled = 0;
+            network_ready = true;
+        }
+
         now = timestamp();
         let time_since_remote_state = now.wrapping_sub(network.get_latest_remote_state().timestamp);
         let mut terminal_to_host: Vec<u8> = Vec::new();
 
-        if sel.read(network_fd) {
+        if network_ready {
             /* packet received from the network */
-            network.recv()?;
+            if !switched {
+                network.recv()?;
+            }
 
             /* mosh-rs scrollback (PLAN.md 6.3): an ack frees delivered lines
             and opens the window for more */
@@ -969,6 +1025,9 @@ impl Serve<'_> {
                 /* apply userstream to terminal */
                 for i in 0..us.size() {
                     let action = us.get_action(i);
+                    if let UserAction::UserByte(_) = action {
+                        session.note_typed();
+                    }
                     if let UserAction::Resize(res) = action {
                         /* apply only the last consecutive Resize action */
                         if i < us.size() - 1 {
@@ -1063,6 +1122,7 @@ impl Serve<'_> {
                 }
                 Ok(0) | Err(_) => network.start_shutdown(),
                 Ok(n) => {
+                    session.note_output();
                     terminal_to_host.extend(terminal.act(&buf[..n]));
                     terminal.publish_scrollback(self.acked_scrolled);
 
@@ -1131,6 +1191,8 @@ impl Serve<'_> {
             return Ok(Next::Break);
         }
 
+        session.observe_client(self.child_released.then_some(time_since_remote_state));
+
         /* update utmp if has been more than 30 seconds since heard from client */
         if self.connected_utmp && time_since_remote_state > 30000 {
             sys::utempter_remove_record(host_fd.as_fd());
@@ -1146,7 +1208,10 @@ impl Serve<'_> {
             network.set_current_state(terminal);
         }
 
-        if network.get_remote_state_num() == 0 && time_since_remote_state >= TIMEOUT_IF_NO_CLIENT {
+        if session.waits_for_first_client()
+            && network.get_remote_state_num() == 0
+            && time_since_remote_state >= TIMEOUT_IF_NO_CLIENT
+        {
             errln!(
                 "No connection within {} seconds.",
                 TIMEOUT_IF_NO_CLIENT / 1000

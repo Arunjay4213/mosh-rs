@@ -254,6 +254,10 @@ pub fn main() -> i32 {
         Err(_) => false,
     };
 
+    if client.opened_elsewhere() {
+        /* mosh-rs (PLAN.md 13.1) */
+        outln!("[mosh: now open in another terminal; mosh --attach HOST brings it back.]");
+    }
     outln!("[mosh is exiting.]");
     let _ = std::io::stdout().flush();
 

@@ -607,6 +607,14 @@ impl STMClient {
         }
     }
 
+    /// mosh-rs (PLAN.md 13.1): the server said that the session goes on with
+    /// another client.
+    pub fn opened_elsewhere(&self) -> bool {
+        self.network
+            .as_ref()
+            .is_some_and(|n| n.get_latest_remote_state().state.get_opened_elsewhere())
+    }
+
     /// mosh-rs scrollback: moves the cursor to the start of the first row
     /// below the screen's text, or of the cursor's row if that is lower
     /// (scrolling the host when the text reaches the last row).
