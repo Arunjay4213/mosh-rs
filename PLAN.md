@@ -430,7 +430,7 @@ Only the relay program must be mosh-rs.
 **The byte stream.**
 The relay prints the line `MOSH RELAY 1`; the client ignores everything before it, so a login script that prints text does no harm.
 After it, both directions are frames: a 2-byte big-endian length and that many bytes, at most 2048 (mosh's own receive limit).
-An empty frame from the client is a receipt for the oldest datagram it has not yet acknowledged; see "Queueing".
+An empty frame is a receipt for the oldest datagram that has none yet; see "Queueing".
 A longer frame ends the relay.
 
 **In the client.**
@@ -447,7 +447,7 @@ An empty datagram on that socket is never mosh data: from the bridge it means "l
 | `Udp` | UDP | data unanswered for 3 s: `StartingRelay` |
 | `StartingRelay` | UDP | UDP answers: `Udp`, and ssh is stopped. The relay's line arrives: `Relay`. ssh fails: `RelayDown` or `NoRelay` |
 | `Relay` | relay | a UDP probe is answered: `TryingUdp`. ssh ends, or nothing is answered for 10 s: `RelayDown` |
-| `TryingUdp` | UDP, relay kept open | 10 s of answers: `Udp`, and ssh is stopped. Data unanswered for 1.5 s: back to `Relay` |
+| `TryingUdp` | UDP, relay kept open | 10 s of answers: `Udp`, and ssh is stopped. Data unanswered for 1.5 s plus two round trips: back to `Relay` |
 | `RelayDown` | UDP | UDP answers: `Udp`. The retry time comes (at once, then 1, 2, 4 ... 60 s): `StartingRelay` |
 | `NoRelay` | UDP | UDP answers: `Udp`. No more ssh attempts in this outage |
 | `Disabled` | UDP | never |
@@ -467,6 +467,7 @@ With `--relay=auto` or `always`, the launcher's ssh keeps its connection open fo
 If UDP works, nothing else happens and ssh closes the connection by itself; no second connection is opened.
 If UDP is blocked, the relay starts over it: about 2 round trips, and no second password, touch or one-time code.
 The socket is only put in a directory that the user owns and others cannot write to (`$XDG_RUNTIME_DIR`, else `~/.ssh`), because in `/tmp` another user could put their own socket there once ssh has removed it.
+With `ControlPersist`, ssh sends its ProxyCommand's stderr, which carries `MOSH IP`, to `/dev/null`; so the ProxyCommand's stderr goes to a private file next to the socket, which the launcher reads along with ssh's lines and removes.
 The launcher first binds a test socket there, because ssh exits when it cannot create its own (for example on NFS); if that fails, the relay opens a new connection.
 Windows OpenSSH has no ControlMaster, so there the relay always opens a new connection.
 With `--experimental-remote-ip=remote` or `local` the user's own ssh configuration decides about connection sharing, as before.
@@ -479,19 +480,22 @@ The first attempt goes to the address the session was started with, which is the
 
 **Two paths at once.**
 Every datagram takes a new sequence number from the one process-wide counter, whichever way it goes, so a nonce is never used for two plaintexts.
-A UDP probe sends the same ciphertext both ways.
+During a UDP probe every datagram goes both ways, as the same ciphertext; not only the first, because mosh repeats unacknowledged data every half round trip, and a repeat by the relay alone would make the server answer there.
 If the UDP copy arrives, it arrives first (the relay crosses the same network and then ssh); the server answers to UDP, and ignores the second copy for addressing, because its number is not new.
 Late datagrams from an old path have old numbers and cannot move the server's or the client's idea of the path.
 If the UDP copy is lost, the relay copy does the work and nothing is delayed.
 The one harmful case is a network that passes UDP to the server but not back: the server then answers into nothing until the next relay datagram.
-The client sends one 1.5 s after an unanswered probe, and probes such a network four times less often each time (10 s up to 300 s).
+So a probe is short: 0.4 s plus two round trips, after which the client sends through the relay alone, and it probes such a network four times less often each time (10 s up to 300 s).
 A probe uses a new local port, as mosh's port hopping does.
 If UDP fails again within 60 s of coming back, the time between probes doubles, so a network that comes and goes does not make the session switch all the time.
 
 **Queueing.**
 mosh paces itself by its round-trip estimate and expects old datagrams to be dropped, but TCP queues them: sshd's socket buffer alone grows to 4 MB.
-So the relay limits what is on its way to the client.
-The client returns a receipt for each datagram; the relay stops reading the session's datagrams while more than a window is outstanding, and the kernel's UDP buffer then drops what does not fit, as a router would.
+So each end returns a receipt for every datagram, and each end's `Outbox` (`relay.rs`) gives ssh only a window of bytes without a receipt.
+The window starts at 8 KB, grows by one datagram per receipt while it is full, and shrinks by an eighth when a receipt takes 100 ms longer than the shortest one (4 KB to 256 KB), so little waits in TCP even on a slow link.
+Datagrams that wait for the window are sent in order, until the next instruction has waited 1.1 s: that is when mosh gives a datagram up (its longest retransmission timeout, 1 s, and 100 ms) and makes new instructions from an acknowledged state, so then only the newest is sent.
+Whole instructions are skipped, never parts, because a part is useless; the datagrams of one instruction are recognized by arriving within 5 ms of each other.
+A fixed 32 KB window in front of the kernel's UDP buffer was tried first: with a screen full of changing colors on a 256 kbit/s link, a key took 4.5 s to show, against 0.4 s over UDP.
 
 **Dead peers.**
 The relay ends when its stdin ends, when the session's port is closed (ICMP port unreachable), or when it has heard nothing from the client for 60 s (a client on the relay sends every 3 s).
@@ -510,4 +514,4 @@ Attacks considered: a network that blocks UDP to force ssh gains nothing (the sa
 `--relay=auto` (default), `always` (ssh from the start, UDP never used), `never` (upstream behavior); the environment variable `MOSH_RELAY` sets the default, as `MOSH_PREDICTION_DISPLAY` does for `--predict`.
 `--relay-server=COMMAND` names the program that runs the relay (default: the `--server` command), for hosts whose sessions run stock mosh-server.
 The launcher passes the mode in `MOSH_RELAY` and the ssh command lines in `MOSH_RELAY_SSH` (one per line, shell-quoted).
-While ssh is in use the window title starts with `[mosh over ssh]` instead of `[mosh]`, and the blue bar says so for 4 s after the switch.
+While ssh is in use the window title starts with `[mosh over ssh]` instead of `[mosh]`, and the blue bar says so for 4 s after the switch, but not while the cursor is on the top row, which the bar would cover (a first prompt).

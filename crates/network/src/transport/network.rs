@@ -206,7 +206,7 @@ pub enum Route {
     Udp,
     /// To the relay (nowhere while none is attached).
     Relay,
-    /// The same ciphertext both ways: the UDP copy asks whether UDP works.
+    /// The same ciphertext both ways: the UDP one asks whether UDP works.
     Both,
 }
 

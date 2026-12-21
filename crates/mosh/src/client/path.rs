@@ -62,8 +62,12 @@ const FIRST_PROBE: u64 = 5000;
 /// Time between UDP probes, and its limit for networks that punish them.
 const PROBE_INTERVAL: u64 = 10000;
 const PROBE_INTERVAL_MAX: u64 = 300_000;
-/// How long a probe's answer may take, plus the round-trip time.
-const PROBE_WAIT: u64 = 1500;
+/// How long a probe's answer may take, plus two round trips: the server
+/// delays an acknowledgement by up to 100 ms. Short, because on a network that
+/// passes UDP in one direction only, the session stands still meanwhile.
+const PROBE_WAIT: u64 = 400;
+/// In the trial, UDP is dead after this long plus two round trips.
+const TRIAL_DEAD: u64 = 1500;
 /// UDP must work for this long before the relay is stopped.
 const TRIAL: u64 = 10000;
 /// In the trial, how long after an answer to ask again.
@@ -90,7 +94,10 @@ enum Mode {
 enum Probe {
     /// The next probe is due at this time.
     Due(u64),
-    /// A copy of a question went by UDP at this time.
+    /// A question went both ways at this time, and so does all that follows
+    /// until it is answered or its time is up: mosh repeats what is not
+    /// acknowledged, and a repeat by the relay alone would make the server
+    /// answer there.
     Asked(u64),
 }
 
@@ -311,7 +318,7 @@ impl Path {
             }
 
             State::TryingUdp { since, relay } => {
-                if waited >= PROBE_WAIT + round_trip {
+                if waited >= TRIAL_DEAD + 2 * round_trip {
                     self.udp_trial_failed(now, relay, network)
                 } else if now - since >= TRIAL {
                     self.udp_works(now, network)
@@ -390,6 +397,9 @@ impl Path {
     fn start_relay(&mut self, now: u64, network: &mut NetworkType) -> Option<Notice> {
         let words = &self.commands[self.attempts as usize % self.commands.len()];
         self.attempts += 1;
+        if self.mode == Mode::Always {
+            network.get_connection().set_route(Route::Relay);
+        }
         match Relay::start(words).and_then(|relay| Ok((relay.socket()?, relay))) {
             Ok((socket, relay)) => {
                 network.get_connection().set_relay(Some(socket));
@@ -491,8 +501,6 @@ impl Path {
         network: &mut NetworkType,
         size: Resize,
     ) -> Probe {
-        /* whatever was asked, only that one datagram goes both ways */
-        network.get_connection().set_route(Route::Relay);
         match probe {
             _ if self.mode == Mode::Always => Probe::Due(u64::MAX),
             /* also when ssh stalls: the network may have changed */
@@ -506,9 +514,11 @@ impl Path {
             }
             /* the relay copy did the work: UDP does not reach the server */
             Probe::Asked(_) if answered == Some(Way::Relay) => {
+                network.get_connection().set_route(Route::Relay);
                 Probe::Due(now + self.probe_interval)
             }
-            Probe::Asked(at) if now - at >= PROBE_WAIT + round_trip => {
+            Probe::Asked(at) if now - at >= PROBE_WAIT + 2 * round_trip => {
+                network.get_connection().set_route(Route::Relay);
                 /* no answer at all. If ssh is not just slow, the server got
                 the UDP copy and answers there, but nothing comes back: a
                 datagram through the relay makes it answer here again. */

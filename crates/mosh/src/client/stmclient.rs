@@ -229,6 +229,11 @@ pub struct STMClient {
 
     /// mosh-rs relay (PLAN.md 13.2): UDP or ssh.
     path: Path,
+    /// The last "connecting" message shown: `connecting_notification`, or the
+    /// relay's (mosh-rs), which can change.
+    connecting_shown: String,
+    /// mosh-rs relay: the "now over ssh" notice has yet to be shown.
+    relay_notice_due: bool,
 }
 
 /// mosh-rs relay: how long the "now over ssh" notice stays (ms).
@@ -286,6 +291,8 @@ impl STMClient {
             screen_given_away: false,
             host_alternate: false,
             path: Path::new(None, None, false),
+            connecting_shown: String::new(),
+            relay_notice_due: false,
         };
         if let Some(predict_mode) = predict_mode {
             let pref = match predict_mode {
@@ -318,30 +325,43 @@ impl STMClient {
 
     /// mosh-rs relay: show that the session's way has changed.
     fn show_path(&mut self, notice: &Notice) {
-        let (title, message) = match notice {
-            Notice::OnRelay => (
-                "[mosh over ssh] ",
-                "UDP does not get through; this session now runs over ssh.".to_string(),
-            ),
-            Notice::OnUdp => ("[mosh] ", String::new()),
-            Notice::NoRelay(why) => (
-                "[mosh] ",
-                swprintf128(format!("UDP does not get through, and ssh failed: {why}")),
-            ),
+        let title = match notice {
+            Notice::OnRelay => "[mosh over ssh] ",
+            Notice::OnUdp | Notice::NoRelay(_) => "[mosh] ",
         };
         if std::env::var_os("MOSH_TITLE_NOPREFIX").is_none() {
             self.overlays.set_title_prefix(title);
         }
-        /* the "ssh failed" message stays until UDP works */
-        let permanent = matches!(notice, Notice::NoRelay(_));
-        self.overlays
-            .get_notification_engine()
-            .set_notification_string(&message, permanent, false);
-        if !permanent && !message.is_empty() {
-            self.overlays
-                .get_notification_engine()
-                .expire_message_in(RELAY_NOTICE_MS);
+        self.relay_notice_due = matches!(notice, Notice::OnRelay);
+        let bar = self.overlays.get_notification_engine();
+        match notice {
+            Notice::OnRelay => {}
+            Notice::OnUdp => bar.set_notification_string("", false, true),
+            /* stays until UDP works */
+            Notice::NoRelay(why) => {
+                let message = format!("UDP does not get through, and ssh failed: {why}");
+                bar.set_notification_string(&swprintf128(message), true, true);
+            }
         }
+    }
+
+    /// mosh-rs relay: the bar's "now over ssh", once, and only when it does
+    /// not cover the line the user is typing on.
+    fn show_relay_notice(&mut self) {
+        if !self.relay_notice_due
+            || self.still_connecting()
+            || self.local_framebuffer.ds.get_cursor_row() == 0
+        {
+            return;
+        }
+        self.relay_notice_due = false;
+        let bar = self.overlays.get_notification_engine();
+        bar.set_notification_string(
+            "UDP does not get through; this session now runs over ssh.",
+            false,
+            false,
+        );
+        bar.expire_message_in(RELAY_NOTICE_MS);
     }
 
     fn resume(&mut self) {
@@ -1188,6 +1208,7 @@ impl STMClient {
                     .path
                     .connecting_message(&self.port)
                     .map_or_else(|| self.connecting_notification.clone(), swprintf128);
+                self.connecting_shown = tmp.clone();
                 self.overlays
                     .get_notification_engine()
                     .set_notification_string(&tmp, false, true);
@@ -1197,7 +1218,7 @@ impl STMClient {
                 .overlays
                 .get_notification_engine()
                 .get_notification_string()
-                == self.connecting_notification)
+                == self.connecting_shown)
         {
             self.overlays
                 .get_notification_engine()
@@ -1211,6 +1232,7 @@ impl STMClient {
         if let Some(notice) = self.path.step(network, size) {
             self.show_path(&notice);
         }
+        self.show_relay_notice();
 
         self.net().tick()?;
 

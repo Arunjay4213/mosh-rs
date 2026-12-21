@@ -824,6 +824,7 @@ pub fn main() -> ! {
     let mut first_lines: Vec<Vec<u8>> = Vec::new();
     /* mosh-rs relay: what the relay's ssh needs from the first one */
     let mut relay_proxy: Option<(String, Option<String>)> = None;
+    let mut proxy_report: Option<relay::ProxyReport> = None;
     let mut cmd;
     if localhost {
         cmd = Command::new("sh");
@@ -884,9 +885,16 @@ pub fn main() -> ! {
             } else {
                 relay::control_socket()
             };
+            proxy_report = control
+                .as_ref()
+                .and_then(|c| relay::ProxyReport::new(c).ok());
+            let control = control.filter(|_| proxy_report.is_some());
+            let redirection = proxy_report
+                .as_ref()
+                .map_or_else(String::new, relay::ProxyReport::redirection);
             cmd.args(["-S", control.as_deref().unwrap_or("none"), "-o"])
                 .arg(format!(
-                    "ProxyCommand={quoted_proxy_command} --fake-proxy -- %h %p"
+                    "ProxyCommand={quoted_proxy_command} --fake-proxy -- %h %p{redirection}"
                 ));
             if control.is_some() {
                 cmd.args(relay::keep_open_options());
@@ -915,16 +923,16 @@ pub fn main() -> ! {
             None
         }
     };
-    let mut first_lines = first_lines.into_iter();
+    let mut lines = std::collections::VecDeque::from(first_lines);
     let stdout = std::io::stdout();
     loop {
-        let raw = match first_lines.next() {
-            Some(raw) => raw,
-            None => match child.as_mut().map(|c| c.read_line()) {
-                Some(Ok(Some(raw))) => raw,
-                _ => break,
-            },
-        };
+        if lines.is_empty() {
+            let line = child.as_mut().and_then(|c| c.read_line().ok().flatten());
+            /* mosh-rs relay: what the ProxyCommand wrote before that */
+            lines.extend(proxy_report.iter_mut().flat_map(|r| r.new_lines()));
+            lines.extend(line);
+        }
+        let Some(raw) = lines.pop_front() else { break };
         let line = String::from_utf8_lossy(&raw);
         if line.starts_with("MOSH IP ") {
             if ip.is_some() {
@@ -972,6 +980,7 @@ pub fn main() -> ! {
     if let Some(child) = child {
         let _ = child.finish();
     }
+    drop(proxy_report);
 
     let ip = match (ip, sship) {
         (Some(ip), _) => ip,

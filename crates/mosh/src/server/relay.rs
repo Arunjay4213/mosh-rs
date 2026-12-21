@@ -37,39 +37,19 @@
 //! to a socket of a mosh process of the same user.
 
 use mosh_platform::errln;
-use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, UdpSocket};
 use std::os::fd::AsFd;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::relay::{read_frame, write_frame, EXIT_NO_SESSION, GREETING, MAX_DATAGRAM};
+use crate::relay::{read_frame, Outbox, EXIT_NO_SESSION, GREETING, MAX_DATAGRAM};
 
 /// With nothing from the client for this long, it is gone: a client on the
 /// relay sends at least every 3 s, and one that tries UDP again keeps the
 /// relay for 10 s.
 const IDLE_LIMIT: Duration = Duration::from_secs(60);
-
-/// Bytes on their way to the client (sent, no receipt yet) above which the
-/// relay stops taking datagrams from the session.
-const WINDOW: usize = 32 * 1024;
-
-/// What the two directions share.
-struct Shared {
-    /// Sizes of the datagrams sent to the client without a receipt yet.
-    in_flight: VecDeque<usize>,
-    /// When the client was last heard.
-    heard: Instant,
-}
-
-/// The shared state and the signal that a receipt arrived.
-type Relay = Arc<(Mutex<Shared>, Condvar)>;
-
-fn lock(relay: &Relay) -> MutexGuard<'_, Shared> {
-    relay.0.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// Runs the relay; `args` is what follows `relay`. Returns the exit status.
 pub fn main(argv0: &str, args: &[OsString]) -> i32 {
@@ -108,40 +88,30 @@ fn copy(session: UdpSocket) -> io::Result<i32> {
     /* on a line of its own, whatever a login script printed */
     stdout.write_all(format!("\n{GREETING}\n").as_bytes())?;
 
-    let relay: Relay = Arc::new((
-        Mutex::new(Shared {
-            in_flight: VecDeque::new(),
-            heard: Instant::now(),
-        }),
-        Condvar::new(),
-    ));
-    let (to_session, from_client) = (session.try_clone()?, relay.clone());
-    std::thread::spawn(move || {
-        client_to_session(&to_session, &from_client);
-        /* ssh is gone, or sent something that is not a frame */
-        std::process::exit(0);
-    });
+    let to_client = Arc::new(Outbox::default());
+    let heard = Arc::new(Mutex::new(Instant::now()));
+    {
+        let (session, to_client, heard) = (session.try_clone()?, to_client.clone(), heard.clone());
+        std::thread::spawn(move || {
+            from_client(&session, &to_client, &heard);
+            /* ssh is gone, or sent something that is not a frame */
+            std::process::exit(0);
+        });
+    }
+    {
+        let to_client = to_client.clone();
+        std::thread::spawn(move || {
+            let _ = to_client.write_to(&mut stdout);
+            std::process::exit(0);
+        });
+    }
 
     /* wake up now and then to look at the idle limit */
     session.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut buf = [0u8; MAX_DATAGRAM];
     loop {
         match session.recv(&mut buf) {
-            Ok(n) => {
-                let mut shared = lock(&relay);
-                while shared.in_flight.iter().sum::<usize>() >= WINDOW {
-                    if shared.heard.elapsed() > IDLE_LIMIT {
-                        return Ok(0);
-                    }
-                    shared = relay
-                        .1
-                        .wait_timeout(shared, Duration::from_secs(5))
-                        .map_or_else(|e| e.into_inner().0, |w| w.0);
-                }
-                shared.in_flight.push_back(n);
-                drop(shared);
-                write_frame(&mut stdout, &buf[..n])?;
-            }
+            Ok(n) => to_client.push(&buf[..n]),
             /* the session's port was closed */
             Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => return Ok(EXIT_NO_SESSION),
             Err(e)
@@ -153,27 +123,28 @@ fn copy(session: UdpSocket) -> io::Result<i32> {
                 ) => {}
             Err(e) => return Err(e),
         }
-        if lock(&relay).heard.elapsed() > IDLE_LIMIT {
+        let idle = heard.lock().map_or(Duration::ZERO, |h| h.elapsed());
+        if idle > IDLE_LIMIT {
             return Ok(0);
         }
     }
 }
 
-/// The other direction, until stdin ends.
-fn client_to_session(session: &UdpSocket, relay: &Relay) {
+/// The client's frames, until stdin ends.
+fn from_client(session: &UdpSocket, to_client: &Outbox, heard: &Mutex<Instant>) {
     let mut stdin = io::stdin().lock();
     let mut buf = [0u8; MAX_DATAGRAM];
     while let Ok(n) = read_frame(&mut stdin, &mut buf) {
-        let mut shared = lock(relay);
-        shared.heard = Instant::now();
+        if let Ok(mut heard) = heard.lock() {
+            *heard = Instant::now();
+        }
         if n == 0 {
-            shared.in_flight.pop_front();
-            relay.1.notify_one();
+            to_client.receipt();
         } else {
-            drop(shared);
             /* a full buffer drops the datagram, as the network would; a
             closed port is reported to the other thread's recv too */
             let _ = session.send(&buf[..n]);
+            to_client.owe_receipt();
         }
     }
 }

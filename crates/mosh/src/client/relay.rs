@@ -32,22 +32,22 @@
 
 //! mosh-rs relay (PLAN.md 13.2), not in upstream: the ssh child that runs
 //! `mosh-server relay`, and the bridge between its pipes and a UDP socket on
-//! loopback that `Connection` uses like any other. Two threads copy (a pipe
-//! cannot be waited on with sockets on Windows), a third keeps the end of
-//! what ssh writes to stderr. Nothing here writes to the terminal.
+//! loopback that `Connection` uses like any other. Threads copy (a pipe cannot
+//! be waited on with sockets on Windows), one of them the end of what ssh
+//! writes to stderr. Nothing here writes to the terminal.
 //!
 //! An empty datagram is never mosh data. From the bridge it means "look at
 //! the phase"; to the bridge it means "no more data, close ssh's stdin".
 
 use std::io::{self, BufRead, BufReader, Read};
 use std::net::{Ipv4Addr, UdpSocket};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use mosh_platform::process::{kill_group, spawn_off_terminal};
 
-use crate::relay::{read_frame, write_frame, EXIT_NO_SESSION, GREETING, MAX_DATAGRAM};
+use crate::relay::{read_frame, Outbox, EXIT_NO_SESSION, GREETING, MAX_DATAGRAM};
 
 /// What may come before the greeting (a login script's output).
 const MAX_PREAMBLE: u64 = 64 * 1024;
@@ -76,8 +76,8 @@ pub enum Failure {
 /// What the threads share with the client.
 struct Shared {
     phase: Mutex<Phase>,
-    /// None once closed.
-    stdin: Mutex<Option<ChildStdin>>,
+    /// What goes to ssh's stdin.
+    to_relay: Outbox,
     /// The end of ssh's stderr.
     errors: Mutex<Vec<u8>>,
     /// The bridge's end of the loopback pair.
@@ -127,7 +127,7 @@ impl Relay {
         )?;
         let shared = Arc::new(Shared {
             phase: Mutex::new(Phase::Starting),
-            stdin: Mutex::new(child.stdin.take()),
+            to_relay: Outbox::default(),
             errors: Mutex::new(Vec::new()),
             bridge,
         });
@@ -136,8 +136,15 @@ impl Relay {
             std::thread::spawn(move || {
                 shared.relay_to_client(stdout);
                 *lock(&shared.phase) = Phase::Ended;
-                *lock(&shared.stdin) = None;
+                shared.to_relay.close();
                 shared.wake_client();
+            });
+        }
+        if let Some(mut stdin) = child.stdin.take() {
+            let shared = shared.clone();
+            std::thread::spawn(move || {
+                let _ = shared.to_relay.write_to(&mut stdin);
+                /* dropping stdin closes it */
             });
         }
         if let Some(mut stderr) = child.stderr.take() {
@@ -260,11 +267,12 @@ impl Shared {
         *lock(&self.phase) = Phase::Ready;
         self.wake_client();
         let mut buf = [0u8; MAX_DATAGRAM];
-        while let Ok(n @ 1..) = read_frame(&mut stdout, &mut buf) {
-            let _ = self.bridge.send(&buf[..n]);
-            /* the receipt */
-            if !self.write(&[]) {
-                return;
+        while let Ok(n) = read_frame(&mut stdout, &mut buf) {
+            if n == 0 {
+                self.to_relay.receipt();
+            } else {
+                let _ = self.bridge.send(&buf[..n]);
+                self.to_relay.owe_receipt();
             }
         }
     }
@@ -275,8 +283,8 @@ impl Shared {
         loop {
             match self.bridge.recv(&mut buf) {
                 Ok(n @ 1..) => {
-                    if *lock(&self.phase) == Phase::Ready && !self.write(&buf[..n]) {
-                        return;
+                    if *lock(&self.phase) == Phase::Ready {
+                        self.to_relay.push(&buf[..n]);
                     }
                 }
                 Err(e)
@@ -293,18 +301,10 @@ impl Shared {
                 }
                 /* "close", or the client's socket is gone */
                 Ok(_) | Err(_) => {
-                    *lock(&self.stdin) = None;
+                    self.to_relay.close();
                     return;
                 }
             }
-        }
-    }
-
-    /// Writes a frame to ssh; false once ssh's stdin is closed.
-    fn write(&self, datagram: &[u8]) -> bool {
-        match &mut *lock(&self.stdin) {
-            Some(stdin) => write_frame(stdin, datagram).is_ok(),
-            None => false,
         }
     }
 }

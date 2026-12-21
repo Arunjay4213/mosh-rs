@@ -57,6 +57,49 @@ pub fn keep_open_options() -> Vec<String> {
     ]
 }
 
+/// What the first ssh's ProxyCommand writes to stderr (`MOSH IP` and its
+/// errors). ssh sends that to /dev/null when it is to keep the connection
+/// open, so it goes through a file, which is removed when this is dropped.
+pub struct ProxyReport {
+    file: std::fs::File,
+    path: String,
+}
+
+impl ProxyReport {
+    /// Creates the file next to the control socket.
+    pub fn new(control: &str) -> std::io::Result<ProxyReport> {
+        let path = format!("{control}.log");
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .append(true)
+            .create_new(true)
+            .open(&path)?;
+        Ok(ProxyReport { file, path })
+    }
+
+    /// What to append to the ProxyCommand, which `/bin/sh` runs.
+    pub fn redirection(&self) -> String {
+        let path = shell_quote(std::slice::from_ref(&self.path));
+        /* `%` starts a token in ProxyCommand */
+        format!(" 2>>{}", path.replace('%', "%%"))
+    }
+
+    /// The lines written since the last call.
+    pub fn new_lines(&mut self) -> Vec<Vec<u8>> {
+        let mut text = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut self.file, &mut text);
+        text.split_inclusive(|&b| b == b'\n')
+            .map(|l| l.trim_ascii_end().to_vec())
+            .collect()
+    }
+}
+
+impl Drop for ProxyReport {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
 /// A path for the first ssh's control socket, in a directory that only the
 /// user can write to, or None when ssh could not create one there (it would
 /// exit) or there is no such directory.
