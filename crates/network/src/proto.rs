@@ -155,6 +155,18 @@ pub mod host_buffers {
         /// mosh-rs extension `screenmode = 10` (PLAN.md 6.6)
         #[prost(message, optional, tag = "10")]
         pub screenmode: Option<ScreenMode>,
+        /// mosh-rs extension `selectionrepeats = 11` (PLAN.md 9.22)
+        #[prost(message, optional, tag = "11")]
+        pub selectionrepeats: Option<SelectionRepeats>,
+    }
+
+    /// mosh-rs `HostBuffers::SelectionRepeats` (PLAN.md 9.22): how many times
+    /// programs copied the text a selection already held; sent when it changes.
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct SelectionRepeats {
+        /// One count per selection, in the order `c`, `p`, `q`, `s`.
+        #[prost(uint32, repeated, tag = "1")]
+        pub count: Vec<u32>,
     }
 
     /// mosh-rs `HostBuffers::ScreenMode` (PLAN.md 6.6): which screen the

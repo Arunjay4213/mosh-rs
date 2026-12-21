@@ -862,3 +862,17 @@ Also in this commit: the unused `unicode-width` and `lexopt` declarations are re
 - v0.1.5 submitted by hand from the laptop (`copr-cli build`, source RPM built in a `fedora:latest` container with the workflow's steps): build 11492549 succeeded in all 8 chroots.
 - Clean `fedora:latest` container (aarch64): `dnf copr enable -y arunjay4213/mosh-rs && dnf install -y mosh-rs` installed `mosh-rs-0.1.5-1.fc45.aarch64`; `mosh --version` printed `mosh-rs 0.1.5 [build 0.1.5]`.
 - The workflow's submit step has still not run on GitHub; the next tag is its first run.
+
+## 2026-12-22 cursor shapes and clipboard (agent/v016-terminal)
+
+Reproduced first in real sessions with mosh-rs 0.1.5 and mosh 1.4.0 at both ends, the same with both: a copy in an inner tmux 3.4 did not reach the host's clipboard, vim's insert-mode bar did not show, copying the same text again after a local copy kept the local text, and a copy of about 22 KB was lost.
+With this branch at both ends all four work.
+`client_e2e clipboard_and_cursor_shape` runs the features through all four mixes with mosh 1.4.0.
+A branch server with a 0.1.5 or 1.4.0 client delivers tmux copies; the rest needs both ends.
+
+- `terminal_conformance`: `corpus files=27 dumps compared=54 frames compared=3024 (resize frames 756) mismatches=0`.
+- `statesync_roundtrip`: `files=27 steps=2214 upstream_identical_divergences=1 mismatches=0`.
+- `vt-fuzz --cases 200000 --jobs 4 --seed 161`: `mismatches=0`; the same with `--seed 162 --frames`: `mismatches=0`.
+- Size limit measured through `udp-impair` (100 ms each way, source code as the text, 5 seeds), seconds until the copy and the text after it arrived:
+  30% loss: 32 KB of base64 2.7-7.6; 48 KB 2.0-18.7 and one over 60; 64 KB 20-44 and one over 60; 96 KB 17-52 and three over 60.
+  10% loss: 32 KB 0.3-1.4; 48 KB 0.3-2.2; 64 KB 0.4-2.0.

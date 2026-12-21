@@ -31,6 +31,7 @@
 
 //! The terminal emulator: printing characters and routing actions. Port of upstream `src/terminal/terminal.{h,cc}`.
 
+use crate::parseraction::wchar_t;
 use crate::parseraction::Action;
 use crate::terminaldispatcher::{Dispatcher, Function_Type};
 use crate::terminalframebuffer::{Cell, Framebuffer};
@@ -65,6 +66,13 @@ impl Emulator {
     /// Takes the replies queued for the host (e.g. cursor position reports).
     pub fn read_octets_to_host(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.dispatch.terminal_to_host)
+    }
+
+    /// The OSC string received so far.
+    // Upstream name, kept so the port can be compared line by line.
+    #[allow(non_snake_case)]
+    pub fn get_OSC_string(&self) -> &[wchar_t] {
+        self.dispatch.get_OSC_string()
     }
 
     /// The current framebuffer.
