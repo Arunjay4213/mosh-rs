@@ -33,8 +33,8 @@ Install mosh-rs on the computer you type on (details and checksums in [Install](
 | macOS, Linux with Homebrew | `brew install Arunjay4213/mosh-rs/mosh-rs` |
 | Debian, Ubuntu, Fedora, RHEL | the `.deb` or `.rpm` package, see [Debian and Ubuntu](#debian-and-ubuntu-deb) and [Fedora and RHEL](#fedora-and-rhel-rpm) |
 | Arch Linux | `yay -S mosh-rs` (community package, see [Arch Linux](#arch-linux-aur)) |
-| Other Linux (x86_64, arm64, 32-bit ARM; ARMv6 from v0.1.6), macOS without Homebrew | `curl -fsSL https://raw.githubusercontent.com/Arunjay4213/mosh-rs/main/scripts/install.sh \| sh`, see [Install script](#install-script-linux-and-macos) |
-| Windows | `scoop bucket add mosh-rs https://github.com/Arunjay4213/scoop-mosh-rs` then `scoop install mosh-rs`, see [Scoop](#scoop-windows) |
+| Other Linux (x86_64, arm64, 32-bit ARM), macOS without Homebrew | `curl -fsSL https://raw.githubusercontent.com/Arunjay4213/mosh-rs/main/scripts/install.sh \| sh`, see [Install script](#install-script-linux-and-macos) |
+| Windows | `winget install Arunjay4213.mosh-rs`, or `scoop bucket add mosh-rs https://github.com/Arunjay4213/scoop-mosh-rs` then `scoop install mosh-rs`, see [winget and Scoop](#winget-and-scoop-windows) |
 | Anywhere with Rust 1.89 or later and a C compiler | `cargo install --locked mosh` |
 
 The install script downloads the release archive for your system, checks its SHA-256, and installs `mosh`, `mosh-client` and `mosh-server` into `/usr/local/bin` (or `~/.local/bin` without sudo); [read the script](scripts/install.sh) before you run it.
@@ -43,7 +43,7 @@ The server only needs a `mosh-server`, either upstream mosh 1.4 or mosh-rs (mosh
 Then connect as you would with ssh:
 
 ```sh
-mosh --version   # first line: mosh-rs 0.1.5 [build 0.1.5]
+mosh --version   # first line: mosh-rs 0.1.6 [build 0.1.6]
 mosh user@host
 ```
 
@@ -62,7 +62,7 @@ Scrollback is opt-in.
 You get it by running `mosh --scrollback host` against a mosh-rs `mosh-server`, while plain `mosh host` behaves like upstream and keeps no history.
 On Linux, each release program is a single static binary.
 
-mosh-rs is a young project: the current release is v0.1.5, which you can download from the [Releases page](https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.5) (see [Install](#install)).
+mosh-rs is a young project: the current release is v0.1.6, which you can download from the [Releases page](https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.6) (see [Install](#install)).
 It is tested against upstream mosh as described in [Verification at a glance](#verification-at-a-glance) and [How correctness is checked](#how-correctness-is-checked), but it has had no independent security audit.
 [Known limitations](#known-limitations) lists what has and has not been tested.
 The numbers and compatibility results in this README all come from real measurements, and anything not yet tested is marked.
@@ -81,6 +81,8 @@ Both speak the same protocol, so you can mix them: a mosh-rs client works with t
 | Protocol | mosh 1.4 | the same, plus optional fields that 1.4 peers ignore |
 | Native Windows client | no (WSL, Cygwin or a browser extension) | yes, `mosh.exe` in Windows Terminal |
 | Scrollback in your terminal's history | no ([mosh#122](https://github.com/mobile-shell/mosh/issues/122), open since 2012) | yes, with `mosh --scrollback` and a mosh-rs server |
+| Cursor shape (vim's insert-mode bar) | not forwarded ([mosh#352](https://github.com/mobile-shell/mosh/issues/352)) | forwarded, with mosh-rs 0.1.6 on both ends |
+| Copy to your clipboard from tmux on the server | no ([mosh#637](https://github.com/mobile-shell/mosh/issues/637)) | yes, with a mosh-rs 0.1.6 server and any client |
 | Install | distribution packages almost everywhere | static binaries, .deb and .rpm, Homebrew tap, Scoop, AUR, crates.io; no distribution packages yet |
 | Keystroke latency, output speed, recovery after an outage | baseline | the same within measurement noise ([BENCHMARKS](docs/BENCHMARKS.md)) |
 | Memory after a 1-hour session, client / server | 14.3 / 9.9 MiB | 4.1 / 2.5 MiB |
@@ -99,10 +101,12 @@ Every number above comes from a recorded run in this repository ([Performance](#
   Sleep and wake, network loss, and idle CPU were tested on Windows 11 (see [Windows](#windows)).
 - `mosh-server` is Unix-only, as in upstream.
 - `--bind-server` takes only `ssh` or `any`; the IP address form (`--bind-server=192.0.2.1`) is not supported and stops with "is not supported (use ssh or any)".
-- `mosh --version` and the programs' `--version` name mosh-rs (`mosh-rs 0.1.5 [build 0.1.5]`), not mosh 1.4.0, so a script that checks for upstream's version string sees a different one.
+- `mosh --version` and the programs' `--version` name mosh-rs (`mosh-rs 0.1.6 [build 0.1.6]`), not mosh 1.4.0, so a script that checks for upstream's version string sees a different one.
 - Login records (what `who` shows, and the "You have a detached Mosh session" warning at the next login) are written through libutempter's helper program, as upstream does through the library.
   On a server without libutempter's helper (the `libutempter0` package on Debian and Ubuntu, `libutempter` on Fedora and Arch), `mosh-server` writes none, like an upstream `mosh-server` built without utempter.
 - An unknown `TERM` falls back to xterm's capabilities, where upstream's client refuses to start.
+- Clipboard: a program on the server can write to your local clipboard (OSC 52) if your terminal allows it, up to about 24 KB of text per copy; a longer copy is dropped.
+  With mosh 1.4.0 at either end, its limit of about 12 KB applies.
 - No X forwarding, port forwarding, or SOCKS; mosh never had them.
 
 ## Why a rewrite
@@ -119,7 +123,7 @@ New features go in additive protobuf fields that existing peers ignore, which is
 
 mosh-rs is checked against upstream's own C++ code.
 The commands are in `tests/` and the numbers in [STATUS.md](STATUS.md).
-These are the main results at v0.1.5, unchanged since v0.1.2.
+These are the main results, unchanged since v0.1.2.
 
 - Every packet is encrypted with AES-128-OCB3 from the RustCrypto [`aes`](https://crates.io/crates/aes) and [`ocb3`](https://crates.io/crates/ocb3) crates, and the key schedule is wiped on drop as in upstream.
   `tests/tests/crypto_conformance.rs` encrypts and decrypts 2000 random packets with mosh-rs and with upstream's C++ linked into a harness.
@@ -137,7 +141,7 @@ The crypto and transport code is a line-by-line port of upstream's, backed by th
 
 ## Install
 
-Pre-built binaries and packages are attached to the [v0.1.5 release](https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.5), each archive with a `.sha256` file next to it for checking the download.
+Pre-built binaries and packages are attached to the [v0.1.6 release](https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.6), each archive with a `.sha256` file next to it for checking the download.
 From v0.1.5 on, every file also has two OpenPGP signatures (`.sig` and `.v6.sig`) made with keys that GitHub never holds; [docs/SIGNING.md](docs/SIGNING.md) has the fingerprints and the commands to verify a download.
 [Known limitations](#known-limitations) lists what has and has not been tested.
 
@@ -154,7 +158,13 @@ The [tap](https://github.com/Arunjay4213/homebrew-mosh-rs) installs the pre-buil
 It has builds for Apple silicon and Intel Macs and for Linux.
 Both it and the `mosh` formula install the same three programs, so they conflict; if you have the formula installed, run `brew unlink mosh` first.
 
-### Scoop (Windows)
+### winget and Scoop (Windows)
+
+```powershell
+winget install Arunjay4213.mosh-rs
+```
+
+or, with [Scoop](https://scoop.sh):
 
 ```powershell
 scoop bucket add mosh-rs https://github.com/Arunjay4213/scoop-mosh-rs
@@ -162,23 +172,22 @@ scoop install mosh-rs
 ```
 
 The [bucket](https://github.com/Arunjay4213/scoop-mosh-rs) installs `mosh.exe` and `mosh-client.exe` from the release zip, the native ARM64 build on Windows on Arm.
-A winget manifest has been submitted ([microsoft/winget-pkgs#452393](https://github.com/microsoft/winget-pkgs/pull/452393)), and once it is merged `winget install Arunjay4213.mosh-rs` will work too.
+New versions reach winget after Microsoft has reviewed them, so it can be behind the latest release for a few days.
 
 ### Debian and Ubuntu (.deb)
 
 Download the package for your CPU and install it with apt, which also installs `openssh-client` if it is missing:
 
 ```sh
-v=0.1.5; a=$(dpkg --print-architecture)   # amd64, arm64 or armhf
+v=0.1.6; a=$(dpkg --print-architecture)   # amd64, arm64 or armhf
 curl -LO https://github.com/Arunjay4213/mosh-rs/releases/download/v$v/mosh-rs_$v-1_$a.deb
 sudo apt install ./mosh-rs_$v-1_$a.deb
-mosh --version   # first line: mosh-rs 0.1.5 [build 0.1.5]
+mosh --version   # first line: mosh-rs 0.1.6 [build 0.1.6]
 man mosh
 ```
 
 The `armhf` package is for 32-bit ARM systems: 32-bit Raspberry Pi OS on any Raspberry Pi, and Debian or Ubuntu armhf.
-From v0.1.6 it holds ARMv6 binaries, so it also runs on a Raspberry Pi 1, Zero and Zero W, whose Raspberry Pi OS reports `armhf` too.
-The v0.1.5 `armhf` package needs an ARMv7 CPU (a Raspberry Pi 2 or newer) and stops with "Illegal instruction" on those boards.
+It holds ARMv6 binaries, so it also runs on a Raspberry Pi 1, Zero and Zero W (the v0.1.5 package did not).
 
 The package is named `mosh-rs` and conflicts with the distribution's `mosh` package, because both install `/usr/bin/mosh`, `mosh-client`, `mosh-server` and their man pages.
 If `mosh` is installed, apt asks before it removes it, and `dpkg -i` refuses with "conflicting packages".
@@ -197,7 +206,7 @@ sudo dnf install mosh-rs
 Without the repository, dnf installs the release package straight from its URL (use `aarch64` in place of `x86_64` on arm64):
 
 ```sh
-sudo dnf install https://github.com/Arunjay4213/mosh-rs/releases/download/v0.1.5/mosh-rs-0.1.5-1.x86_64.rpm
+sudo dnf install https://github.com/Arunjay4213/mosh-rs/releases/download/v0.1.6/mosh-rs-0.1.6-1.x86_64.rpm
 ```
 
 As with the `.deb`, the package is named `mosh-rs` and conflicts with the distribution's `mosh`; if that is installed, dnf stops with "conflicts with mosh" until you remove it (`sudo dnf remove mosh`).
@@ -227,7 +236,7 @@ It has been tested on Ubuntu, Debian, Fedora and Alpine Linux (x86_64, arm64 and
 Options go after `sh -s --`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Arunjay4213/mosh-rs/main/scripts/install.sh | sh -s -- --version v0.1.5
+curl -fsSL https://raw.githubusercontent.com/Arunjay4213/mosh-rs/main/scripts/install.sh | sh -s -- --version v0.1.6
 curl -fsSL https://raw.githubusercontent.com/Arunjay4213/mosh-rs/main/scripts/install.sh | sh -s -- --uninstall
 ```
 
@@ -238,13 +247,13 @@ On a Mac used as a server, use `mosh --server=/usr/local/bin/mosh-server host`, 
 ### Linux archives
 
 The archives hold static binaries for `mosh`, `mosh-client`, and `mosh-server`.
-There are Linux builds for x86_64, for 64-bit ARM (aarch64, arm64), for 32-bit ARMv7 (`armv7-unknown-linux-musleabihf`: ARMv7 or later, such as 32-bit Raspberry Pi OS on a Raspberry Pi 2 or newer), and from v0.1.6 for 32-bit ARMv6 (`arm-unknown-linux-musleabihf`: Raspberry Pi 1, Zero and Zero W; it runs on every later 32-bit ARM CPU too).
+There are Linux builds for x86_64, for 64-bit ARM (aarch64, arm64), for 32-bit ARMv7 (`armv7-unknown-linux-musleabihf`: ARMv7 or later, such as 32-bit Raspberry Pi OS on a Raspberry Pi 2 or newer), and for 32-bit ARMv6 (`arm-unknown-linux-musleabihf`: Raspberry Pi 1, Zero and Zero W; it runs on every later 32-bit ARM CPU too).
 On other CPUs, build from source [with cargo](#with-cargo).
 
 The commands below pick the archive from `uname -m` and stop at the first step that fails, so nothing is installed if the download or the checksum check fails:
 
 ```sh
-v=v0.1.5; m=$(uname -m)
+v=v0.1.6; m=$(uname -m)
 case $m in x86_64 | aarch64) t=$m-unknown-linux-musl ;; armv7l | armv8l) t=armv7-unknown-linux-musleabihf ;; armv6l) t=arm-unknown-linux-musleabihf ;; *) t=; echo "no mosh-rs build for $m" ;; esac
 [ -n "$t" ] &&
 curl -fLO https://github.com/Arunjay4213/mosh-rs/releases/download/$v/mosh-rs-$v-$t.tar.gz &&
@@ -252,10 +261,10 @@ curl -fLO https://github.com/Arunjay4213/mosh-rs/releases/download/$v/mosh-rs-$v
 sha256sum -c mosh-rs-$v-$t.tar.gz.sha256 &&
 tar xzf mosh-rs-$v-$t.tar.gz &&
 sudo install mosh-rs-$v-$t/mosh mosh-rs-$v-$t/mosh-client mosh-rs-$v-$t/mosh-server /usr/local/bin/ &&
-mosh --version   # first line: mosh-rs 0.1.5 [build 0.1.5]
+mosh --version   # first line: mosh-rs 0.1.6 [build 0.1.6]
 ```
 
-The ARMv6 archive (`armv6l`) first ships with v0.1.6, so for it set `v=v0.1.6` once that release is out; with v0.1.5 the download stops with a 404.
+The ARMv6 archive (`armv6l`) first shipped with v0.1.6.
 The archives also hold the man pages in `man/` and the bash completion in `bash-completion/mosh`.
 Install them with `sudo install -m 644 mosh-rs-$v-$t/man/*.1 /usr/local/share/man/man1/` and `sudo install -m 644 mosh-rs-$v-$t/bash-completion/mosh /usr/local/share/bash-completion/completions/`.
 
@@ -270,13 +279,13 @@ There are builds for Apple silicon (`aarch64-apple-darwin`) and Intel Macs (`x86
 The commands stop at the first step that fails:
 
 ```sh
-v=v0.1.5; t=aarch64-apple-darwin   # Intel Macs: t=x86_64-apple-darwin
+v=v0.1.6; t=aarch64-apple-darwin   # Intel Macs: t=x86_64-apple-darwin
 curl -fLO https://github.com/Arunjay4213/mosh-rs/releases/download/$v/mosh-rs-$v-$t.tar.gz &&
 curl -fLO https://github.com/Arunjay4213/mosh-rs/releases/download/$v/mosh-rs-$v-$t.tar.gz.sha256 &&
 shasum -a 256 -c mosh-rs-$v-$t.tar.gz.sha256 &&
 tar xzf mosh-rs-$v-$t.tar.gz &&
 sudo install mosh-rs-$v-$t/mosh mosh-rs-$v-$t/mosh-client mosh-rs-$v-$t/mosh-server /usr/local/bin/ &&
-mosh --version   # first line: mosh-rs 0.1.5 [build 0.1.5]
+mosh --version   # first line: mosh-rs 0.1.6 [build 0.1.6]
 ```
 
 The v0.1.0 macOS `mosh` launcher could not connect ("Did not find remote IP address"), because it read the address family at the Linux position of a C socket address.
@@ -293,16 +302,16 @@ In PowerShell, download the zip and its checksum, compare the hashes, and unzip.
 
 ```powershell
 $ErrorActionPreference = "Stop"
-$f = "mosh-rs-v0.1.5-x86_64-pc-windows-msvc"   # Windows on Arm: mosh-rs-v0.1.5-aarch64-pc-windows-msvc
-Invoke-WebRequest "https://github.com/Arunjay4213/mosh-rs/releases/download/v0.1.5/$f.zip" -OutFile "$f.zip"
-Invoke-WebRequest "https://github.com/Arunjay4213/mosh-rs/releases/download/v0.1.5/$f.zip.sha256" -OutFile "$f.zip.sha256"
+$f = "mosh-rs-v0.1.6-x86_64-pc-windows-msvc"   # Windows on Arm: mosh-rs-v0.1.6-aarch64-pc-windows-msvc
+Invoke-WebRequest "https://github.com/Arunjay4213/mosh-rs/releases/download/v0.1.6/$f.zip" -OutFile "$f.zip"
+Invoke-WebRequest "https://github.com/Arunjay4213/mosh-rs/releases/download/v0.1.6/$f.zip.sha256" -OutFile "$f.zip.sha256"
 if ((Get-FileHash "$f.zip" -Algorithm SHA256).Hash.ToLower() -ne (Get-Content "$f.zip.sha256").Split(" ")[0]) { throw "checksum mismatch for $f.zip" }
 Expand-Archive "$f.zip" -DestinationPath .
 cd $f
-.\mosh.exe --version   # first line: mosh-rs 0.1.5 [build 0.1.5]
+.\mosh.exe --version   # first line: mosh-rs 0.1.6 [build 0.1.6]
 ```
 
-The zip unpacks into a folder named `mosh-rs-v0.1.5-x86_64-pc-windows-msvc` that holds `mosh.exe` and `mosh-client.exe`.
+The zip unpacks into a folder named `mosh-rs-v0.1.6-x86_64-pc-windows-msvc` that holds `mosh.exe` and `mosh-client.exe`.
 Keep the two in the same folder, because `mosh.exe` starts the `mosh-client.exe` next to it.
 In Windows Terminal, run `.\mosh.exe user@host` from that folder, or add the folder to your `PATH` and run `mosh user@host`.
 
@@ -323,7 +332,7 @@ cargo install --locked mosh
 
 Do not run `cargo install mosh-rs`: the crate named `mosh-rs` on crates.io is an unrelated project.
 
-To build a specific commit, use `cargo install --locked --git https://github.com/Arunjay4213/mosh-rs --tag v0.1.5 mosh`.
+To build a specific commit, use `cargo install --locked --git https://github.com/Arunjay4213/mosh-rs --tag v0.1.6 mosh`.
 On Windows the installed `mosh-server.exe` only prints that the server is not supported there (see [Windows](#windows)).
 
 [cargo-binstall](https://github.com/cargo-bins/cargo-binstall) installs the pre-built release binaries instead of compiling them:
