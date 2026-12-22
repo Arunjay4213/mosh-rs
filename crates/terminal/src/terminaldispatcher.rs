@@ -142,6 +142,8 @@ pub struct Dispatcher {
     params: Vec<u8>,
     parsed_params: Vec<i32>,
     parsed: bool,
+    /// mosh-rs (PLAN.md 13.3): a parameter held a colon.
+    has_colon: bool,
 
     dispatch_chars: Vec<u8>,
     pub(crate) OSC_string: Vec<wchar_t>,
@@ -181,10 +183,12 @@ impl Dispatcher {
         Dispatcher::default()
     }
 
-    /// Appends a parameter digit or ';' (at most 100 bytes are kept).
+    /// Appends a parameter digit, ';' or (mosh-rs) ':' (at most 100 bytes are kept).
     pub fn newparamchar(&mut self, act: &Action) {
         assert!(act.char_present);
-        assert!((act.ch == b';' as u32) || ((act.ch >= b'0' as u32) && (act.ch <= b'9' as u32)));
+        // '0'..=':' is the digits and the colon.
+        assert!((act.ch == b';' as u32) || ((act.ch >= b'0' as u32) && (act.ch <= b':' as u32)));
+        self.has_colon |= act.ch == b':' as u32;
         if self.params.len() < 100 {
             /* enough for 16 five-char params plus 15 semicolons */
             self.params.push(act.ch as u8);
@@ -208,6 +212,7 @@ impl Dispatcher {
         self.params.clear();
         self.dispatch_chars.clear();
         self.parsed = false;
+        self.has_colon = false;
     }
 
     fn parse_params(&mut self) {
@@ -218,7 +223,9 @@ impl Dispatcher {
         self.parsed_params.clear();
         /* every segment, including the last one after the final ';' */
         for segment in self.params.split(|&c| c == b';') {
-            self.parsed_params.push(parse_one_param(segment));
+            // mosh-rs: of `4:3`, the 4; see `subparams`.
+            let first = segment.split(|&c| c == b':').next().unwrap_or(segment);
+            self.parsed_params.push(parse_one_param(first));
         }
 
         self.parsed = true;
@@ -240,6 +247,19 @@ impl Dispatcher {
         }
 
         ret
+    }
+
+    /// mosh-rs (PLAN.md 13.3): the colon-separated parts of parameter `n`
+    /// after the first (-1: empty or too large); None if it has no colon.
+    pub fn subparams(&self, n: usize) -> Option<Vec<i32>> {
+        let mut parts = self
+            .params
+            .split(|&c| c == b';')
+            .nth(n)?
+            .split(|&c| c == b':');
+        parts.next();
+        let rest: Vec<i32> = parts.map(parse_one_param).collect();
+        (!rest.is_empty()).then_some(rest)
     }
 
     /// Number of parameters (an empty parameter string counts as one).
@@ -298,6 +318,12 @@ impl Dispatcher {
         } else {
             &self.dispatch_chars
         };
+
+        // mosh-rs (PLAN.md 13.3): only SGR reads colons, and only with text
+        // styles on; else the sequence does nothing at all, as upstream.
+        if ty == Function_Type::CSI && self.has_colon && !(fb.ext.text_styles && key == b"m") {
+            return;
+        }
 
         let i = match map.get(key) {
             None => {

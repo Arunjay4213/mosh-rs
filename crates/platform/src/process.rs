@@ -37,7 +37,7 @@
 //! ignoring SIGHUP in the `--fake-proxy` relay, quoting for the
 //! ProxyCommand string ssh runs, and the path of the Bourne shell.
 
-use std::io::{self, BufRead, BufReader, PipeReader};
+use std::io::{self, BufRead, BufReader, PipeReader, Read, Write};
 use std::process::{Child, Command, ExitStatus, Stdio};
 
 /// A child process whose stdout and stderr are merged into one pipe that we
@@ -49,34 +49,57 @@ pub struct LineProcess {
     reader: BufReader<PipeReader>,
 }
 
-/// Spawn `cmd` with stdout and stderr into one pipe and stdin inherited.
-pub fn spawn_merged(cmd: &mut Command) -> io::Result<LineProcess> {
+/// Spawn `cmd` with stdout and stderr into one pipe and stdin inherited, or
+/// fed with `input` and then closed (the server the launcher installs,
+/// PLAN.md section 13.4; ssh asks for passwords on the terminal itself).
+pub fn spawn_merged(cmd: &mut Command, input: Option<Vec<u8>>) -> io::Result<LineProcess> {
     let (reader, writer) = io::pipe()?;
-    cmd.stdin(Stdio::inherit())
-        .stdout(writer.try_clone()?)
-        .stderr(writer);
+    cmd.stdin(if input.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::inherit()
+    })
+    .stdout(writer.try_clone()?)
+    .stderr(writer);
     let child = cmd.spawn();
     // `cmd` still holds our copies of the write end; replace them so the
     // pipe reaches end of file when the child exits.
     cmd.stdout(Stdio::null()).stderr(Stdio::null());
+    let mut child = child?;
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        // A thread, because the child may write before it has read all of it.
+        // A write error means the child ended early; its output says why.
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&input);
+        });
+    }
     Ok(LineProcess {
-        child: child?,
+        child,
         reader: BufReader::new(reader),
     })
 }
 
+/// Longest line `read_line` returns in one piece, in bytes.
+const MAX_LINE: u64 = 65536;
+
+/// Next line of a remote host's output without its trailing "\n", or None at
+/// end of file. A line longer than `MAX_LINE` comes in pieces, so a host that
+/// never ends its line cannot fill the memory.
+pub fn read_line(reader: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
+    let mut line = Vec::new();
+    if reader.take(MAX_LINE).read_until(b'\n', &mut line)? == 0 {
+        return Ok(None);
+    }
+    if line.last() == Some(&b'\n') {
+        line.pop();
+    }
+    Ok(Some(line))
+}
+
 impl LineProcess {
-    /// Next line without its trailing "\n" (a "\r" from ssh -tt stays), or
-    /// None at end of file.
+    /// `read_line` of the child's output (a "\r" from ssh -tt stays).
     pub fn read_line(&mut self) -> io::Result<Option<Vec<u8>>> {
-        let mut line = Vec::new();
-        if self.reader.read_until(b'\n', &mut line)? == 0 {
-            return Ok(None);
-        }
-        if line.last() == Some(&b'\n') {
-            line.pop();
-        }
-        Ok(Some(line))
+        read_line(&mut self.reader)
     }
 
     /// `close $pipe; waitpid $pid, 0`: stop reading, then wait for the child.
@@ -189,6 +212,51 @@ pub fn ignore_sighup() {
     }
 }
 
+/// mosh-rs relay (PLAN.md 13.2): spawn `cmd` so that it cannot reach the
+/// terminal, whatever it does with its own stdio: in a session of its own on
+/// unix, so there is no `/dev/tty`, and without a console on Windows. What
+/// it starts belongs to its process group.
+pub fn spawn_off_terminal(cmd: &mut Command) -> io::Result<Child> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: setsid is async-signal-safe, and the closure touches no
+        // memory of the parent.
+        unsafe {
+            cmd.pre_exec(|| {
+                if libc::setsid() < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd.spawn()
+}
+
+/// mosh-rs relay: kill a child of `spawn_off_terminal` that still runs, with
+/// its process group (ssh's ProxyCommand), and reap it. On Windows only the
+/// child itself; its ProxyCommand ends when its pipes close.
+pub fn kill_group(child: &mut Child) {
+    if !matches!(child.try_wait(), Ok(None)) {
+        return;
+    }
+    #[cfg(unix)]
+    if let Ok(pid) = libc::pid_t::try_from(child.id()) {
+        // SAFETY: plain call. The child is not reaped, so its pid, which is
+        // its group's since setsid, cannot belong to anyone else.
+        unsafe { libc::kill(-pid, libc::SIGKILL) };
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 /// Replace this process with `cmd` (Perl `exec`). Only returns on failure.
 /// Windows has no exec: run the command, wait, and exit with its code.
 pub fn exec(cmd: &mut Command) -> io::Error {
@@ -217,5 +285,20 @@ pub fn exec(cmd: &mut Command) -> io::Error {
             Ok(status) => std::process::exit(status.code().unwrap_or(1)),
             Err(e) => e,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_without_an_end_comes_in_pieces() {
+        let mut endless = BufReader::new(io::repeat(b'x'));
+        let piece = read_line(&mut endless).unwrap().unwrap();
+        assert_eq!(piece.len() as u64, MAX_LINE);
+        let mut text = &b"one\r\n\ntwo"[..];
+        let lines: Vec<_> = std::iter::from_fn(|| read_line(&mut text).unwrap()).collect();
+        assert_eq!(lines, [&b"one\r"[..], b"", b"two"]);
     }
 }

@@ -190,6 +190,30 @@ impl Packet {
     }
 }
 
+/// mosh-rs relay (PLAN.md 13.2): the way a client's datagram travels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// Straight to the server's address.
+    Udp,
+    /// Through the relay (the client's bridge, ssh, `mosh-server relay`).
+    Relay,
+}
+
+/// mosh-rs relay (PLAN.md 13.2): where a client sends its datagrams.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Route {
+    /// To the server's address, as upstream.
+    Udp,
+    /// To the relay (nowhere while none is attached).
+    Relay,
+    /// The same ciphertext both ways: the UDP one asks whether UDP works.
+    Both,
+}
+
+/// mosh-rs (PLAN.md 13.1): one datagram as it arrived, still encrypted, with
+/// its sender and whether the network marked it as congested.
+pub type Datagram = (Vec<u8>, SocketAddr, bool);
+
 /// The encrypted UDP connection: sockets, port hopping, roaming, and RTT estimation (`Network::Connection`).
 pub struct Connection {
     socks: VecDeque<UdpSocket>,
@@ -218,6 +242,12 @@ pub struct Connection {
 
     /* Error from send()/sendto(). */
     send_error: String,
+
+    /* mosh-rs relay (PLAN.md 13.2), client only: the socket connected to the
+    bridge, where to send, and how and when the newest datagram arrived */
+    relay: Option<UdpSocket>,
+    route: Route,
+    last_way: Way,
 }
 
 impl Connection {
@@ -293,6 +323,9 @@ impl Connection {
             srtt: 1000.0,
             rttvar: 500.0,
             send_error: String::new(),
+            relay: None,
+            route: Route::Udp,
+            last_way: Way::Udp,
         }
     }
 
@@ -301,49 +334,59 @@ impl Connection {
         desired_ip: Option<&str>,
         desired_port: Option<&str>,
     ) -> Result<Connection, Error> {
-        let mut c = Connection::blank(true, Base64Key::new()?);
-        c.setup();
-
         /* The mosh wrapper always gives an IP request, in order
         to deal with multihomed servers. The port is optional. */
 
         /* If an IP request is given, we try to bind to that IP, but we also
         try INADDR_ANY. If a port request is given, we bind only to that port. */
 
-        /* convert port numbers */
-        let mut desired_port_low = -1;
-        let mut desired_port_high = -1;
-
-        if let Some(desired_port) = desired_port {
-            if !Connection::parse_portrange(
-                desired_port,
-                &mut desired_port_low,
-                &mut desired_port_high,
-            ) {
-                return Err(NetworkError::new("Invalid port range", 0).into());
-            }
-        }
-
         /* try to bind to desired IP first */
         if let Some(desired_ip) = desired_ip {
-            match c.try_bind(Some(desired_ip), desired_port_low, desired_port_high) {
-                Ok(true) => return Ok(c),
-                Ok(false) => {}
+            match Connection::new_server_at(Some(desired_ip), desired_port) {
+                Ok(c) => return Ok(c),
                 Err(e) => errln!("Error binding to IP {desired_ip}: {e}"),
             }
         }
 
         /* now try any local interface */
-        match c.try_bind(None, desired_port_low, desired_port_high) {
-            Ok(true) => return Ok(c),
-            Ok(false) => {}
-            Err(e) => {
-                errln!("Error binding to any interface: {e}");
-                return Err(e.into()); /* this time it's fatal */
+        Connection::new_server_at(None, desired_port).inspect_err(|e| {
+            errln!("Error binding to any interface: {e}"); /* this time it's fatal */
+        })
+    }
+
+    /// The server constructor without the second try: binds to `ip`, or to
+    /// any interface if it is `None`, and nowhere else.
+    pub fn new_server_at(ip: Option<&str>, port: Option<&str>) -> Result<Connection, Error> {
+        let mut c = Connection::blank(true, Base64Key::new()?);
+        c.setup();
+
+        /* convert port numbers */
+        let mut port_low = -1;
+        let mut port_high = -1;
+        if let Some(port) = port {
+            if !Connection::parse_portrange(port, &mut port_low, &mut port_high) {
+                return Err(NetworkError::new("Invalid port range", 0).into());
             }
         }
+        c.try_bind(ip, port_low, port_high)?;
+        Ok(c)
+    }
 
-        Err(NetworkError::new("Could not bind", last_errno()).into())
+    /// mosh-rs (PLAN.md 13.1): another server connection on the port of this
+    /// one, with a new key of its own. Whichever of them reads a datagram
+    /// (`read_datagram`), the one whose key fits takes it (`open_datagram`).
+    /// Sequence numbers come from one counter for the whole process, so
+    /// neither key ever sees one twice.
+    pub fn new_server_on_port_of(other: &Connection) -> Result<Connection, Error> {
+        let mut c = Connection::blank(true, Base64Key::new()?);
+        c.setup();
+        let sock = other
+            .sock()
+            .try_clone()
+            .map_err(|e| NetworkError::new("dup", e.raw_os_error().unwrap_or(0)))?;
+        c.socks.push_back(sock);
+        c.mtu = other.mtu;
+        Ok(c)
     }
 
     fn try_bind(
@@ -351,7 +394,7 @@ impl Connection {
         addr: Option<&str>,
         port_low: i32,
         port_high: i32,
-    ) -> Result<bool, NetworkError> {
+    ) -> Result<(), NetworkError> {
         let mut local_addr = sys::resolve(addr, "0", true)?;
 
         let mut search_low = Connection::PORT_RANGE_LOW;
@@ -377,7 +420,7 @@ impl Connection {
             match sys::bind(sock, &local_addr) {
                 Ok(()) => {
                     self.set_mtu(local_addr.is_ipv6());
-                    return Ok(true);
+                    return Ok(());
                 }
                 Err(e) => saved_errno = e,
             } // else fallthrough to below code, on last iteration.
@@ -450,7 +493,9 @@ impl Connection {
         )
     }
 
-    fn hop_port(&mut self) -> Result<(), NetworkError> {
+    /// Client: send from a new local port from now on. Upstream does this by
+    /// itself in `send`; a mosh-rs UDP probe does it too.
+    pub fn hop_port(&mut self) -> Result<(), NetworkError> {
         assert!(!self.server);
 
         self.setup();
@@ -495,8 +540,23 @@ impl Connection {
 
         let p = self.session.encrypt(&px.to_message())?;
 
+        if self.route != Route::Udp {
+            /* mosh-rs relay: a failure means that the bridge is gone, which
+            the client's path state learns from the bridge itself */
+            if let Some(relay) = &self.relay {
+                let _ = relay.send(&p);
+            }
+        }
+        if self.route == Route::Relay {
+            return Ok(());
+        }
+
         let remote_addr = self.remote_addr.expect("has_remote_addr");
         let sent = self.sock().send_to(&p, remote_addr);
+        if self.route == Route::Both {
+            /* a failed probe is not an error to show */
+            return Ok(());
+        }
         let failed_errno = match sent {
             Ok(n) if n == p.len() => None,
             Ok(_) => Some(last_errno()),
@@ -533,22 +593,43 @@ impl Connection {
         assert!(!self.socks.is_empty());
         for i in 0..self.socks.len() {
             /* a would-block result (EAGAIN/EWOULDBLOCK) moves on to the next socket */
-            if let Some(payload) = self.recv_one(i)? {
+            let received = sys::recv_raw(&self.socks[i], Session::RECEIVE_MTU)?;
+            if let Some(payload) = self.recv_one(received, Way::Udp)? {
                 /* succeeded */
                 self.prune_sockets();
+                return Ok(payload);
+            }
+        }
+        if let Some(relay) = &self.relay {
+            /* an error means that the bridge is gone, as in send() */
+            let received = sys::recv_raw(relay, Session::RECEIVE_MTU).unwrap_or(None);
+            if let Some(payload) = self.recv_one(received, Way::Relay)? {
                 return Ok(payload);
             }
         }
         Err(NetworkError::new("No packet received", 0).into())
     }
 
-    /// Returns `Ok(None)` where upstream's `recv_one` throws EAGAIN/EWOULDBLOCK.
-    fn recv_one(&mut self, sock_index: usize) -> Result<Option<Vec<u8>>, Error> {
-        let (msg_payload, packet_remote_addr, congestion_experienced) =
-            match sys::recv_raw(&self.socks[sock_index], Session::RECEIVE_MTU)? {
-                None => return Ok(None),
-                Some(r) => r,
-            };
+    /// mosh-rs (PLAN.md 13.1): reads a datagram of a port that connections
+    /// share. An error if none was waiting, as in `recv`.
+    pub fn read_datagram(&mut self) -> Result<Datagram, Error> {
+        sys::recv_raw(self.sock(), Session::RECEIVE_MTU)?
+            .ok_or_else(|| NetworkError::new("No packet received", 0).into())
+    }
+
+    /// mosh-rs (PLAN.md 13.1): what `recv` does with a datagram. An error if
+    /// it was not encrypted with this connection's key.
+    pub fn open_datagram(&mut self, datagram: &Datagram) -> Result<Vec<u8>, Error> {
+        self.recv_one(Some(datagram.clone()), Way::Udp)?
+            .ok_or_else(|| NetworkError::new("No packet received", 0).into())
+    }
+
+    /// Upstream's `recv_one` after its `recvmsg`. `None`, in and out, is where
+    /// upstream throws EAGAIN/EWOULDBLOCK.
+    fn recv_one(&mut self, received: Option<Datagram>, way: Way) -> Result<Option<Vec<u8>>, Error> {
+        let Some((msg_payload, packet_remote_addr, congestion_experienced)) = received else {
+            return Ok(None);
+        };
 
         let p = Packet::from_message(&self.session.decrypt(&msg_payload)?)?;
 
@@ -614,6 +695,7 @@ impl Connection {
         /* auto-adjust to remote host */
         self.has_remote_addr = true;
         self.last_heard = timestamp();
+        self.last_way = way;
 
         if self.server /* only client can roam */ && self.remote_addr != Some(packet_remote_addr) {
             self.remote_addr = Some(packet_remote_addr);
@@ -626,9 +708,30 @@ impl Connection {
         Ok(Some(p.payload))
     }
 
-    /// Socket handles to poll for input, oldest first.
+    /// Socket handles to poll for input, oldest first (the relay's last).
     pub fn fds(&self) -> Vec<SocketHandle> {
-        self.socks.iter().map(sys::socket_handle).collect()
+        self.socks
+            .iter()
+            .chain(&self.relay)
+            .map(sys::socket_handle)
+            .collect()
+    }
+
+    /// mosh-rs relay: attach the socket connected to the relay's bridge, or
+    /// detach it.
+    pub fn set_relay(&mut self, relay: Option<UdpSocket>) {
+        self.relay = relay;
+    }
+
+    /// mosh-rs relay: where to send from now on.
+    pub fn set_route(&mut self, route: Route) {
+        self.route = route;
+    }
+
+    /// mosh-rs relay: when the newest datagram (by sequence number) arrived,
+    /// and which way. The time is `u64::MAX` before the first one.
+    pub fn get_last_heard(&self) -> (u64, Way) {
+        (self.last_heard, self.last_way)
     }
 
     /// Current application datagram MTU.
@@ -638,13 +741,31 @@ impl Connection {
 
     /// Local port of the newest socket, as a decimal string.
     pub fn port(&self) -> Result<String, NetworkError> {
-        match self.sock().local_addr() {
-            Ok(a) => Ok(a.port().to_string()),
-            Err(e) => Err(NetworkError::new(
-                "getsockname",
-                e.raw_os_error().unwrap_or(0),
-            )),
-        }
+        Ok(self.local_addr()?.port().to_string())
+    }
+
+    /// Address and port of the newest socket. Two server connections have the
+    /// same one only if they share a socket (`new_server_on_port_of`): the
+    /// system does not bind two sockets to one address and port.
+    pub fn local_addr(&self) -> Result<SocketAddr, NetworkError> {
+        self.sock()
+            .local_addr()
+            .map_err(|e| NetworkError::new("getsockname", e.raw_os_error().unwrap_or(0)))
+    }
+
+    /// mosh-rs (PLAN.md 13.1): whether datagrams to the address `ip` (`None`:
+    /// to every address of this host) and a port in `ports` arrive here.
+    pub fn listens_on(&self, ip: Option<&str>, ports: &str) -> bool {
+        let (mut low, mut high) = (0, 0);
+        let (Ok(here), Ok(mut wanted)) = (self.local_addr(), sys::resolve(ip, "0", true)) else {
+            return false;
+        };
+        wanted.set_port(here.port());
+        /* the IPv6 wildcard socket takes IPv4 too */
+        let everywhere = here.ip().is_unspecified() && (here.is_ipv6() || wanted.is_ipv4());
+        Connection::parse_portrange(ports, &mut low, &mut high)
+            && (low..=high).contains(&i32::from(here.port()))
+            && (here == wanted || everywhere)
     }
 
     /// The printable session key.
@@ -662,6 +783,16 @@ impl Connection {
         /* SRTT and RTTVAR are non-negative and below 5000, so the u64 is exact (upstream: lrint) */
         let rto = (self.srtt + 4.0 * self.rttvar).ceil() as u64;
         rto.clamp(Connection::MIN_RTO, Connection::MAX_RTO)
+    }
+
+    /// mosh-rs: whether this is the server's end.
+    pub fn is_server(&self) -> bool {
+        self.server
+    }
+
+    /// mosh-rs: whether a round trip has been measured yet.
+    pub fn has_rtt(&self) -> bool {
+        self.rtt_hit
     }
 
     /// Smoothed round-trip time in ms.

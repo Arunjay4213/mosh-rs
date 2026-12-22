@@ -41,6 +41,8 @@
 //! hosts with IPv4 and IPv6 addresses.
 
 use mosh_platform::{errln, errp, outp};
+mod relay;
+
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
@@ -49,6 +51,9 @@ use std::process::{exit, Command, Stdio};
 use mosh_platform::locale::LOCALE_VARS;
 use mosh_platform::netdb;
 use mosh_platform::process;
+
+mod bootstrap;
+mod sessions;
 
 /// Perl `die` exits with `$!` when it is set, else 255. Before ssh runs that
 /// is 255 in practice (checked against /usr/bin/mosh: bad -p gives 255).
@@ -106,6 +111,30 @@ fn usage(argv0: &str) -> String {
         --scrollback         keep the session's output in this terminal's
                                 scrollback (needs a mosh-rs server)
 
+        --ls                 list your sessions on the host
+        --attach             go on with a session that is running on the host,
+                                instead of starting one: the one you typed
+                                into last, or "mosh --attach host SESSION"
+        --kill               end a session: "mosh --kill host SESSION"
+                                (these three need a mosh-rs server)
+
+        --notify=MODE        how this terminal shows the notifications that
+                                remote programs send: auto, off, bell, osc9,
+                                osc777 or osc99 (default: auto)
+        --notify-command=PROGRAM  local program to run for each notification
+                                and bell
+        --keyboard=off       do not use this terminal's extended keyboard
+                                modes (Shift+Enter and the like)
+
+        --install-server     if the host has no mosh-server, install mosh-rs's
+                                for your user there without asking
+
+        --relay=auto         run over ssh when the network blocks UDP [default]
+        --relay=always       run over ssh, without UDP
+        --relay=never        use UDP only
+        --relay-server=COMMAND  mosh-rs server on remote machine that carries
+                                the session over ssh (default: --server's)
+
         --local              run mosh-server locally without using ssh
 
         --experimental-remote-ip=(local|remote|proxy)  select the method for
@@ -148,7 +177,7 @@ fn predict_check(argv0: &str, predict: &str, env_set: bool) {
 
 /// Text::ParseWords::shellwords: split on whitespace, honoring single
 /// quotes, double quotes and backslash escapes.
-fn shellwords(line: &str) -> Vec<String> {
+pub(crate) fn shellwords(line: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut word = String::new();
     let mut in_word = false;
@@ -411,6 +440,10 @@ fn fake_proxy(argv0: &str, family: &str, host: &str, port: &str) -> ! {
         );
     };
 
+    /* mosh-rs relay (PLAN.md 13.2): a keystroke must not wait for the
+    acknowledgement of the last one */
+    let _ = sock.set_nodelay(true);
+
     /* Act like netcat */
     let socket_to_stdout = match sock.try_clone() {
         Ok(mut from) => std::thread::spawn(move || {
@@ -442,6 +475,18 @@ fn parse_mosh_connect(line: &str) -> Option<(String, String)> {
     key_ok.then(|| (port.to_string(), key.to_string()))
 }
 
+/// Whether `s` is a numeric address, for IPv6 also with a zone (`fe80::1%eth0`).
+/// The host may have written it, and it goes into the relay's ProxyCommand.
+fn is_address(s: &str) -> bool {
+    let (address, zone) = s.split_once('%').unwrap_or((s, "0"));
+    let zone_char = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
+    match address.parse() {
+        Ok(std::net::IpAddr::V4(_)) => address == s,
+        Ok(std::net::IpAddr::V6(_)) => !zone.is_empty() && zone.chars().all(zone_char),
+        Err(_) => false,
+    }
+}
+
 /// `m{^MOSH IP (\S+)\s*$}`
 fn parse_mosh_ip(line: &str) -> Option<String> {
     let rest = line.strip_prefix("MOSH IP ")?;
@@ -465,7 +510,10 @@ enum Spec {
 }
 
 /// mosh.pl lines 155-174 in order (names and aliases, lowercase), plus
-/// `--scrollback` (mosh-rs only, PLAN section 6).
+/// the mosh-rs only `--scrollback` (PLAN section 6), `--ls`, `--attach` and
+/// `--kill` (PLAN 13.1), `--notify`, `--notify-command` and `--keyboard`
+/// (PLAN 13.3), `--install-server` (PLAN 13.4), and `--relay` and
+/// `--relay-server` (PLAN 13.2).
 const OPTIONS: &[(&[&str], Spec)] = &[
     (&["client"], Spec::Value),
     (&["server"], Spec::Value),
@@ -488,6 +536,15 @@ const OPTIONS: &[(&[&str], Spec)] = &[
     (&["bind-server"], Spec::Value),
     (&["experimental-remote-ip"], Spec::Value),
     (&["scrollback"], Spec::Flag),
+    (&["ls"], Spec::Flag),
+    (&["attach"], Spec::Flag),
+    (&["kill"], Spec::Flag),
+    (&["notify"], Spec::Value),
+    (&["notify-command"], Spec::Value),
+    (&["keyboard"], Spec::Value),
+    (&["install-server"], Spec::Flag),
+    (&["relay"], Spec::Value),
+    (&["relay-server"], Spec::Value),
 ];
 
 /// One option from the command line: the first name of its spec, whether
@@ -599,6 +656,241 @@ fn get_options(args: &[String]) -> Option<(Vec<Opt>, Vec<String>)> {
     ok.then_some((opts, positional))
 }
 
+/// How the launcher logs in to the host: the options `log_in` needs.
+struct Ssh<'a> {
+    argv0: &'a str,
+    command: &'a [String],
+    pty: bool,
+    userhost: &'a str,
+    family: &'a str,
+    use_remote_ip: &'a str,
+    localhost: bool,
+    port_request: Option<&'a str>,
+    /// Keep the connection open for a relay (PLAN 13.2).
+    keep_open: bool,
+}
+
+/// What one ssh login gave.
+struct Login {
+    /// `MOSH IP`, or the address that was known before.
+    ip: Option<String>,
+    /// The server's address in its `SSH_CONNECTION`.
+    sship: Option<String>,
+    startup: Startup,
+    /// With the default address discovery: the quoted ProxyCommand, and the
+    /// control socket if the connection is kept open. The relay needs both.
+    proxy: Option<(String, Option<String>)>,
+}
+
+/// What one ssh login ended with.
+enum Startup {
+    /// `MOSH CONNECT PORT KEY`.
+    Connected { port: String, key: String },
+    /// The default server command found no `mosh-server` (PLAN 13.4).
+    NoServer(bootstrap::Host),
+    /// ssh ended without any of those lines.
+    Failed(Failure),
+}
+
+/// What the output says about a login without a server.
+enum Failure {
+    /// Nothing the launcher knows.
+    Unknown,
+    /// The server does not take a port range.
+    BadUdpPort,
+    /// The server printed its usage: it does not know the command.
+    Usage,
+}
+
+/// The remote command that runs `mosh-server ARGS`: the user's `--server`,
+/// or the first one found on the host (PLAN 13.4).
+fn server_command(server: Option<&str>, localhost: bool, args: &[String]) -> String {
+    match server {
+        Some(server) => format!("{server} {}", shell_quote(args)),
+        None if localhost => format!("mosh-server {}", shell_quote(args)),
+        None => bootstrap::find_server_command(args),
+    }
+}
+
+/// One ssh login (or the local shell with `--local`) that runs
+/// `server_command`: the addresses it reported and how it ended. `ip` is the
+/// address when it is already known. With `input`, the command gets it on
+/// stdin, without a terminal in between.
+fn log_in(s: &Ssh, server_command: &str, mut ip: Option<String>, input: Option<Vec<u8>>) -> Login {
+    /* Lines the child prints before anything ssh prints. */
+    let mut first_lines: Vec<Vec<u8>> = Vec::new();
+    let mut proxy: Option<(String, Option<String>)> = None;
+    let mut proxy_report: Option<relay::ProxyReport> = None;
+    let mut cmd;
+    if s.localhost {
+        cmd = Command::new("sh");
+        cmd.arg("-c")
+            .arg(server_command)
+            .env_remove("SSH_CONNECTION");
+        if let Some(home) = std::env::var_os("HOME") {
+            cmd.current_dir(home); /* chdir; # $HOME */
+        }
+        /* print "MOSH IP ${userhost}\n" */
+        first_lines.push(format!("MOSH IP {}", s.userhost).into_bytes());
+    } else {
+        cmd = Command::new(&s.command[0]);
+        cmd.args(&s.command[1..]);
+        if input.is_some() {
+            cmd.args(["-C", "-T"]);
+        } else {
+            cmd.arg("-n");
+            if s.pty {
+                cmd.arg("-tt");
+            }
+        }
+        let mut ssh_connection = String::new();
+        if s.use_remote_ip == "remote" {
+            /* Ask the server for its IP.  The user's shell may not be
+            Posix-compatible so invoke sh explicitly. */
+            ssh_connection = format!(
+                "sh -c {} ; ",
+                shell_quote(&[
+                    r#"[ -n "$SSH_CONNECTION" ] && printf "\nMOSH SSH_CONNECTION %s\n" "$SSH_CONNECTION""#
+                        .to_string()
+                ])
+            );
+            /* Only with 'remote', we may need to tell SSH which protocol to use. */
+            if s.family == "inet" {
+                cmd.arg("-4");
+            } else if s.family == "inet6" {
+                cmd.arg("-6");
+            }
+        }
+        if s.use_remote_ip == "proxy" {
+            // mosh-rs only (PLAN 9.18): `-S none` below bypasses an open ssh
+            // ControlMaster socket, so say how to use it instead.
+            if input.is_none() && ssh_control_master_running(s.command, s.userhost) {
+                errp!("{}: ssh has a ControlMaster socket for {}, but the default address discovery opens a new connection (ssh -S none); use --experimental-remote-ip=remote to reuse the socket.\n", s.argv0, s.userhost);
+            }
+            /* Non-standard shells and broken shrc files cause the ssh
+            proxy to break mysteriously. */
+            // mosh.pl sets `/bin/sh`; Android has none (PLAN 9.20).
+            cmd.env("SHELL", mosh_platform::process::path_bshell());
+            let me = std::env::current_exe()
+                .map_or(s.argv0.to_string(), |p| p.to_string_lossy().into_owned());
+            // `shell_quote( $0, "--family=$family" )`, but quoted for how this
+            // system's ssh runs the ProxyCommand (no shell on Windows).
+            let quoted_proxy_command = [me, format!("--family={}", s.family)]
+                .iter()
+                .map(|a| process::proxy_command_quote(a))
+                .collect::<Vec<_>>()
+                .join(" ");
+            /* mosh-rs relay: keep this connection open for a moment */
+            let control = s.keep_open.then(relay::control_socket).flatten();
+            proxy_report = control
+                .as_ref()
+                .and_then(|c| relay::ProxyReport::new(c).ok());
+            let control = control.filter(|_| proxy_report.is_some());
+            let report = proxy_report
+                .as_ref()
+                .map_or_else(String::new, relay::ProxyReport::proxy_arguments);
+            cmd.args(["-S", control.as_deref().unwrap_or("none"), "-o"])
+                .arg(format!(
+                    "ProxyCommand={quoted_proxy_command} --fake-proxy -- %h %p{report}"
+                ));
+            if control.is_some() {
+                cmd.args(relay::keep_open_options());
+            }
+            proxy = Some((quoted_proxy_command, control));
+        }
+        cmd.arg(s.userhost)
+            .arg("--")
+            .arg(format!("{ssh_connection}{server_command}"));
+    }
+
+    let mut sship: Option<String> = None;
+    let mut startup = Startup::Failed(Failure::Unknown);
+    let mut child = match process::spawn_merged(&mut cmd, input) {
+        Ok(child) => Some(child),
+        Err(e) => {
+            // The forked Perl child warns (`use warnings`) and dies into the
+            // pipe. With --local Perl execs through /bin/sh, which exists.
+            let what = if s.localhost { "sh" } else { "ssh" };
+            if !s.localhost {
+                first_lines.push(
+                    format!("Can't exec \"{}\": {}", s.command[0], perl_errstr(&e)).into_bytes(),
+                );
+            }
+            first_lines.push(format!("Cannot exec {what}: {}", perl_errstr(&e)).into_bytes());
+            None
+        }
+    };
+    let mut lines = std::collections::VecDeque::from(first_lines);
+    let stdout = std::io::stdout();
+    loop {
+        if lines.is_empty() {
+            let line = child.as_mut().and_then(|c| c.read_line().ok().flatten());
+            /* mosh-rs relay: what the ProxyCommand wrote before that */
+            lines.extend(proxy_report.iter_mut().flat_map(|r| r.new_lines()));
+            lines.extend(line);
+        }
+        let Some(raw) = lines.pop_front() else { break };
+        let line = String::from_utf8_lossy(&raw);
+        if line.starts_with("MOSH IP ") {
+            if ip.is_some() {
+                die(
+                    &format!("{} error: detected attempt to redefine MOSH IP.\n", s.argv0),
+                    DIE_IN_READ_LOOP,
+                );
+            }
+            /* with --local it is what the user typed as the host */
+            let usable = |ip: &String| s.localhost || is_address(ip);
+            ip = Some(parse_mosh_ip(&line).filter(usable).unwrap_or_else(|| {
+                die(&format!("Bad MOSH IP string: {line}\n"), DIE_IN_READ_LOOP)
+            }));
+        } else if line.starts_with("MOSH SSH_CONNECTION ") {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            if words.len() == 6 && is_address(words[4]) {
+                sship = Some(words[4].to_string());
+            } else {
+                die(
+                    &format!("Bad MOSH SSH_CONNECTION string: {line}\n"),
+                    DIE_IN_READ_LOOP,
+                );
+            }
+        } else if line.starts_with("MOSH CONNECT ") {
+            match parse_mosh_connect(&line) {
+                Some((port, key)) => {
+                    startup = Startup::Connected { port, key };
+                    break;
+                }
+                None => die(
+                    &format!("Bad MOSH CONNECT string: {line}\n"),
+                    DIE_IN_READ_LOOP,
+                ),
+            }
+        } else if let Some(host) = bootstrap::Host::parse(&line) {
+            startup = Startup::NoServer(host);
+        } else {
+            if s.port_request.is_some_and(|p| p.contains(':')) && line.contains("Bad UDP port") {
+                startup = Startup::Failed(Failure::BadUdpPort);
+            } else if line.starts_with("Usage: ")
+                && matches!(startup, Startup::Failed(Failure::Unknown))
+            {
+                startup = Startup::Failed(Failure::Usage);
+            }
+            let mut out = stdout.lock();
+            let _ = out.write_all(&raw);
+            let _ = out.write_all(b"\n");
+            let _ = out.flush();
+        }
+    }
+    if let Some(child) = child {
+        let _ = child.finish();
+    }
+    Login {
+        ip,
+        sship,
+        startup,
+        proxy,
+    }
+}
+
 /// Run the launcher with the process arguments; never returns.
 pub fn main() -> ! {
     let mut args = std::env::args_os();
@@ -606,7 +898,7 @@ pub fn main() -> ! {
     let cmdline: Vec<String> = args.map(os).collect();
 
     let mut client = process::default_client_program();
-    let mut server = "mosh-server".to_string();
+    let mut server: Option<String> = None;
     let mut predict: Option<String> = None;
     let mut overwrite = false;
     let mut bind_ip: Option<String> = None;
@@ -621,14 +913,23 @@ pub fn main() -> ! {
     let mut version = false;
     let mut fake_proxy_opt: Option<bool> = None;
     let mut scrollback = false;
+    let mut list_sessions = false;
+    let mut attach = false;
+    let mut kill = false;
+    /* mosh-rs (PLAN.md 13.3): variables for the client */
+    let mut client_env: Vec<(&str, String)> = Vec::new();
+    let mut install_server = false;
+    let mut relay_mode: Option<String> = None;
+    let mut relay_server: Option<String> = None;
 
     let Some((opts, mut positional)) = get_options(&cmdline) else {
         die(&usage(&argv0), DIE);
     };
+    let mut options = sessions::options_text(&opts);
     for opt in opts {
         match opt.name {
             "client" => client = opt.value,
-            "server" => server = opt.value,
+            "server" => server = Some(opt.value),
             "predict" => predict = Some(opt.value),
             "predict-overwrite" => overwrite = !opt.negated,
             "port" | "p" => port_request = Some(opt.value),
@@ -648,6 +949,27 @@ pub fn main() -> ! {
             "bind-server" => bind_ip = Some(opt.value),
             "experimental-remote-ip" => use_remote_ip = opt.value,
             "scrollback" => scrollback = true,
+            "ls" => list_sessions = true,
+            "attach" => attach = true,
+            "kill" => kill = true,
+            "notify" => {
+                let modes = ["auto", "off", "bell", "osc9", "osc777", "osc99"];
+                if !modes.contains(&opt.value.as_str()) {
+                    let modes = modes.join(", ");
+                    die(&format!("{argv0}: --notify must be one of {modes}\n"), DIE);
+                }
+                client_env.push(("MOSH_NOTIFY", opt.value));
+            }
+            "notify-command" => client_env.push(("MOSH_NOTIFY_COMMAND", opt.value)),
+            "keyboard" => {
+                if !["auto", "off"].contains(&opt.value.as_str()) {
+                    die(&format!("{argv0}: --keyboard must be auto or off\n"), DIE);
+                }
+                client_env.push(("MOSH_KEYBOARD", opt.value));
+            }
+            "install-server" => install_server = true,
+            "relay" => relay_mode = Some(opt.value),
+            "relay-server" => relay_server = Some(opt.value),
             other => unreachable!("option {other} is in OPTIONS but not handled"),
         }
     }
@@ -675,6 +997,16 @@ pub fn main() -> ! {
         },
     };
 
+    /* mosh-rs relay (PLAN.md 13.2): the option, else the environment */
+    let relay_env = std::env::var("MOSH_RELAY").ok().filter(|m| !m.is_empty());
+    let relay_mode = relay_mode
+        .or(relay_env)
+        .unwrap_or_else(|| "auto".to_string());
+    if !relay::is_mode(&relay_mode) {
+        errp!("{argv0}: Unknown relay mode \"{relay_mode}\" (use auto, always or never).\n\n");
+        die(&usage(&argv0), DIE);
+    }
+
     if !["local", "remote", "proxy"].contains(&use_remote_ip.as_str()) {
         // mosh.pl line 196; Perl's " at SCRIPT line N." suffix is not copied.
         die(&format!("Unknown parameter {use_remote_ip}\n"), DIE);
@@ -695,6 +1027,11 @@ pub fn main() -> ! {
         let [host, port, ..] = positional.as_slice() else {
             die(&usage(&argv0), DIE);
         };
+        /* mosh-rs relay: the report file has no more use for its name, and
+        this way none is left when the login is interrupted */
+        if let Some(report) = positional.get(2) {
+            let _ = std::fs::remove_file(report);
+        }
         fake_proxy(&argv0, &family, host, port);
     }
 
@@ -702,6 +1039,43 @@ pub fn main() -> ! {
         die(&usage(&argv0), DIE);
     }
     let mut userhost = positional.remove(0);
+    /* mosh-rs: for the client's "Last contact" message */
+    let server_name = userhost.rsplit('@').next().unwrap_or("").to_string();
+    /* mosh-rs (PLAN.md 13.1): the word after the host is the session, and
+    there is no command */
+    let most_words = match (list_sessions, attach, kill) {
+        (false, false, false) => usize::MAX,
+        (true, false, false) => 0,
+        (false, true, false) | (false, false, true) => 1,
+        _ => die(&usage(&argv0), DIE), /* more than one of them */
+    };
+    if positional.len() > most_words {
+        die(&usage(&argv0), DIE);
+    }
+    if list_sessions || kill {
+        let remote = sessions::Remote {
+            ssh: &ssh,
+            userhost: &userhost,
+            server: server.as_deref(),
+            family: &family,
+            local: localhost,
+        };
+        if list_sessions {
+            sessions::list(&argv0, &remote);
+        }
+        let Some(session) = positional.first() else {
+            die(
+                &format!("{argv0}: --kill needs the number of a session; {argv0} --ls {userhost} shows them.\n"),
+                DIE,
+            );
+        };
+        sessions::kill(&argv0, &remote, session);
+    }
+    let mut server_args = Vec::new();
+    if attach {
+        server_args.push("attach".to_string());
+        server_args.append(&mut positional);
+    }
     let command = positional;
     let mut bind_arguments: Vec<String> = Vec::new();
     match bind_ip.as_deref() {
@@ -777,7 +1151,7 @@ pub fn main() -> ! {
         ip = Some(addr_string);
     }
 
-    let mut server_args = vec!["new".to_string(), "-c".to_string(), colors];
+    server_args.extend(["new".to_string(), "-c".to_string(), colors]);
     server_args.extend(bind_arguments);
     if let Some(port_request) = &port_request {
         server_args.extend(["-p".to_string(), port_request.clone()]);
@@ -789,149 +1163,46 @@ pub fn main() -> ! {
         server_args.push("--".to_string());
         server_args.extend(command);
     }
-    let server_command = format!("{server} {}", shell_quote(&server_args));
+    let start_command = server_command(server.as_deref(), localhost, &server_args);
 
-    /* Lines the child prints before anything ssh prints. */
-    let mut first_lines: Vec<Vec<u8>> = Vec::new();
-    let mut cmd;
-    if localhost {
-        cmd = Command::new("sh");
-        cmd.arg("-c")
-            .arg(&server_command)
-            .env_remove("SSH_CONNECTION");
-        if let Some(home) = std::env::var_os("HOME") {
-            cmd.current_dir(home); /* chdir; # $HOME */
-        }
-        /* print "MOSH IP ${userhost}\n" */
-        first_lines.push(format!("MOSH IP {userhost}").into_bytes());
-    } else {
-        cmd = Command::new(&ssh[0]);
-        cmd.args(&ssh[1..]).arg("-n");
-        if ssh_pty {
-            cmd.arg("-tt");
-        }
-        let mut ssh_connection = String::new();
-        if use_remote_ip == "remote" {
-            /* Ask the server for its IP.  The user's shell may not be
-            Posix-compatible so invoke sh explicitly. */
-            ssh_connection = format!(
-                "sh -c {} ; ",
-                shell_quote(&[
-                    r#"[ -n "$SSH_CONNECTION" ] && printf "\nMOSH SSH_CONNECTION %s\n" "$SSH_CONNECTION""#
-                        .to_string()
-                ])
-            );
-            /* Only with 'remote', we may need to tell SSH which protocol to use. */
-            if family == "inet" {
-                cmd.arg("-4");
-            } else if family == "inet6" {
-                cmd.arg("-6");
-            }
-        }
-        if use_remote_ip == "proxy" {
-            // mosh-rs only (PLAN 9.18): `-S none` below bypasses an open ssh
-            // ControlMaster socket, so say how to use it instead.
-            if ssh_control_master_running(&ssh, &userhost) {
-                errp!("{argv0}: ssh has a ControlMaster socket for {userhost}, but the default address discovery opens a new connection (ssh -S none); use --experimental-remote-ip=remote to reuse the socket.\n");
-            }
-            /* Non-standard shells and broken shrc files cause the ssh
-            proxy to break mysteriously. */
-            // mosh.pl sets `/bin/sh`; Android has none (PLAN 9.20).
-            cmd.env("SHELL", mosh_platform::process::path_bshell());
-            let me =
-                std::env::current_exe().map_or(argv0.clone(), |p| p.to_string_lossy().into_owned());
-            // `shell_quote( $0, "--family=$family" )`, but quoted for how this
-            // system's ssh runs the ProxyCommand (no shell on Windows).
-            let quoted_proxy_command = [me, format!("--family={family}")]
-                .iter()
-                .map(|a| process::proxy_command_quote(a))
-                .collect::<Vec<_>>()
-                .join(" ");
-            cmd.args(["-S", "none", "-o"]).arg(format!(
-                "ProxyCommand={quoted_proxy_command} --fake-proxy -- %h %p"
-            ));
-        }
-        cmd.arg(&userhost)
-            .arg("--")
-            .arg(format!("{ssh_connection}{server_command}"));
-    }
-
-    let mut sship: Option<String> = None;
-    let mut port_key: Option<(String, String)> = None;
-    let mut bad_udp_port_warning = false;
-    let mut child = match process::spawn_merged(&mut cmd) {
-        Ok(child) => Some(child),
-        Err(e) => {
-            // The forked Perl child warns (`use warnings`) and dies into the
-            // pipe. With --local Perl execs through /bin/sh, which exists.
-            let what = if localhost { server.as_str() } else { "ssh" };
-            if !localhost {
-                first_lines
-                    .push(format!("Can't exec \"{}\": {}", ssh[0], perl_errstr(&e)).into_bytes());
-            }
-            first_lines.push(format!("Cannot exec {what}: {}", perl_errstr(&e)).into_bytes());
-            None
-        }
+    let remote = Ssh {
+        argv0: &argv0,
+        command: &ssh,
+        pty: ssh_pty,
+        userhost: &userhost,
+        family: &family,
+        use_remote_ip: &use_remote_ip,
+        localhost,
+        port_request: port_request.as_deref(),
+        keep_open: relay_mode != "never",
     };
-    let mut first_lines = first_lines.into_iter();
-    let stdout = std::io::stdout();
-    loop {
-        let raw = match first_lines.next() {
-            Some(raw) => raw,
-            None => match child.as_mut().map(|c| c.read_line()) {
-                Some(Ok(Some(raw))) => raw,
-                _ => break,
-            },
-        };
-        let line = String::from_utf8_lossy(&raw);
-        if line.starts_with("MOSH IP ") {
-            if ip.is_some() {
-                die(
-                    &format!("{argv0} error: detected attempt to redefine MOSH IP.\n"),
-                    DIE_IN_READ_LOOP,
-                );
-            }
-            ip = Some(parse_mosh_ip(&line).unwrap_or_else(|| {
-                die(&format!("Bad MOSH IP string: {line}\n"), DIE_IN_READ_LOOP)
-            }));
-        } else if line.starts_with("MOSH SSH_CONNECTION ") {
-            let words: Vec<&str> = line.split_whitespace().collect();
-            if words.len() == 6 {
-                sship = Some(words[4].to_string());
-            } else {
-                die(
-                    &format!("Bad MOSH SSH_CONNECTION string: {line}\n"),
-                    DIE_IN_READ_LOOP,
-                );
-            }
-        } else if line.starts_with("MOSH CONNECT ") {
-            match parse_mosh_connect(&line) {
-                Some(pk) => {
-                    port_key = Some(pk);
-                    break;
-                }
-                None => die(
-                    &format!("Bad MOSH CONNECT string: {line}\n"),
-                    DIE_IN_READ_LOOP,
-                ),
-            }
-        } else {
-            if port_request.as_deref().is_some_and(|p| p.contains(':'))
-                && line.contains("Bad UDP port")
-            {
-                bad_udp_port_warning = true;
-            }
-            let mut out = stdout.lock();
-            let _ = out.write_all(&raw);
-            let _ = out.write_all(b"\n");
-            let _ = out.flush();
+    let known_ip = ip;
+    let mut login = log_in(&remote, &start_command, known_ip.clone(), None);
+    if let Startup::NoServer(host) = &login.startup {
+        if attach {
+            /* a server installed now could not know the session */
+            let msg = sessions::no_server(&userhost);
+            die(&format!("{argv0}: {msg}\n"), DIE_AFTER_WAIT);
         }
-    }
-    if let Some(child) = child {
-        let _ = child.finish();
+        /* mosh-rs only (PLAN 13.4): install it in a second login, which also starts it. */
+        let install = bootstrap::prepare(
+            &argv0,
+            &userhost,
+            host,
+            install_server,
+            &cmdline,
+            &server_args,
+        )
+        .unwrap_or_else(|msg| die(&msg, DIE_AFTER_WAIT));
+        login = log_in(&remote, &install.command, known_ip, Some(install.server));
+        /* the relay and the way back must not depend on another server that
+        somebody puts on the PATH while the session runs */
+        let installed = bootstrap::INSTALLED_SERVER;
+        options += &format!(" --server={}", sessions::word(installed));
+        server = Some(installed.to_string());
     }
 
-    let ip = match (ip, sship) {
+    let ip = match (login.ip, login.sship) {
         (Some(ip), _) => ip,
         (None, Some(sship)) => {
             errp!("{argv0}: Using remote IP address {sship} from $SSH_CONNECTION for hostname {userhost}\n");
@@ -942,17 +1213,24 @@ pub fn main() -> ! {
             DIE_AFTER_WAIT,
         ),
     };
-    let Some((port, key)) = port_key else {
-        if bad_udp_port_warning {
-            die(
-                &format!("{argv0}: Server does not support UDP port range option.\n"),
-                DIE_AFTER_WAIT,
-            );
+    let (port, key) = match login.startup {
+        Startup::Connected { port, key } => (port, key),
+        Startup::Failed(Failure::BadUdpPort) => die(
+            &format!("{argv0}: Server does not support UDP port range option.\n"),
+            DIE_AFTER_WAIT,
+        ),
+        Startup::Failed(Failure::Usage) if attach => {
+            die(&format!("{argv0}: {}\n", sessions::TOO_OLD), DIE_AFTER_WAIT)
         }
-        die(
+        _ if attach => die(
+            /* the server has said why */
+            &format!("{argv0}: Could not attach to a session on {userhost}.\n"),
+            DIE_AFTER_WAIT,
+        ),
+        _ => die(
             &format!("{argv0}: Did not find mosh server startup message. (Have you installed mosh on your server?)\n"),
             DIE_AFTER_WAIT,
-        );
+        ),
     };
 
     /* Now start real mosh client */
@@ -963,13 +1241,45 @@ pub fn main() -> ! {
         .arg(&port);
     client_cmd
         .env("MOSH_KEY", key)
-        .env("MOSH_PREDICTION_DISPLAY", &predict);
+        .env("MOSH_PREDICTION_DISPLAY", &predict)
+        .env("MOSH_SERVER_NAME", server_name)
+        /* mosh-rs (PLAN.md 13.1): shown when the client leaves a session */
+        .env(
+            "MOSH_ATTACH_COMMAND",
+            format!("{argv0}{options} --attach {}", sessions::word(&userhost)),
+        );
+    /* mosh-rs (PLAN.md 13.1): without a screen, leave the session alone */
+    client_cmd.env_remove("MOSH_ATTACHING");
+    if attach {
+        client_cmd.env("MOSH_ATTACHING", "1");
+    }
     if !term_init {
         client_cmd.env("MOSH_NO_TERM_INIT", "1");
     }
     /* mosh-rs scrollback (PLAN.md 6.4): the client asks the server for history */
     if scrollback {
         client_cmd.env("MOSH_SCROLLBACK", "1");
+    }
+    client_cmd.envs(client_env);
+    /* mosh-rs relay (PLAN.md 13.2): how the client can use ssh instead of UDP */
+    client_cmd.env_remove("MOSH_RELAY_SSH");
+    if relay_mode != "never" && !localhost {
+        let reach = match &login.proxy {
+            Some((command, control)) => relay::Reach::Proxy {
+                command,
+                ip: &ip,
+                control: control.as_deref(),
+            },
+            None => relay::Reach::Direct,
+        };
+        /* the address tells sessions of the user with the same port apart */
+        let relay_args = ["relay", "-p", &port, "-i", &ip].map(str::to_string);
+        let relay = relay_server.as_deref().or(server.as_deref());
+        let relay = server_command(relay, localhost, &relay_args);
+        client_cmd.env("MOSH_RELAY", &relay_mode).env(
+            "MOSH_RELAY_SSH",
+            relay::ssh_commands(&ssh, &reach, &userhost, &relay),
+        );
     }
     let err = process::exec(&mut client_cmd);
     die(&format!("{argv0}: Cannot exec {client}: {err}\n"), DIE);

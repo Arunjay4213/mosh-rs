@@ -398,7 +398,7 @@ v_clean() {
     # The escape key's help bar on the top row while history is injected
     # there; then any key ends it (sh gets Ctrl-^ and a backspace).
     keys C-^
-    wait_text 60 'Commands: Ctrl-Z suspends' || return 1
+    wait_text 60 'Ctrl-Z suspends' || return 1
     sleep 3
     keys BSpace
     wait_history 60 50000 exact

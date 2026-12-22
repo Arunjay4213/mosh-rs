@@ -37,6 +37,8 @@
 
 #![deny(missing_docs)]
 
+#[cfg(unix)]
+pub mod control;
 pub mod coredump;
 pub mod locale;
 pub mod netdb;

@@ -184,6 +184,7 @@ Design, all gated on negotiation so old peers see byte-identical behavior:
    The server loop publishes (`Complete::publish_scrollback`) after host output and after every received packet: `scrolled_total` advances while the rendered bytes of lines published beyond `acked.scrolled_total` stay within the window W, where `acked` is the newest state the client acknowledged (front of the sender's sent states, read with the read-only accessor `Transport::get_sent_state_acked_state` that mosh-rs adds to the transport).
    At least one line is published when none is outstanding, even if it alone exceeds W, so a huge line cannot stall the stream; a dropped run is published whole and costs no bytes.
    Publishing changes the state, so the transport sends it; an arriving ack frees delivered lines and re-runs the publish check.
+   Since v0.2 W follows the link, between this size and 8 times it (section 13.5); the numbers below are for the smallest W.
    W is 4 × 1214 = 4856 bytes: the payload of four fragments at upstream's IPv4 MTU (1280 - 28 IP and UDP - 12 nonce and timestamps - 16 OCB tag - 10 fragment header = 1214).
    With two bytes of protobuf framing per line, incompressible lines need at most six fragments plus one for the frame; `seq` lines compress about 4:1, and a live `seq 1 50000` never needed more than two fragments per instruction.
    `Complete::diff_from(existing)` sends the published lines numbered `(existing.scrolled_total, self.scrolled_total]`, one `ScrolledLines` instruction per run of held lines: `first_index` is the number of `line[0]` (one past the last number covered when the range ends in a gap and the instruction has no line), and `dropped` (absent when 0) counts the lines missing just before it.
@@ -200,7 +201,7 @@ Design, all gated on negotiation so old peers see byte-identical behavior:
    Each window needs about one round trip plus the client's 100 ms delayed ack: the history of `seq 1 50000` (about 380 KiB rendered) is complete after 9 s on loopback and 17 s at 100 ms round trip, while the final screen arrives as fast as without scrollback (0.25 s and 0.35 s).
 4. Client rendering.
    Opt-in: `mosh --scrollback` starts the client with `MOSH_SCROLLBACK=1` (section 8); the client reads that variable, so `mosh-client` alone can be tested the same way.
-   Without it the client is upstream's, byte for byte, and sends no capability.
+   Without it the client is upstream's, byte for byte, and does not send this capability (since 0.2 it sends the others, 13.3).
    With it the client sends the capability as the first event and starts exactly as upstream, in the alternate screen, so the "Connecting..." and "Nothing received" messages never touch the host's main screen.
    It decides when the first frame from the server has been applied (`get_remote_state_num() != 0`): if the frame carried the announcement (6.3), it writes `close()` (which ends with rmcup: back to the main screen, cursor back where it was before mosh started), switches its `Display` to host-history mode (no smcup or rmcup from then on), and writes one CR LF per screen row, so the host's rows down to the cursor (the shell prompt that started mosh, and what was above it) scroll into the host's history before the first full repaint.
    Otherwise it stays in the alternate screen as upstream and shows "Server does not support scrollback; using the alternate screen." in the notification bar for 5 s (6.5).
@@ -334,7 +335,6 @@ The default client is `mosh-client` (`mosh-client.exe` on Windows) next to the l
     utmp: Android keeps no utmp records and bionic before API 26 has no `getutxent`, so there is no detached-session warning and no utempter helper is run (item 2 is Linux only).
     The motd paths are not changed: Termux patches upstream's `/run/motd.dynamic` and `/var/run/motd.dynamic` to `$PREFIX/run/...`, but nothing on Termux writes those files, so neither build prints them.
 
-Anything else that differs from upstream is a bug.
 21. Cursor shapes (DECSCUSR, `CSI Ps SP q`, Ps 0-6), which upstream ignores (upstream issue #352, PR #1355).
     `DrawState::cursor_shape` holds the shape, is part of equality, and `new_frame` writes the sequence when it changes, before the size check.
     `Default` (0) is the host terminal's own cursor: the initial state, and what a full terminal reset (RIS) returns to. DECSTR leaves the shape alone.
@@ -350,6 +350,25 @@ Anything else that differs from upstream is a bug.
     - Copying the text a selection already holds reaches the host again, because its clipboard may hold something else by then. The framebuffer counts such repeats per selection, and the diff carries the counts in a new `HostBuffers::Instruction` field 11, `SelectionRepeats { repeated uint32 count = 1; }` (order `c`, `p`, `q`, `s`), only when they change. Counts and not another OSC 52 in the host bytes, because a diff can cover several copies and be sent again after loss: with counts the client neither misses nor invents a copy. Old clients skip the unknown field, and empty copies and queries are not counted.
     - Queries (`?`): upstream forwards `52;c;?` to the host terminal, and so does this port. No other form of query is accepted.
     - vt-check skips the OSC 52 forms upstream ignores (all but `52;c;`), so everything else is still compared.
+23. A running session can be listed and attached to from another client (section 13.1, mosh-rs only): `mosh-server ls`, `attach` and `kill`, `mosh --ls`, `--attach` and `--kill`, and a per-user control socket.
+    The first frame tells the client the session's number (`HostBuffers::Instruction` field 13, ignored by a stock client).
+    A client that got one leaves the session running when its window is closed, on SIGTERM and on `Ctrl-^ d` (`ClientBuffers::Instruction` field 5), where upstream ends it; without one it behaves as upstream.
+    A client whose window is closed waits for the server's answer, where upstream exits at the SIGCONT that follows the SIGHUP.
+    `--ls` makes the abbreviation `--l` of `--local` ambiguous.
+24. Notifications, the keyboard protocols, more text styles and colour queries (section 13.3), only between mosh-rs peers that negotiated them.
+    `mosh-client` asks its terminal a few questions at startup, where upstream sends nothing; `--keyboard=off` stops that.
+25. The launcher finds `mosh-server` outside PATH and can install it (section 13.4, mosh-rs only).
+    Unless `--server` is given, the remote command is `sh -c '<finder>' mosh-server new ...` where mosh.pl sends `mosh-server new ...`; the arguments after `mosh-server` are the same.
+    `--server=mosh-server` sends mosh.pl's exact command, for a key restricted to it in `authorized_keys` or a shell alias.
+    `--install-server` is a new option, which makes the abbreviations `--i` and `--in` of `--init` ambiguous.
+26. The ssh relay for networks that block UDP (section 13.2): `mosh --relay=auto|always|never` and `--relay-server`, `mosh-server relay -p PORT [-i ADDRESS]`, the client's path state, and, in the default address discovery, ssh options on the first connection so that the relay can reuse it.
+    With `--relay=never` the launcher's ssh command and the client's packets are upstream's.
+27. The launcher accepts only an IP address after `MOSH IP` and as the server's address in `MOSH SSH_CONNECTION`; mosh.pl passes on whatever the host sent. Section 13.2 puts this address into a command line, where a hostile host's text would run on the user's computer.
+28. `mosh-server` sets `TERM=xterm-256color` for a client terminal with 256 colors or more. Upstream compares with exactly 256, so a direct-color terminal (`xterm-direct` has 16777216) got plain `xterm` with 8 colors (upstream issue #1333).
+29. The client names the server when contact is lost: `mosh: Last contact with devbox 12 seconds ago.` (upstream PR #1055), so a user with several windows knows which host is gone. The launcher passes the host as the user typed it, without the user name, in `MOSH_SERVER_NAME`; the client drops control characters and keeps 24 characters. Without the variable the text is upstream's.
+30. Timing of the sender, of probes after contact is lost and of history (section 13.5). The packets themselves are upstream's.
+
+Anything else that differs from upstream is a bug.
 
 ## 10. Phases, agents, gates
 
@@ -424,3 +443,403 @@ Not yet done: public repo, tag v0.1.0.
 ## 12. Deferred
 
 X forwarding, port forwarding, SOCKS (mosh never had them), IPv6 beyond what the interop matrix exercises, `--bind-server=IP`, Windows server.
+
+## 13. v0.2
+
+### 13.1 Attaching to a running session
+
+`mosh --ls HOST` lists the user's sessions on HOST, `mosh --attach HOST [SESSION]` moves one of them to this terminal, and `mosh --kill HOST SESSION` ends one.
+Closing the window or `Ctrl-^ d` leaves a session running.
+The code is `crates/mosh/src/server/session.rs` (inside the session), `crates/mosh/src/server/attach.rs` (the commands on the host), `crates/mosh/src/client/stmclient/leave.rs` (how a client leaves), `crates/mosh/src/launcher/sessions.rs` and `crates/platform/src/control.rs`.
+
+Why it needs no protocol change: a client knows only an address, a port and a key, all from the `MOSH CONNECT` line.
+`mosh-server attach`, run over ssh, asks the session process for a new endpoint (a new socket, a new random key, a `Transport` that starts at state 0) and prints that line.
+The first diff from state 0 holds the whole screen, so a stock 1.4 client attaches too: `mosh --server='mosh-server attach 2' HOST`, where the parser takes the `new -c 256 -s -l ...` that mosh.pl appends.
+This was tried first with a throwaway patch and the apt client on a vim session: same screen, attributes, title and mouse modes, and typing worked.
+
+Syntax: options, not `mosh ls HOST`.
+In mosh's grammar the first word is the host and the rest is a command, so `mosh ls top` already means "run top on the host called ls", and no test on the words can tell the two apart.
+After `--attach`, the word after the host is the session.
+The launcher sends `mosh-server ls --width N` and `mosh-server kill --session N`, because a server without these commands would take a lone `ls` as an address to bind, or `kill 2` as an address and a port, and start a session; with three arguments it prints its usage and exits.
+
+States of a session (`SessionState`), each change being one named method:
+
+| State | Meaning | Leaves by |
+|---|---|---|
+| `Serving(NotYet)` | started, no client has spoken (upstream's 60 s limit applies here only) | `observe_client` |
+| `Serving(Attached)` | a client was heard within 30 s, upstream's limit for its utmp record | `observe_client`, `offer`, `end` |
+| `Serving(Detached)` | the client has been silent for longer | the same |
+| `Serving(Gone)` | the client said that it leaves (`client_left`); listed as detached | `offer`, `end` |
+| `Replacing(contact, offer)` | an endpoint was handed out and its client does not have the screen yet; the old client is still served | `take_over`, `withdraw_offer`, `offer` (a newer one), `end` |
+| `Ended` | the program ended or the server was told to stop; not listed, takes no requests | nothing |
+
+States of an offer (`OfferStage`):
+
+| State | Meaning | Leaves by |
+|---|---|---|
+| `Waiting` | its client has not spoken | first words: `show_screen`; 60 s: `withdraw_offer` |
+| `Showing` | its client is sent the screen and has not acknowledged it | the acknowledgement: `take_over`; its shutdown, or 15 s of silence: `withdraw_offer`, and its endpoint is kept like a replaced client's |
+
+- The new client gets the session when it has acknowledged the screen, not at the request and not with its first packet.
+  Until then it can be closed, or give up because no answer reaches it, and it says so with upstream's shutdown, which means "end the session" for any other client.
+  From a client in `Showing` it means only that this client leaves, so the session and its old client go on untouched.
+  The screen it is sent is a copy (`Complete::preview`), so nothing of the old client's state changes before `take_over`.
+- A shutdown that comes in the same packet as the first acknowledgement counts as leaving too. A stock client that is closed while the screen is on its way sends exactly that. Ours first sends the acknowledgement alone when it ends a session with `Ctrl-^ .`.
+- A client that fell silent in `Showing` may have the screen and take it for the session, because only its acknowledgement was lost. When it speaks again it hears that the session is open elsewhere, and ends.
+- Our client is told by the launcher that it attaches (`MOSH_ATTACHING`), and if it is ended before the first screen it goes without a shutdown. So a session on an older server survives that as well.
+- A session's first client (no attach) is not an offer: its shutdown ends the session, as upstream.
+- The new client begins at state 0 on both sides: the echo ack and input history are cleared, and the server's state 0 is a blank 1x1 screen, so the first frame always carries the size and a full repaint.
+  The bell count and all four clipboard selections with their repeat counts (9.22) are cleared too, or an attach would ring an old bell and overwrite the new device's clipboard with old text.
+  What the old client could do (13.3) is forgotten, and the new one says itself what it can do. Text already on the screen keeps its styles; a client that never asked for them ignores those sequences.
+- Two attaches at once: the newer request wins, and the client of the older one is told so.
+
+#### Leaving
+
+Upstream ends the session when the client's window closes, which was right while nobody could come back.
+Now it is wrong: closing a window by mistake, or shutting the laptop down, would lose the work.
+But on a server without attach, leaving the session would strand it for good.
+So the client has to know which server it has: the first frame carries `SessionInfo { id }` (field 13), and a client without an id, because the server is another one or because no frame has come yet, behaves as upstream.
+
+| What happens | Session with an id | Without |
+|---|---|---|
+| window closed (SIGHUP, end of input, SIGPIPE; Windows: close, logoff, shutdown) | goes on | ends |
+| SIGTERM | goes on | ends |
+| `Ctrl-^ d` | goes on | nothing; a notice says so |
+| SIGINT (Ctrl+Break on Windows), `Ctrl-^ .` | ends | ends |
+
+- SIGTERM is what a computer sends to every process when it shuts down, so nobody has decided anything about the session. If somebody did want it to end, `mosh --kill` is there; the other mistake cannot be undone.
+- SIGINT reaches a client only on purpose (its terminal is in raw mode, so Ctrl-C goes to the program), and on Windows it is a key the user presses. It keeps upstream's meaning.
+- A stock client has no such choice: closing it ends the session, also on our server.
+
+States of the client (`ClientState`): `Running`, then `Ending` (upstream's shutdown, `end`) or `Detaching` (`detach`), and from there `Detached` (`detach_wait`).
+Detaching appends one last event, `ClientBuffers::Instruction` field 5 (`Detach`), to the input.
+Input is numbered and acknowledged, so when this event is acknowledged the server has everything the user typed.
+The client waits for that at most 3 seconds, less than the 5 that Windows allows, and then goes; if there was no answer it says that the last input may be missing.
+The server takes the event as the end of that client (`Gone`): it is listed as detached at once, and nobody waits for it when the session ends.
+
+When a window closes the kernel sends SIGHUP and then SIGCONT.
+Upstream takes the SIGCONT for a return from Ctrl-Z, fails to set up the terminal and exits before the server has answered.
+Here a terminal that cannot be set up counts as closed.
+
+When the session runs over ssh (13.2), the event and its acknowledgement go that way, and the client then ends its ssh.
+If UDP fails in the very seconds in which the user leaves, there is no time to start ssh; then the message above is all there is.
+
+The client prints the command that comes back, with the options `mosh` was given (`MOSH_ATTACH_COMMAND`, set by the launcher).
+That command has to work with a fixed `-p PORT`, whose socket the session holds already: if a wanted port cannot be bound and one of the session's own endpoints has it, the new endpoint gets a duplicate of that socket and a key of its own.
+A datagram that arrives there is tried with the key of each endpoint on that socket (at most 6), the current one first.
+Endpoints share a socket if their local address and port are both the same, and only then: a server can be reached by several addresses (home network, VPN, IPv6), and the same port number on another address is another socket, which is read by itself.
+A socket on the wildcard address (`--bind-server=any`) serves every IPv4 address, and no IPv6 address, as upstream: it is `0.0.0.0`.
+A session looks for a socket of its own before it tries the wildcard address in place of the one asked for: when its port is on an IPv6 address, `0.0.0.0` with the same port is free, but nothing for the IPv6 address arrives there.
+So the replaced client is still answered with its own key; the sequence counter is one for the whole process, so no nonce is used twice.
+
+Forgotten sessions: a new login shell prints one line on its terminal if sessions without a client are running, where upstream prints its warning about detached sessions, so a stock client shows it too.
+The new session's process asks the others itself after the launcher has its answer, all at once and for at most 200 ms, so nothing waits for it on the network.
+Upstream's warning still names sessions of other servers; the ones counted here are left out of it.
+HOST is written literally, because the server does not know what the user calls it.
+`mosh --kill` ends a session, and asks first if a client is attached.
+The session itself decides whether it is (`end detached`, then `end any`), so a client that attaches in between is not cut off without the question.
+
+#### The old client, names and sockets
+
+The old client gets a last state with `SessionInfo { opened_elsewhere }` (`HostBuffers::Instruction` field 13) and upstream's shutdown.
+Ours prints why it ended; a stock one ignores the field and prints `[mosh is exiting.]`.
+Its endpoint takes no input and shows no newer screen from that moment.
+A client that was asleep is the usual case (a closed laptop), so up to 4 old endpoints stay until their client has heard; they send nothing while it is silent.
+`ClientCapabilities` field 4, reserved for this work, is not needed.
+
+Names: the number after the one given out last (file `last` in the directory), from 1 to 9999 and round again, so there is nothing to choose and little to type.
+The lowest free number would be shorter, but then `mosh --kill HOST 2`, typed from memory or from an older `--ls`, could end a new session.
+Without a number, `attach` takes the session that was typed into last.
+
+The socket is `/tmp/mosh-rs-UID/NUMBER`, as tmux does it.
+- `/tmp` is there on every system, for every kind of login. `XDG_RUNTIME_DIR` exists only with systemd logins (not on macOS, the BSDs, Alpine or in most containers), and a home directory may be shared between hosts or closed at logout.
+  logind does not delete `XDG_RUNTIME_DIR` under a running session, as was assumed: mosh-server stays in the login's scope and the user stays in state "closing" (systemd 255, 75 s after the last logout).
+- systemd-tmpfiles, which empties `/tmp` by age, skips a socket that is in use, and so its directory.
+- `MOSH_SERVER_SOCKET_DIR` names another directory; it gets the same checks.
+- When a client detaches, and once a minute, the session looks whether its socket is still there. If somebody emptied `/tmp`, it makes a new one, with its old number unless a newer session has that. The number travels with the acknowledgement of the detach, so the client prints the right one; if no socket can be made, the client says that the session cannot be listed.
+- Creating, numbering and removing sockets is done under `flock` on the directory, so a socket that refuses connections there is really dead and is removed (by `ls`, `attach` and new sessions).
+- If the directory is not safe or cannot be made, the session starts as before and says that it cannot be attached to.
+
+The request is one line, `list`, `attach ADDRESS PORTS` (`-` for none) or `end detached|any`, and the answer is `ok` or `error TEXT` with one `name=value` per line; unknown names are ignored, because a session may be older than the command that asks.
+The session reads a request once and waits at most 200 ms for it, so nobody can hold it up.
+
+History: a session that has had a `--scrollback` client keeps the last 1 MiB of delivered lines (within `--scrollback N`).
+A new client that asks for scrollback gets them, and everything not yet delivered, as new lines numbered from 1.
+Without such a client nothing is kept, because capturing changes the alternate screen (section 6.2).
+
+How long a detached session lives: until its program ends, as upstream, because ending it would lose the work this feature is meant to save.
+`MOSH_SERVER_NETWORK_TMOUT`, `MOSH_SERVER_SIGNAL_TMOUT` and SIGUSR1 count from the last client, whichever it was.
+There is no automatic end: the line at login and `mosh --kill` are the answer to forgotten sessions.
+With logind's `KillUserProcesses=yes` every session dies at logout, attached or not; upstream has the same problem.
+It is off in Ubuntu 24.04 but on in systemd's own defaults.
+The answer is lingering plus a scope of its own: `loginctl enable-linger`, then `mosh --server='systemd-run --user --scope -q mosh-server' HOST`; the scope alone is not enough.
+Measured in an Ubuntu 24.04 container, all logins closed and the client killed: default, the session and its socket survive; `KillUserProcesses=yes`, gone; with the scope but no lingering, gone; with both, survives.
+
+Attacks considered:
+- Another user connects: the directory is 0700 and owned by the user, and both ends check the other's uid (`SO_PEERCRED`, `getpeereid`).
+- A planted directory, symlink or loose mode: the directory is opened with `O_NOFOLLOW` and its owner and mode are checked on that descriptor. Another user can then only prevent listing, not read anything.
+- A path as the session (`../x`): only digits are accepted.
+- Old packets replayed after an attach: a new key and socket; the old endpoint never passes input on.
+- Requests that are garbage, or connections that say nothing: one read, at most 200 ms, then dropped.
+- A nonce used twice: every key is new, and the sequence counter runs on through the process.
+- A program sets a title with control characters: they are removed by the session and again by the launcher, with bidirectional overrides, and the length is bounded.
+- A client that attaches and never shows the screen, by accident or on purpose: it cannot take or end the session (`OfferStage`).
+- A host, or a program in its login files, that sends an endless line: a line read from ssh is at most 64 KiB, longer ones come in pieces.
+- A host that puts a command where its address belongs (`MOSH IP`): only an IP address is accepted, because the launcher puts it into the ProxyCommand of later connections (9.27).
+- Text from the host on stderr in `--ls` is shown as ssh shows it. Filtering it needs a pipe, and ssh asks for the touch of a security key only when its stderr is a terminal.
+- Keys: only on the socket and in the `MOSH CONNECT` line, never in arguments, `ls` or messages.
+
+Limits:
+- A stock client that saw the screen and is then closed ends the session, as it always did.
+- `Ctrl-^ .` in a stock client within the round trip after the first screen leaves instead of ending the session, because its acknowledgement and shutdown are one packet.
+- With a fixed `-p PORT`, a session that was started without `--bind-server=any` has the port on one address, so an attach with `--bind-server=any` and the same port is refused with the reason.
+- After somebody emptied `/tmp`, a session is missing in `--ls` for up to a minute, or until its client detaches.
+- `Ctrl-^ d` used to send both keys to the program. In vim, Ctrl-^ followed by `d` needs `Ctrl-^ ^ d`, as `Ctrl-^ .` always did.
+- If the escape key is set to the letter `d` itself, `d` twice types it and there is no detach key.
+- The Windows close event has been compiled but not run.
+- TERM and the locale were given to the program when it started; the new client's are ignored.
+
+Tests: `tests/tests/attach.rs`.
+
+### 13.2 Running over ssh when UDP is blocked
+
+Goal: mosh works on a network that blocks UDP, with no new open port and no new encryption.
+
+**Shape.**
+When UDP is not answered, the client starts an ssh child that runs `mosh-server relay -p PORT -i ADDRESS` on the host.
+The relay copies datagrams between its stdin and stdout and the session's UDP port on that host.
+They are the same encrypted datagrams that would have gone over the network, so the relay and ssh see no more than a router does, and the session's end-to-end encryption is unchanged.
+To the session the relay is one more client address, so ordinary roaming does the switch, and the session process can be stock mosh 1.4 or any older mosh-rs.
+Only the relay program must be mosh-rs.
+`mosh-server relay PORT` was rejected as the syntax: a stock server reads two operands as `IP PORT` (its legacy form) and can start a stray session, while `relay -p PORT -i ADDRESS` makes it print its usage and exit 1 (checked with 1.4.0).
+
+**The byte stream.**
+The relay prints the line `MOSH RELAY 1`; the client ignores everything before it, so a login script that prints text does no harm.
+After it, both directions are frames: a 2-byte big-endian length and that many bytes, at most 2048 (mosh's own receive limit).
+An empty frame is a receipt for the oldest datagram that has none yet; see "Queueing".
+A longer frame ends the relay.
+
+**In the client.**
+`Connection` treats the relay as another server address: a UDP socket connected over loopback to a bridge inside the client, whose two threads copy to and from the ssh child's pipes.
+Both ends are connected sockets, so the kernel drops datagrams from any other sender.
+Loopback sockets are used because the select loop can only wait on sockets on Windows, and one mechanism then serves every system.
+An empty datagram on that socket is never mosh data: from the bridge it means "look at the relay's state", to the bridge it means "close ssh's stdin".
+
+**Path state** (`client/path.rs`), an enum; every transition is one named method.
+
+| State | Sends by | Leaves when |
+|---|---|---|
+| `ProbingUdp` | UDP | UDP answers: `Udp`. 600 ms without an answer: `StartingRelay` |
+| `Udp` | UDP | data unanswered for 3 s: `StartingRelay` |
+| `StartingRelay` | UDP | UDP answers: `Udp`, and ssh is stopped. The relay's line arrives: `Relay`. ssh fails: `RelayDown` or `NoRelay` |
+| `Relay` | relay | a UDP probe is answered: `TryingUdp`. ssh ends, or nothing is answered for 10 s: `RelayDown` |
+| `TryingUdp` | UDP, relay kept open | 10 s of answers: `Udp`, and ssh is stopped. Data unanswered for 1.5 s plus two round trips: back to `Relay` |
+| `RelayDown` | UDP | UDP answers: `Udp`. The retry time comes (at once, then 1, 2, 4 ... 60 s): `StartingRelay` |
+| `NoRelay` | UDP | UDP answers: `Udp`. No more ssh attempts in this outage |
+| `Disabled` | UDP | never |
+
+"Answered" means that the server acknowledged a newer client state and the datagram that said so came that way.
+Hearing the server alone is not enough, because a network may block one direction only.
+When nothing was heard for 4 s in `Udp`, the client asks: it sends a resize to the size the terminal already has.
+Every server acknowledges it within about 60 ms, and it changes nothing there (the kernel sends SIGWINCH only for a new size).
+So an idle session is found dead after about 7 s, and a session with typing after 3 s.
+A gap of more than 5 s between two passes of the client's loop means the computer slept; the clocks above then start again, so waking up on a good network does not start ssh.
+
+Where the numbers come from (devbox, two network namespaces, 2026-12-21): the first UDP answer takes one round trip plus at most 100 ms, so 600 ms covers networks up to 500 ms away.
+A new ssh login takes about 12 round trips (264 ms at 0 ms, 1.4 s at 100 ms, 3.8 s at 300 ms); a session over an ssh connection that is already open takes about 2 (46, 253 and 623 ms).
+
+**Reusing the first ssh connection.**
+With `--relay=auto` or `always`, the launcher's ssh keeps its connection open for 15 s after `mosh-server new` ends (`ControlMaster=yes`, `ControlPersist=15`, a socket with a random name).
+If UDP works, nothing else happens and ssh closes the connection by itself; no second connection is opened.
+If UDP is blocked, the relay starts over it: about 2 round trips, and no second password, touch or one-time code.
+The socket is only put in a directory that the user owns and others cannot write to (`$XDG_RUNTIME_DIR`, else `~/.ssh`), because in `/tmp` another user could put their own socket there once ssh has removed it.
+With `ControlPersist`, ssh sends its ProxyCommand's stderr, which carries `MOSH IP`, to `/dev/null`; so the ProxyCommand's stderr goes to a private file next to the socket, which the launcher reads along with ssh's lines and removes.
+The launcher first binds a test socket there, because ssh exits when it cannot create its own (for example on NFS); if that fails, the relay opens a new connection.
+Windows OpenSSH has no ControlMaster, so there the relay always opens a new connection.
+With `--experimental-remote-ip=remote` or `local` the user's own ssh configuration decides about connection sharing, as before.
+
+**Later ssh connections** never ask anything: `BatchMode=yes`, no controlling terminal (`setsid`; on Windows no console), stdin, stdout and stderr all pipes.
+So ssh cannot write on the mosh screen or read the user's keys.
+A user who logs in by password is covered while the first connection is open; if UDP dies later, the client shows why ssh could not log in and keeps trying UDP.
+Failed logins are not repeated within one outage, because servers ban addresses for that (fail2ban).
+The first attempt goes to the address the session was started with, which is the right machine when a name has several; the next one goes to the name again, which can work on another network when the old address does not; they alternate.
+
+**Two paths at once.**
+Every datagram takes a new sequence number from the one process-wide counter, whichever way it goes, so a nonce is never used for two plaintexts.
+During a UDP probe every datagram goes both ways, as the same ciphertext; not only the first, because mosh repeats unacknowledged data every half round trip, and a repeat by the relay alone would make the server answer there.
+If the UDP copy arrives, it arrives first (the relay crosses the same network and then ssh); the server answers to UDP, and ignores the second copy for addressing, because its number is not new.
+Late datagrams from an old path have old numbers and cannot move the server's or the client's idea of the path.
+If the UDP copy is lost, the relay copy does the work and nothing is delayed.
+The one harmful case is a network that passes UDP to the server but not back: the server then answers into nothing until the next relay datagram.
+So a probe is short: 0.4 s plus two round trips, after which the client sends through the relay alone, and it probes such a network four times less often each time (10 s up to 300 s).
+A probe uses a new local port, as mosh's port hopping does.
+If UDP fails again within 60 s of coming back, the time between probes doubles, so a network that comes and goes does not make the session switch all the time.
+
+**Queueing.**
+mosh paces itself by its round-trip estimate and expects old datagrams to be dropped, but TCP queues them: sshd's socket buffer alone grows to 4 MB.
+So each end returns a receipt for every datagram, and each end's `Outbox` (`relay.rs`) gives ssh only a window of bytes without a receipt.
+The window starts at 8 KB, grows by one datagram per receipt while it is full, and shrinks by an eighth when a receipt takes 100 ms longer than the shortest one (4 KB to 256 KB), so little waits in TCP even on a slow link.
+Datagrams that wait for the window are sent in order, until the next instruction has waited 1.1 s: that is when mosh gives a datagram up (its longest retransmission timeout, 1 s, and 100 ms) and makes new instructions from an acknowledged state, so then only the newest is sent.
+Whole instructions are skipped, never parts, because a part is useless; the datagrams of one instruction are recognized by arriving within 5 ms of each other.
+A fixed 32 KB window in front of the kernel's UDP buffer was tried first: with a screen full of changing colors on a 256 kbit/s link, a key took 4.5 s to show; with the window above it takes 0.9 to 1.7 s.
+Over UDP the same load on the same link is worse, for stock mosh 1.4 too: most keys did not show within 12 s, because an instruction is lost when any of its datagrams is.
+
+**Dead peers.**
+The relay ends when its stdin ends, when the session's port is closed (ICMP port unreachable), or when it has heard nothing from the client for 60 s (a client on the relay sends every 3 s).
+The client ends the ssh child on every way out, also when it detaches (13.1), and if the client is killed, ssh's stdin ends and the relay and ssh follow.
+
+**No key is lost.**
+Keys are part of the synchronized state, so they are sent until the server acknowledges them, whichever way they go.
+Checked with 60 sessions of 5 minutes (0, 5 and 10% loss) while UDP was blocked and opened at random and ssh was killed: a program on the server logged every byte.
+All 120,064 keys arrived once and in order and were echoed, through 901 path changes; the slowest echo took 6.2 s.
+`tests/tests/relay.rs` checks the same on a small scale.
+
+**Security.**
+Reaching the relay needs an ssh login as the user; it opens no port.
+The relay takes a port and no address, and sends only to this host.
+On Linux it reads `/proc/net/udp`: the port must belong to a socket of the same user, held by a process with `mosh` in its name; the socket's own address is used, which also solves `--bind-server=ssh`, where loopback does not reach the session.
+Several of the user's sessions can have the port, on different addresses, and the address ssh came in on does not say which is meant (the host's name may have moved to its other address).
+So the client names the address it uses for the session (`-i ADDRESS`), and the relay takes the user's mosh socket on that address.
+The address only chooses among the sockets that the relay found itself; it cannot point the relay anywhere else.
+If none has it (NAT, `--bind-server=any`) or it is not given, the relay sends to all of the sockets until one answers, and from then on only to that one (`Search` in `server/relay.rs`).
+The answer proves that it is the right one: the others do not have the client's key, and drop what they cannot decrypt.
+Elsewhere there is no such table; the relay finds the address by trying to bind the port on the ssh interface's address and on loopback, and cannot check the owner.
+Remaining risk: on those systems a user can reach any UDP service on the same host through the relay.
+A user with a shell can do that already; it matters only for an account whose ssh key is limited to running `mosh-server`, and `mosh-server new -- COMMAND` already gives such an account any command.
+Attacks considered: a network that blocks UDP to force ssh gains nothing (the same encryption, inside ssh); a replayed or delayed datagram cannot move the path (old number); a hostile server's frames, text before the relay's line and ssh's error text are bounded, and control characters are removed before anything is shown; another local user can neither read nor inject on the loopback pair (connected sockets, and injected data would fail authentication).
+
+**Controls.**
+`--relay=auto` (default), `always` (ssh from the start, UDP never used), `never` (upstream behavior); the environment variable `MOSH_RELAY` sets the default, as `MOSH_PREDICTION_DISPLAY` does for `--predict`.
+`--relay-server=COMMAND` names the program that runs the relay (default: the `--server` command, or without one the server that 13.4 finds or has just installed), for hosts whose sessions run stock mosh-server.
+The launcher passes the mode in `MOSH_RELAY` and the ssh command lines in `MOSH_RELAY_SSH` (one per line, shell-quoted).
+While ssh is in use the window title starts with `[mosh over ssh]` instead of `[mosh]`, and the blue bar says so for 4 s after the switch, but not while the cursor is on the top row, which the bar would cover (a first prompt).
+
+### 13.3 Notifications, keyboard protocol, text styles and colour queries
+
+Everything here is off until the client's capabilities ask for it, so a stock peer on either side sees upstream's bytes.
+The client asks by default; `--notify=off` and `--keyboard=off` leave the two larger parts out.
+
+**Numbers.**
+`ClientCapabilities`: 2 `notifications` (bool), 3 `keyboard` (uint32), 5 `text_styles` (bool), 6 `colors` (`HostColors { fg, bg }`).
+`HostBuffers.Instruction`: 12 `KeyboardMode`, 14 `Notifications`.
+11 was reserved for notifications, but 0.1.6 ships it as `SelectionRepeats` (9.22), so 14 is used.
+
+**Notifications.**
+- Server: the emulator reads OSC 9, OSC 777 `notify` and OSC 99 (title and body, chunks, base64; icons, buttons, sounds and close requests are ignored) and hands each finished notification to `Complete::act`, the way scrolled rows are handed over (6.2).
+  OSC 9 whose first field is a number from 1 to 12 is a ConEmu command (9;4 is progress, 9;9 the directory) and is not a notification; kitty applies the same rule.
+- Text is untrusted. Both ends cut the title to 128 and the body to 512 bytes, turn line breaks and tabs into spaces, and drop C0, DEL, C1, line separators and bidirectional control characters.
+- `NotificationBacklog` numbers them from 1 and keeps the newest 8 that the client has not acknowledged. It is shared by all copies of the server's state, as `ScrolledRing` is.
+  `Complete` carries `notified_total`, which is part of equality and stays 0 without the capability.
+- Wire: `Notifications { last = 1; item = 2 (title, body); delivered = 3 }`. The items are numbered `last - len + 1 ..= last`, so no per-item number is needed.
+  `delivered` is the highest number a client before this one had acknowledged. It is fixed when a client takes over, and each client has a backlog of its own, because the sender must get the same diff between two states every time (the fragmenter asserts it, as upstream); the client counts a gap above it as "N more", so a client that attaches later does not report what an earlier one already showed.
+  A diff covers `(existing, self]`; the client drops numbers it has, so a repeated diff shows nothing twice.
+- Client: writes them after the frame, oldest first, after one line "N more notifications" if some were not kept.
+  No single form works everywhere, so the client picks by environment and `--notify=MODE` overrides it:
+  kitty OSC 99; iTerm2 OSC 9 (it has no 777); Ghostty, WezTerm and foot OSC 777; Windows Terminal and unknown terminals OSC 777 and a bell, because Windows Terminal ignores OSC 777 unless `compatibility.allowOSC777` is set and a terminal without notifications still shows a bell; the Linux console and GNU screen a bell.
+  Inside tmux the sequence is wrapped in tmux's passthrough, which needs `allow-passthrough on`, and a bell is added, which tmux forwards and flags without any setting.
+  WezTerm drops an OSC 9 that holds `;` and cuts OSC 777 there, so `;` becomes `,` in OSC 777; an OSC 9 text that starts with a digit gets a leading space.
+- `--notify-command=PROGRAM` runs PROGRAM, with no arguments and no shell, for each notification and bell. The text is only in the environment (`MOSH_NOTIFY_KIND`, `_TITLE`, `_BODY`, `_HOST`). At most 4 run at once and 9 wait; stdin, stdout and stderr are the null device.
+- `Complete::last_unacknowledged_notification()` gives kind, title, body and wall-clock time; `mosh --ls` shows the text as `WAITING FOR YOU` (13.1). States: `None`, `Raised`, `Delivered`.
+  A notification or bell raises it (a bell never replaces a text). It becomes `Delivered` when the client acknowledges a state that has it; for a client without the capability, a text counts as delivered at once.
+  It clears when user input arrives while it is `Delivered`: the user could see it and then typed. Input that was already on its way does not clear it.
+- When the session goes to another client (13.1), `Complete::start_new_client()` forgets what the last one could do: the new client gets the undelivered notifications and the keyboard mode if it asks, and what waits becomes `Delivered`, so it clears with the first key typed there.
+
+**Keyboard.**
+- Server: `KeyboardState` holds the kitty flags with one stack of 8 for the main and one for the alternate screen, and the modifyOtherKeys level. RIS clears it. It is tracked always and compared never; `Complete` copies the resulting mode into a compared field only when the capability is on.
+- The capability's value is the set of kitty flags the client's terminal really has, 0 for none. The server answers `CSI ? u` only when it is not 0, and masks what programs ask for with it.
+  Claude Code sends `CSI ? u` and turns its keyboard mode on only after an answer (measured, 2.1.354), so without this Shift+Enter cannot work. modifyOtherKeys has no such question in use; it is mirrored as asked, and `CSI ? 4 m` stays unanswered as in upstream.
+- Detection, before the first packet, because the server starts the program when that arrives: `OSC 10;?`, `OSC 11;?`, `CSI ? u`, `CSI c`. Every terminal answers the last one, so its answer ends the wait; the limit is 250 ms.
+  If the kitty question was answered, a second round sets all flags, asks again and pops, which gives the flags the terminal really took.
+  An answer that comes later is still removed from the input, and sent as a new capabilities event.
+  TERM `linux`, `dumb` or unset is not asked.
+- Client: pushes one entry on the terminal's stack when a program first needs flags, changes it with `CSI = flags u`, and pops it when flags return to 0. It is popped before every switch of the terminal's screen, on exit, on suspend and from the panic hook, because the terminal keeps one stack per screen.
+- Input: while any of this has been on, or an answer is due, input goes through `HostKeys::scan`, which takes whole key sequences and works out the byte the old encoding would have sent. The escape key, `.`, Ctrl-Z and Ctrl-L are recognised by that byte, so they work in every encoding.
+  When the escape key is seen, the client turns the keyboard modes off until the next key, so the next key arrives plainly on every layout. Key releases and modifier keys do not end the escape sequence.
+  The client sets exactly the flags the program asked for. An earlier version added alternate keys (flag 4) for its own use and removed them from the keys again; but WezTerm then sends Shift+1 as `CSI 49:33;2u` instead of `!`, and Neovim read a `1`.
+  The price: where `^` is Shift and a key other than 6 (an Italian keyboard), Ctrl-^ is recognised only if the program asked for alternate keys. Ctrl-6 is the same byte in the old encoding and works on those keyboards too.
+  Prediction gets the plain byte for unmodified keys and no key releases.
+  An unfinished sequence at the end of a read is held for 50 ms at most; a lone ESC is held only while an answer is due, or while keys can arrive in the kitty encoding: in that mode and for one second after it.
+
+**Text styles.**
+Upstream 1.4 ignores SGR 2 and 9, drops a whole SGR that holds a colon (`4:3`), and reads `58;5;N` as blink plus something else.
+So with the capability off the server's emulator does not record any of them, and its frames never hold them.
+With it on, both emulators know dim, strikethrough, the five underline styles, the underline colour and the colon forms of 38 and 48.
+The style and colour of an underline are written as separate SGR sequences after the main one, so a terminal that does not know the colon form still shows a plain underline in the right colours.
+
+**Colour queries.**
+The server answers `OSC 10;?` and `OSC 11;?` with the client terminal's colours, which the client sends as numbers (three 16-bit values each), never as text. Without them it stays silent, as upstream. A theme change during the session is not noticed.
+
+**Attacks considered.**
+- A program or server puts escape sequences into notification text: stripped on both ends, base64 decoded before stripping, and OSC 99 is written as base64.
+- A server floods notifications: 8 are kept per state on the server, the client keeps 8 of whatever it is sent, and commands are capped.
+- A notification text reaches a shell: it never does; the program gets it in the environment.
+- A server claims huge or decreasing numbers: rejected as malformed (9.8).
+- A server sets a keyboard mode that locks the user in: only the 5 defined flags and levels 0-2 are accepted, and the escape key is recognised in every encoding.
+- A program's text makes the server type into the shell: replies hold only numbers, and an OSC 99 id cut to 64 characters of `[A-Za-z0-9_+.-]`.
+
+### 13.4 Installing the server on first connect
+
+`mosh host` works on a host that has no `mosh-server`: the launcher notices, asks once, installs the one of its own version for that user, and connects.
+The code is `crates/mosh/src/launcher/bootstrap.rs`.
+
+Finding the server, in the one ssh login every connection makes:
+
+- The remote command is a one-line `sh` script that runs the first `mosh-server` it finds: PATH, `~/.local/bin`, `/usr/local/bin`, `/opt/homebrew/bin`.
+  `new`, `attach`, `ls` and `kill` (13.1) all use it, so they reach the same server.
+  So a stock server on PATH always wins, an installed one is found next time from any client with no state on the client, no question and no extra round trip, and a Mac whose Homebrew folder is not on ssh's PATH works too.
+- If there is none it prints `mosh-server: command not found` and `MOSH NOSERVER <uname -s> <uname -m>`.
+  The launcher acts only on that line, not on a shell's own wording.
+- The login shell parses the script, so it holds no newline, single quote, backslash or `!`: single quotes then protect it in POSIX shells, fish and csh, and Windows' ssh gets it as one argument.
+
+Installing, in a second login:
+
+- Only for a new session. `--ls`, `--attach` and `--kill` say that there is no server: one installed now could not know any session.
+- Consent: a question on the terminal with the host, path, version, source and kind of check, default no, or `--install-server` in advance.
+  When stdin is not a terminal nothing is asked and the run fails as before (exit 10), with the command to run.
+- The client downloads the release archive (`curl`, else `wget`), takes `mosh-server` out of it, checks it, and sends it on the ssh session's stdin.
+  This is one path for hosts with and without internet access, and the host needs no curl, tar or sha256sum.
+  The other design, `scripts/install.sh` on the host, needs all of those there and a fallback for offline hosts; the release archives and the `MOSH_RS_RELEASES_URL` mirror variable are shared with it.
+- The remote script writes to a `mktemp` file in `~/.local/bin`, compares its size (a cut connection looks like a normal end of file), runs `--version` on it (which catches a noexec home and a wrong CPU type), and only then links it to `mosh-server` with `ln`, which fails if the name exists.
+  So a partial file never gets the name, nothing is ever replaced, and of two installs at once one wins and both use it.
+  Where hard links do not work it uses `mv -n`.
+  It does not touch any shell startup file.
+- The command that comes back to this first session (13.1) names `--server=~/.local/bin/mosh-server`, and so does the relay's (13.2), so they still work if a stock mosh is installed on the host in the meantime.
+- The same login then starts the session, so a first connect is two logins (two passwords with password authentication) and every later one is one.
+  One login for both would mean keeping stdin open to the host on every normal connection, and passing the binary through a terminal; that is a risk for every connection to save one password once per host.
+- Linux x86_64, aarch64, ARMv7 and ARMv6, and macOS arm64 and x86_64 have release builds; for others the launcher says so and does not ask.
+
+Integrity: the release workflow builds the `mosh-server` binaries first and compiles their SHA-256 into `mosh` (`MOSH_RS_SERVER_SHA256`, `scripts/server-hashes.sh`).
+A release client therefore refuses any server that is not the one built with it, whoever changed the download, and no setting turns that off.
+A `mosh` built from source has no such list (the release did not exist yet): it compares the archive with the release's `.sha256` file, which finds a damaged download but not a replaced release, and the question says so.
+
+Attacks considered:
+
+- Changed download, mirror or `MOSH_RS_RELEASES_URL`: refused by the built-in checksum (release builds only, see above).
+- Whoever changes the user's `mosh` itself, or the release workflow, can change the list too. This protects the server download, not the client; docs/SIGNING.md covers the client.
+- A hostile host can claim to have no server. It gets a question and a public file. The system name it sends is matched against the known list, and shown only with control characters removed and cut short. A second `MOSH NOSERVER` in the same run is an error, not another question.
+- Another user on the host: the temporary name is made by `mktemp` inside the user's own `~/.local/bin`.
+- An oversized or endless download, or an archive that expands without end: both are read up to a fixed limit.
+
+### 13.5 Speed: when packets are sent
+
+Only the times at which packets are sent differ from upstream. Their format, the retransmission rules and the send interval (half the smoothed round trip, 20 to 250 ms) do not, so a stock peer sees packets it could get from upstream on a network with other delays.
+
+- An empty ack does not delay the next change. Upstream counts the send interval from the last packet of any kind, so a key typed just after an ack waited up to half a round trip.
+- Before the first round trip is measured the interval is 20 ms. Upstream's initial guess of 1000 ms gives 250 ms, which held back the first screens.
+- The answer to a key goes ahead of the pace (`Waiting` in `transportsender.rs`).
+  - `Nobody`: upstream's timing: collect for 8 ms, one frame per send interval.
+  - `ForAnswer`, from `key_pressed` (the client when a key is typed, the server when it arrives): the next change goes after 1 ms.
+  - `ForRest`, after that first frame: if it was only a part of the answer, the rest goes after the usual 8 ms and does not wait for a send interval.
+  - If other output is already waiting when the key arrives, the server goes to `ForRest` at once and collects for 8 ms from then, so one frame carries both.
+  - The limit: four frames in a row may go ahead, at least 8 ms apart, and then one per send interval. So the frame rate is never more than twice upstream's, and only while the user types.
+- The server sends no frame while the program's output is only half read. A pty returns at most 4 KiB per read, so upstream can send a half drawn screen between two reads. The client's local echo compares its predictions with that screen, finds them wrong and stops showing them. The server now reads until nothing is waiting, at most 64 KiB, before it sends.
+- A client that has lost contact asks more often. The server speaks at least every 3 s, so after 3.5 s of silence plus the retransmission timeout the client sends every 500 ms, then less often: a sixtieth of the silence, so once a second after a minute and every 3 s, as upstream, after three minutes. Before the server's first answer it starts after one retransmission timeout. While the server is heard from nothing changes. Whoever hears the peer again after such a silence answers at once.
+- History (section 6) is sent in a window that follows the link (`server/history_window.rs`). It starts at the old fixed size of 4 datagrams and grows by 4 with every acknowledged part, up to 32. It becomes smaller, never below 4, when a part takes 50 ms longer to be acknowledged than the fastest one did (it waited in a queue, and every key would wait there too): in proportion, once per round trip. It is halved when an acknowledgement does not come in time (a large diff is many datagrams, and losing one loses the whole diff). A typed key sets it back to 4 datagrams, where it stays while the user types and for a second after, so an answer does not wait behind history; then it grows again from there. Growing while only 4 datagrams were in use was wrong: the first full window was then more than a slow link could carry before the retransmission timeout, and every frame sent all of it again. A new client address or a new client (13.1) starts it again. The client acknowledges history at once instead of after 100 ms.
+- A client that gets a state it already has acknowledges it again at once: the server sends it again because the acknowledgement was lost. Upstream's client says nothing until its next empty ack, up to 3 s later, and meanwhile the server repeats the state.
+
+With the rest of v0.2:
+
+- A new client (13.1) has an endpoint of its own, so its send timing starts from nothing, and so does the history window. What the old client's link could carry says nothing about the new one.
+- Only typed keys hurry the sender and hold back history, not the resizes with which the client asks whether UDP works (13.2).
+- The probes above are empty acks, which the decision to use ssh does not look at: that still rests on unanswered data (7 s after the last word of the server in an idle session, 3 s with typing), so there are no additional ssh logins.
+- After a change between UDP and ssh the history window starts again, so what it learned about one way is not used for the other.

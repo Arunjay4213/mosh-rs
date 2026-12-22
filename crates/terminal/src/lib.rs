@@ -38,6 +38,9 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+pub mod extensions;
+pub mod keyboard;
+pub mod notification;
 pub mod parser;
 pub mod parseraction;
 pub mod parserstate;
@@ -52,6 +55,9 @@ pub mod terminaluserinput;
 pub mod terminfo;
 pub mod wcwidth;
 
+pub use extensions::{Extensions, HostColors, Rgb};
+pub use keyboard::KeyboardMode;
+pub use notification::Notification;
 pub use parser::UTF8Parser;
 pub use parseraction::{Action, ActionType, Actions, Resize, UserByte};
 pub use terminal::Emulator;

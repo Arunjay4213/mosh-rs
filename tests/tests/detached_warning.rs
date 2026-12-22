@@ -137,14 +137,19 @@ impl Drop for Detached {
 /// Starts `server new -i 127.0.0.1 -p PORT` (login shell, so motd and the
 /// warning) on a pty, attaches the real `mosh-client` in a 120x60 tmux pane,
 /// and returns the warning block from the screen: the lines from
-/// "Mosh: You have" up to the first empty line.
+/// "Mosh: You have" up to the first empty line. The server looks for
+/// attachable sessions in an empty directory: the ones it finds get a line of
+/// their own instead of upstream's warning (PLAN 13.1; tested in attach.rs).
 fn warning_seen(name: &str, server: &str, port: u16) -> Vec<String> {
+    let sockets =
+        std::env::temp_dir().join(format!("mosh-rs-detached-{name}-{}.d", std::process::id()));
     let out = Command::new("script")
         .args([
             "-qec",
             &format!("{server} new -i 127.0.0.1 -p {port}"),
             "/dev/null",
         ])
+        .env("MOSH_SERVER_SOCKET_DIR", &sockets)
         .env("LANG", "C.UTF-8")
         .stdin(Stdio::null())
         .output()
@@ -199,6 +204,7 @@ fn warning_seen(name: &str, server: &str, port: u16) -> Vec<String> {
         .arg("kill-server")
         .status();
     stop(pid, Duration::from_secs(10));
+    let _ = std::fs::remove_dir_all(&sockets);
 
     eprintln!("[{name}] screen:\n{screen}");
     screen

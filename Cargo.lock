@@ -43,6 +43,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
+name = "block-buffer"
+version = "0.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "43e7eabd7bc4da18c621ff9b7b3c6709f373bc4894616cdc37a72d4cf98b5e88"
+dependencies = [
+ "hybrid-array",
+]
+
+[[package]]
 name = "bytes"
 version = "1.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -98,6 +107,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
+name = "const-oid"
+version = "0.10.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
+
+[[package]]
 name = "cpubits"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -148,6 +163,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0d7a944e61df464668c5f51f56cc667396a8821434273112948ea0b66e405d7"
 dependencies = [
  "hybrid-array",
+]
+
+[[package]]
+name = "digest"
+version = "0.11.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
+dependencies = [
+ "block-buffer",
+ "const-oid",
+ "crypto-common",
 ]
 
 [[package]]
@@ -240,17 +266,19 @@ dependencies = [
 
 [[package]]
 name = "mosh"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
+ "flate2",
  "libc",
  "mosh-network",
  "mosh-platform",
  "mosh-terminal",
+ "sha2",
 ]
 
 [[package]]
 name = "mosh-network"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "aes",
  "flate2",
@@ -264,7 +292,7 @@ dependencies = [
 
 [[package]]
 name = "mosh-platform"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "libc",
  "nix",
@@ -273,11 +301,11 @@ dependencies = [
 
 [[package]]
 name = "mosh-terminal"
-version = "0.1.6"
+version = "0.2.0"
 
 [[package]]
 name = "mosh-tests"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "libc",
  "mosh",
@@ -290,7 +318,7 @@ dependencies = [
 
 [[package]]
 name = "mosh-tools"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "libc",
  "nix",
@@ -391,6 +419,17 @@ name = "rand_core"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
+
+[[package]]
+name = "sha2"
+version = "0.11.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
+dependencies = [
+ "cfg-if",
+ "cpufeatures",
+ "digest",
+]
 
 [[package]]
 name = "shlex"

@@ -90,7 +90,10 @@ fn all_corpus(dir: &Path, out: &mut Vec<PathBuf>) {
 /// travels through a `UserStream` diff and reaches `Complete::act_action`.
 fn send_capability(server: &mut Complete) {
     let mut client_stream = UserStream::new();
-    client_stream.push_back_capabilities(ClientCapabilities { scrollback: true });
+    client_stream.push_back_capabilities(ClientCapabilities {
+        scrollback: true,
+        ..Default::default()
+    });
     let mut received = UserStream::new();
     received
         .apply_string(&client_stream.diff_from(&UserStream::new()))
@@ -106,7 +109,10 @@ fn send_capability(server: &mut Complete) {
 #[test]
 fn capability_wire_format() {
     let mut s = UserStream::new();
-    s.push_back_capabilities(ClientCapabilities { scrollback: true });
+    s.push_back_capabilities(ClientCapabilities {
+        scrollback: true,
+        ..Default::default()
+    });
     let alone = s.diff_from(&UserStream::new());
     assert_eq!(alone, [0x0a, 0x04, 0x22, 0x02, 0x08, 0x01]);
     s.push_back_userbyte(UserByte::new(b'x'));
@@ -912,11 +918,11 @@ mod live {
         lock
     }
 
-    /// Fragments one instruction may need: the window's bytes of lines plus
+    /// Fragments one instruction may need: the largest window's bytes of lines plus
     /// two bytes of protobuf framing per line (lines of at least 4 bytes,
     /// so at most half again), even if nothing compresses, in fragments of
     /// 1214 bytes, plus one for the frame and the rest of the instruction.
-    const MAX_FRAGMENTS: usize = (ScrolledRing::WINDOW * 3 / 2).div_ceil(1214) + 1;
+    const MAX_FRAGMENTS: usize = (ScrolledRing::MAX_WINDOW * 3 / 2).div_ceil(1214) + 1;
 
     /// target/release, after building mosh-server and udp-impair there.
     fn release_dir() -> PathBuf {

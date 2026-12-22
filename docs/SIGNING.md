@@ -55,7 +55,7 @@ Packages that build from source and check a signature should use this file.
 After the Release workflow has published a tag, run on the machine that holds the keys:
 
 ```sh
-scripts/sign-release.sh v0.1.6
+scripts/sign-release.sh v0.2.0
 ```
 
 The script downloads the release's assets, checks each one against its `.sha256`, packs the source archive, signs every file with both keys, verifies every signature against the public keys in `packaging/keys/`, and uploads the signatures.

@@ -367,7 +367,8 @@ fn windows_proxy_command_quoting() {
 /// both launchers can be run with the same arguments and compared without a
 /// network. The fake ssh records its argv and prints `FAKE_SSH_OUT`; the
 /// fake client answers `-c` with `FAKE_COLORS` and otherwise records its
-/// argv and `MOSH_*` environment.
+/// argv and `MOSH_*` environment, without `MOSH_ATTACH_COMMAND` and
+/// `MOSH_SERVER_NAME`, which only ours sets (PLAN 13.1 and 9.29).
 fn fake_tools() -> PathBuf {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
@@ -380,7 +381,7 @@ exit "${FAKE_SSH_EXIT:-0}"
 "#;
         let client = r#"#!/bin/sh
 if [ "$1" = "-c" ]; then printf '%b' "${FAKE_COLORS-256\n}"; exit "${FAKE_COLORS_EXIT:-0}"; fi
-{ for a in "$@"; do printf 'arg %s\n' "$a"; done; env | grep '^MOSH_' | grep -v '^MOSH_CLIENT_PID=' | sort; } > "$FAKE_DIR/client.log"
+{ for a in "$@"; do printf 'arg %s\n' "$a"; done; env | grep '^MOSH_' | grep -v -e '^MOSH_CLIENT_PID=' -e '^MOSH_ATTACH_COMMAND=' -e '^MOSH_SERVER_NAME=' | sort; } > "$FAKE_DIR/client.log"
 "#;
         for (name, text) in [("fakessh", ssh), ("fakeclient", client)] {
             let path = dir.join(name);
@@ -393,9 +394,15 @@ if [ "$1" = "-c" ]; then printf '%b' "${FAKE_COLORS-256\n}"; exit "${FAKE_COLORS
 }
 
 /// Replace `$0` paths, drop Perl's `at SCRIPT line N.` suffix (which ours
-/// does not print, PLAN 9.16) and the usage text (compared separately) so
-/// the two launchers' outputs can be diffed.
+/// does not print, PLAN 9.16), the usage text (compared separately) and the
+/// script that finds the server (PLAN 9.25; `mosh-server` and its arguments
+/// follow it unchanged) so the two launchers' outputs can be diffed.
 fn normalize(text: &str, bin: &str) -> String {
+    let mut text = text.to_string();
+    if let Some(start) = text.find("sh -c 'for s in ") {
+        let end = text[start..].find("' mosh-server 'new' ").unwrap();
+        text.replace_range(start..start + end + 2, "");
+    }
     let mut out = String::new();
     for line in text.replace(bin, "$0").lines() {
         if line.starts_with("Usage: ") {
@@ -427,6 +434,9 @@ fn observe(bin: &str, args: &[&str], env: &[(&str, &str)], tag: &str) -> String 
         .env("LANG", "C.UTF-8")
         .env("FAKE_DIR", &out_dir)
         .env_remove("MOSH_PREDICTION_DISPLAY")
+        /* mosh.pl has no ssh relay: without it (PLAN.md 13.2), the ssh and
+        client command lines are the same */
+        .env("MOSH_RELAY", "never")
         .stdin(Stdio::null());
     for name in ["LANGUAGE", "LC_ALL", "LC_CTYPE", "LC_MESSAGES"] {
         cmd.env_remove(name);
@@ -510,7 +520,7 @@ fn options_and_messages_match_mosh_pl() {
         &["--no-pred", "host"],
         &["--noo", "host"],
         &["--no-a", "host"],
-        &["--no", "host"],
+        &["--no-", "host"],
         &["--o", "host"],
         &["--4", "host"],
         &["--4=1", "host"],
@@ -609,8 +619,11 @@ fn options_and_messages_match_mosh_pl() {
     );
 
     // The usage text differs only where PLAN allows: `--bind-server` takes
-    // ssh or any (PLAN 9.3), `--scrollback` exists (PLAN section 6), and bug
-    // reports go to this repository (PLAN 9.16).
+    // ssh or any (PLAN 9.3), `--scrollback` (PLAN section 6), `--ls`,
+    // `--attach` and `--kill` (PLAN 13.1), `--notify`, `--notify-command` and
+    // `--keyboard` (PLAN 13.3), `--install-server` (PLAN 13.4), and `--relay`
+    // and `--relay-server` (PLAN 13.2) exist, and
+    // bug reports go to this repository (PLAN 9.16).
     let help = |bin: &str| {
         let out = Command::new(bin).arg("--help").output().unwrap();
         String::from_utf8_lossy(&out.stdout).replace(bin, "$0")
@@ -623,12 +636,12 @@ fn options_and_messages_match_mosh_pl() {
         )
         .replace(
             "\n\n        --local ",
-            "\n\n        --scrollback         keep the session's output in this terminal's\n                                scrollback (needs a mosh-rs server)\n\n        --local ",
+            "\n\n        --scrollback         keep the session's output in this terminal's\n                                scrollback (needs a mosh-rs server)\n\n        --ls                 list your sessions on the host\n        --attach             go on with a session that is running on the host,\n                                instead of starting one: the one you typed\n                                into last, or \"mosh --attach host SESSION\"\n        --kill               end a session: \"mosh --kill host SESSION\"\n                                (these three need a mosh-rs server)\n\n        --notify=MODE        how this terminal shows the notifications that\n                                remote programs send: auto, off, bell, osc9,\n                                osc777 or osc99 (default: auto)\n        --notify-command=PROGRAM  local program to run for each notification\n                                and bell\n        --keyboard=off       do not use this terminal's extended keyboard\n                                modes (Shift+Enter and the like)\n\n        --install-server     if the host has no mosh-server, install mosh-rs's\n                                for your user there without asking\n\n        --relay=auto         run over ssh when the network blocks UDP [default]\n        --relay=always       run over ssh, without UDP\n        --relay=never        use UDP only\n        --relay-server=COMMAND  mosh-rs server on remote machine that carries\n                                the session over ssh (default: --server's)\n\n        --local ",
         );
     assert_eq!(
         help(&ours),
         want,
-        "usage text differs from mosh.pl beyond PLAN 9.3 and section 6"
+        "usage text differs from mosh.pl beyond PLAN 9.3 and sections 6 and 13"
     );
 }
 
@@ -733,7 +746,8 @@ fn numeric_addresses_resolve_the_same_in_both_paths() {
 
 /// With an ssh ControlMaster socket open for localhost, the default mode
 /// prints the mosh-rs hint and still connects (through a new ssh connection,
-/// `-S none`), and `--experimental-remote-ip=remote` reuses the master
+/// `-S none`; `--relay=never`, because the relay's own shared connection
+/// would write the same debug lines), and `--experimental-remote-ip=remote` reuses the master
 /// socket (ssh's debug log shows `mux_client_request_session`) with no hint.
 #[test]
 fn control_master_hint_and_remote_mode_reuses_socket() {
@@ -782,7 +796,7 @@ fn control_master_hint_and_remote_mode_reuses_socket() {
     let tmux = Tmux::start(
         "cm-default",
         &session(&format!(
-            "{} {ssh_opt} -p 60520 localhost -- sh -c 'echo CM_DEFAULT_OK; sleep 1'",
+            "{} {ssh_opt} --relay=never -p 60520 localhost -- sh -c 'echo CM_DEFAULT_OK; sleep 1'",
             real_client_server()
         )),
     );
@@ -793,8 +807,10 @@ fn control_master_hint_and_remote_mode_reuses_socket() {
     let sshlog = std::fs::read_to_string(&log).unwrap_or_default();
     assert!(done.contains("MOSH_EXIT=0"), "default mode failed:\n{done}");
     // The pane wraps the hint at 80 columns, at a point that depends on the
-    // binary's path, so search the screen with the line breaks removed.
-    let flat = done.replace('\n', "");
+    // binary's path and drops a blank there, so compare without blanks.
+    let unspaced = |s: &str| s.split_whitespace().collect::<String>();
+    let hint = &unspaced(hint);
+    let flat = unspaced(&done);
     assert!(
         flat.contains(hint),
         "no ControlMaster hint in default mode:\n{done}"
@@ -831,10 +847,36 @@ fn control_master_hint_and_remote_mode_reuses_socket() {
         .status();
     let _ = std::fs::remove_file(&log);
     assert!(done.contains("MOSH_EXIT=0"), "remote mode failed:\n{done}");
-    let flat = done.replace('\n', "");
+    let flat = unspaced(&done);
     assert!(!flat.contains(hint), "hint printed in remote mode:\n{done}");
     assert!(
         sshlog.contains("mux_client_request_session"),
         "remote mode did not reuse the master socket:\n{sshlog}"
     );
+}
+
+/// The address goes into a ProxyCommand (PLAN.md 9.27), so a host may only
+/// name one.
+#[test]
+fn only_an_address_is_accepted_from_the_host() {
+    let mosh = mosh_binary().display().to_string();
+    let run = |ip: &str| {
+        let out = format!("MOSH IP {ip}\\nMOSH CONNECT 60001 AAAAAAAAAAAAAAAAAAAAAA\\n");
+        observe(&mosh, &["host"], &[("FAKE_SSH_OUT", &out)], "address")
+    };
+    for ip in [
+        "$(touch${IFS}x)",
+        "example.com",
+        "192.0.2.7%$(x)",
+        "fe80::1%`x`",
+        "-oX",
+    ] {
+        let seen = run(ip);
+        assert!(seen.contains("Bad MOSH IP string"), "{ip}: {seen}");
+        assert!(seen.contains("--- client\n(none)"), "{ip}: {seen}");
+    }
+    for ip in ["192.0.2.7", "2001:db8::1", "fe80::1%eth0"] {
+        let seen = run(ip);
+        assert!(seen.contains(&format!("arg {ip}\n")), "{ip}: {seen}");
+    }
 }
