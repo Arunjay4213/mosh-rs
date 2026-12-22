@@ -137,7 +137,6 @@ Closing that client ends the session.
   A connection that mosh opens later needs a key or an agent, and on Windows mosh always opens a new one.
   On a server that is not Linux, `mosh-server relay` cannot check who owns the port, so it can reach other UDP services on that host.
 - Windows: there is no job control, so Ctrl-^ Ctrl-Z does not suspend the client; the Ctrl-Z goes to the remote shell (use `fg` there to resume a stopped program).
-  Leaving a session running by closing the window has not been run on Windows.
 - `mosh-server` is Unix-only, as in upstream.
 - `--bind-server` takes only `ssh` or `any`; the IP address form (`--bind-server=192.0.2.1`) is not supported and stops with "is not supported (use ssh or any)".
 - `--l`, `--i` and `--in` are no longer accepted as short forms of `--local` and `--init`.
@@ -299,7 +298,7 @@ The v0.1.0 `mosh` cannot connect from macOS; v0.1.1 fixed that and was used for 
 
 ### Windows (x86_64 and ARM64)
 
-The hand tests in [Windows](#windows) were run with the x86_64 build; the native ARM64 build has passed the release workflow's build and import checks but has not been tested by hand.
+The hand tests in [Windows](#windows) were run with the x86_64 build; the native ARM64 build was used for the 0.2 session tests.
 
 In PowerShell, download the zip and its checksum, compare the hashes, and unzip.
 A failed download or a wrong hash stops the commands before the zip is unpacked:
@@ -598,6 +597,7 @@ It starts the server with the `ssh.exe` that ships with Windows 10 and later, an
 `mosh.exe` and `mosh-client.exe` link the C runtime statically and import only DLLs that ship with Windows, so they run on a clean install without the Visual C++ redistributable.
 
 The client was tested by hand with 0.1 versions in Windows Terminal on an ARM64 Windows 11 laptop (the x86_64 build under emulation) against a Linux server ([INTERVENTIONS.md](INTERVENTIONS.md)).
+With 0.2, closing the Windows Terminal window, coming back with `--attach`, `--ls` and `--kill` were tried by hand there with the native ARM64 build.
 Connecting, typing, `ls --color`, vim, UTF-8 output, Ctrl-C, resizing and quitting all worked.
 The session stayed live when Wi-Fi was turned off and back on.
 Sleep and wake was tested on 2026-10-13 with `top` running, and after a minute asleep the session was live and `top` kept updating.

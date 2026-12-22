@@ -337,7 +337,7 @@ impl Network {
             .expect("run udp-impair");
         let server = host.dir.with_extension("server");
         let script = format!(
-            "#!/bin/sh\n{} \"$@\" | sed 's/CONNECT {to}/CONNECT {listen}/'\n",
+            "#!/bin/sh\n{} \"$@\" 2>/dev/null | sed 's/CONNECT {to}/CONNECT {listen}/'\n",
             host.server()
         );
         std::fs::write(&server, script).expect("write the server command");

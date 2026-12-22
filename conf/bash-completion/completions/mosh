@@ -18,9 +18,9 @@ _mosh () {
 
     __mosh_init_completion || return
 
-    local simple_flags="-a -b -4 -6 -p"
+    local simple_flags="-a -n -o -4 -6 -p"
     local flags="--client= --server= --predict= --family= --port= 
-    --bind-server= --ssh= --no-init --scrollback
+    --bind-server= --ssh= --no-init --local --experimental-remote-ip= --scrollback
     --ls --attach --kill --notify= --notify-command= --keyboard=
     --install-server --relay= --relay-server= --help --version"
 
