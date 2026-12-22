@@ -495,11 +495,18 @@ So each end returns a receipt for every datagram, and each end's `Outbox` (`rela
 The window starts at 8 KB, grows by one datagram per receipt while it is full, and shrinks by an eighth when a receipt takes 100 ms longer than the shortest one (4 KB to 256 KB), so little waits in TCP even on a slow link.
 Datagrams that wait for the window are sent in order, until the next instruction has waited 1.1 s: that is when mosh gives a datagram up (its longest retransmission timeout, 1 s, and 100 ms) and makes new instructions from an acknowledged state, so then only the newest is sent.
 Whole instructions are skipped, never parts, because a part is useless; the datagrams of one instruction are recognized by arriving within 5 ms of each other.
-A fixed 32 KB window in front of the kernel's UDP buffer was tried first: with a screen full of changing colors on a 256 kbit/s link, a key took 4.5 s to show; with the window above it took 1.0 to 1.9 s.
+A fixed 32 KB window in front of the kernel's UDP buffer was tried first: with a screen full of changing colors on a 256 kbit/s link, a key took 4.5 s to show; with the window above it takes 0.9 to 1.7 s.
+Over UDP the same load on the same link is worse, for stock mosh 1.4 too: most keys did not show within 12 s, because an instruction is lost when any of its datagrams is.
 
 **Dead peers.**
 The relay ends when its stdin ends, when the session's port is closed (ICMP port unreachable), or when it has heard nothing from the client for 60 s (a client on the relay sends every 3 s).
 The client ends the ssh child on every way out, and if the client is killed, ssh's stdin ends and the relay and ssh follow.
+
+**No key is lost.**
+Keys are part of the synchronized state, so they are sent until the server acknowledges them, whichever way they go.
+Checked with 60 sessions of 5 minutes (0, 5 and 10% loss) while UDP was blocked and opened at random and ssh was killed: a program on the server logged every byte.
+All 120,064 keys arrived once and in order and were echoed, through 901 path changes; the slowest echo took 6.2 s.
+`tests/tests/relay.rs` checks the same on a small scale.
 
 **Security.**
 Reaching the relay needs an ssh login as the user; it opens no port.
