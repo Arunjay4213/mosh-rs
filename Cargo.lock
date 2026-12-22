@@ -266,7 +266,7 @@ dependencies = [
 
 [[package]]
 name = "mosh"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "libc",
@@ -278,7 +278,7 @@ dependencies = [
 
 [[package]]
 name = "mosh-network"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "aes",
  "flate2",
@@ -292,7 +292,7 @@ dependencies = [
 
 [[package]]
 name = "mosh-platform"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "libc",
  "nix",
@@ -301,11 +301,11 @@ dependencies = [
 
 [[package]]
 name = "mosh-terminal"
-version = "0.1.6"
+version = "0.2.0"
 
 [[package]]
 name = "mosh-tests"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "libc",
  "mosh",
@@ -318,7 +318,7 @@ dependencies = [
 
 [[package]]
 name = "mosh-tools"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "libc",
  "nix",

@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
 ### Added
 
 - Attach to a running session: `mosh --ls host` lists your sessions on a host, `mosh --attach host` goes on with the one you typed into last (`mosh --attach host 2` with number 2) from any computer, and `mosh --kill host 2` ends one. The screen, colors, title and modes come back as they were. It works after a crash, a dead battery or a lost laptop, needs no tmux or screen, and the client that had the session before is told and ends. Needs the mosh-rs server; a mosh 1.4.0 client can attach with `mosh --server='mosh-server attach 2' host` (PLAN.md 13.1).
@@ -23,6 +25,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `mosh` keeps its first ssh connection open for up to 15 seconds after the session has started, in case the session needs it. `--relay=never` stops that.
 - `mosh-client` asks your terminal for its colors and keyboard modes when it starts, and waits at most a quarter of a second for the answer. `--keyboard=off` stops that.
 - `--l` (for `--local`), `--i` and `--in` (for `--init`) are no longer accepted as abbreviations, because new options begin with the same letters.
+
+### Fixed
+
+- `mosh` accepts only an IP address as the server's address from the host.
+- A signal that reaches `mosh-client` while it starts is no longer lost.
 
 ## [0.1.6] - 2026-12-21
 
@@ -127,7 +134,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Static musl Linux build (`scripts/build-release.sh`) and a release workflow for Linux x86_64 and arm64, macOS arm64 and Windows x86_64.
 - Test suite: reference oracles in `ref/`, differential fuzzing (`vt-fuzz`), the interop matrix, upstream's `make check` with mosh-rs binaries, the scrollback oracle, and `tools/bench`.
 
-[Unreleased]: https://github.com/Arunjay4213/mosh-rs/compare/v0.1.6...HEAD
+[Unreleased]: https://github.com/Arunjay4213/mosh-rs/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.2.0
 [0.1.6]: https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.6
 [0.1.5]: https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.5
 [0.1.4]: https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.4
