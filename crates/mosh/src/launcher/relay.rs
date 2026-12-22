@@ -59,7 +59,8 @@ pub fn keep_open_options() -> Vec<String> {
 
 /// What the first ssh's ProxyCommand writes to stderr (`MOSH IP` and its
 /// errors). ssh sends that to /dev/null when it is to keep the connection
-/// open, so it goes through a file, which is removed when this is dropped.
+/// open, so it goes through a file. The ProxyCommand removes its name as soon
+/// as it runs, and dropping this does if ssh never got that far.
 pub struct ProxyReport {
     file: std::fs::File,
     path: String,
@@ -77,11 +78,13 @@ impl ProxyReport {
         Ok(ProxyReport { file, path })
     }
 
-    /// What to append to the ProxyCommand, which `/bin/sh` runs.
-    pub fn redirection(&self) -> String {
+    /// What to append to the ProxyCommand, which `/bin/sh` runs: the file as an
+    /// argument, for removing it, and as stderr.
+    pub fn proxy_arguments(&self) -> String {
         let path = shell_quote(std::slice::from_ref(&self.path));
         /* `%` starts a token in ProxyCommand */
-        format!(" 2>>{}", path.replace('%', "%%"))
+        let path = path.replace('%', "%%");
+        format!(" {path} 2>>{path}")
     }
 
     /// The lines written since the last call.

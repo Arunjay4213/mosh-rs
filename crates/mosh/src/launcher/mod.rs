@@ -774,12 +774,12 @@ fn log_in(s: &Ssh, server_command: &str, mut ip: Option<String>, input: Option<V
                 .as_ref()
                 .and_then(|c| relay::ProxyReport::new(c).ok());
             let control = control.filter(|_| proxy_report.is_some());
-            let redirection = proxy_report
+            let report = proxy_report
                 .as_ref()
-                .map_or_else(String::new, relay::ProxyReport::redirection);
+                .map_or_else(String::new, relay::ProxyReport::proxy_arguments);
             cmd.args(["-S", control.as_deref().unwrap_or("none"), "-o"])
                 .arg(format!(
-                    "ProxyCommand={quoted_proxy_command} --fake-proxy -- %h %p{redirection}"
+                    "ProxyCommand={quoted_proxy_command} --fake-proxy -- %h %p{report}"
                 ));
             if control.is_some() {
                 cmd.args(relay::keep_open_options());
@@ -1013,6 +1013,11 @@ pub fn main() -> ! {
         let [host, port, ..] = positional.as_slice() else {
             die(&usage(&argv0), DIE);
         };
+        /* mosh-rs relay: the report file has no more use for its name, and
+        this way none is left when the login is interrupted */
+        if let Some(report) = positional.get(2) {
+            let _ = std::fs::remove_file(report);
+        }
         fake_proxy(&argv0, &family, host, port);
     }
 
