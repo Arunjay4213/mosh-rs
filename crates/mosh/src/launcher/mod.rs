@@ -50,6 +50,8 @@ use mosh_platform::locale::LOCALE_VARS;
 use mosh_platform::netdb;
 use mosh_platform::process;
 
+mod sessions;
+
 /// Perl `die` exits with `$!` when it is set, else 255. Before ssh runs that
 /// is 255 in practice (checked against /usr/bin/mosh: bad -p gives 255).
 const DIE: i32 = 255;
@@ -105,6 +107,13 @@ fn usage(argv0: &str) -> String {
 
         --scrollback         keep the session's output in this terminal's
                                 scrollback (needs a mosh-rs server)
+
+        --ls                 list your sessions on the host
+        --attach             go on with a session that is running on the host,
+                                instead of starting one: the one you typed
+                                into last, or "mosh --attach host SESSION"
+        --kill               end a session: "mosh --kill host SESSION"
+                                (these three need a mosh-rs server)
 
         --local              run mosh-server locally without using ssh
 
@@ -465,7 +474,8 @@ enum Spec {
 }
 
 /// mosh.pl lines 155-174 in order (names and aliases, lowercase), plus
-/// `--scrollback` (mosh-rs only, PLAN section 6).
+/// `--scrollback` (PLAN section 6), `--ls`, `--attach` and `--kill` (PLAN
+/// 13.1), which are mosh-rs only.
 const OPTIONS: &[(&[&str], Spec)] = &[
     (&["client"], Spec::Value),
     (&["server"], Spec::Value),
@@ -488,6 +498,9 @@ const OPTIONS: &[(&[&str], Spec)] = &[
     (&["bind-server"], Spec::Value),
     (&["experimental-remote-ip"], Spec::Value),
     (&["scrollback"], Spec::Flag),
+    (&["ls"], Spec::Flag),
+    (&["attach"], Spec::Flag),
+    (&["kill"], Spec::Flag),
 ];
 
 /// One option from the command line: the first name of its spec, whether
@@ -621,10 +634,14 @@ pub fn main() -> ! {
     let mut version = false;
     let mut fake_proxy_opt: Option<bool> = None;
     let mut scrollback = false;
+    let mut list_sessions = false;
+    let mut attach = false;
+    let mut kill = false;
 
     let Some((opts, mut positional)) = get_options(&cmdline) else {
         die(&usage(&argv0), DIE);
     };
+    let options = sessions::options_text(&opts);
     for opt in opts {
         match opt.name {
             "client" => client = opt.value,
@@ -648,6 +665,9 @@ pub fn main() -> ! {
             "bind-server" => bind_ip = Some(opt.value),
             "experimental-remote-ip" => use_remote_ip = opt.value,
             "scrollback" => scrollback = true,
+            "ls" => list_sessions = true,
+            "attach" => attach = true,
+            "kill" => kill = true,
             other => unreachable!("option {other} is in OPTIONS but not handled"),
         }
     }
@@ -702,6 +722,42 @@ pub fn main() -> ! {
         die(&usage(&argv0), DIE);
     }
     let mut userhost = positional.remove(0);
+    /* mosh-rs (PLAN.md 13.1): the word after the host is the session, and
+    there is no command */
+    let most_words = match (list_sessions, attach, kill) {
+        (false, false, false) => usize::MAX,
+        (true, false, false) => 0,
+        (false, true, false) | (false, false, true) => 1,
+        _ => die(&usage(&argv0), DIE), /* more than one of them */
+    };
+    if positional.len() > most_words {
+        die(&usage(&argv0), DIE);
+    }
+    if list_sessions || kill {
+        let remote = sessions::Remote {
+            ssh: &ssh,
+            userhost: &userhost,
+            server: &server,
+            family: &family,
+            local: localhost,
+        };
+        if list_sessions {
+            sessions::list(&argv0, &remote);
+        }
+        let Some(session) = positional.first() else {
+            die(
+                &format!("{argv0}: --kill needs the number of a session; {argv0} --ls {userhost} shows them.\n"),
+                DIE,
+            );
+        };
+        sessions::kill(&argv0, &remote, session);
+    }
+    let attach_command = format!("{argv0}{options} --attach {}", sessions::word(&userhost));
+    let mut server_args = Vec::new();
+    if attach {
+        server_args.push("attach".to_string());
+        server_args.append(&mut positional);
+    }
     let command = positional;
     let mut bind_arguments: Vec<String> = Vec::new();
     match bind_ip.as_deref() {
@@ -777,7 +833,7 @@ pub fn main() -> ! {
         ip = Some(addr_string);
     }
 
-    let mut server_args = vec!["new".to_string(), "-c".to_string(), colors];
+    server_args.extend(["new".to_string(), "-c".to_string(), colors]);
     server_args.extend(bind_arguments);
     if let Some(port_request) = &port_request {
         server_args.extend(["-p".to_string(), port_request.clone()]);
@@ -859,6 +915,7 @@ pub fn main() -> ! {
     let mut sship: Option<String> = None;
     let mut port_key: Option<(String, String)> = None;
     let mut bad_udp_port_warning = false;
+    let mut usage_printed = false;
     let mut child = match process::spawn_merged(&mut cmd) {
         Ok(child) => Some(child),
         Err(e) => {
@@ -921,6 +978,7 @@ pub fn main() -> ! {
             {
                 bad_udp_port_warning = true;
             }
+            usage_printed |= line.starts_with("Usage: ");
             let mut out = stdout.lock();
             let _ = out.write_all(&raw);
             let _ = out.write_all(b"\n");
@@ -949,6 +1007,16 @@ pub fn main() -> ! {
                 DIE_AFTER_WAIT,
             );
         }
+        if attach && usage_printed {
+            die(&format!("{argv0}: {}\n", sessions::TOO_OLD), DIE_AFTER_WAIT);
+        }
+        if attach {
+            /* the server has said why */
+            die(
+                &format!("{argv0}: Could not attach to a session on {userhost}.\n"),
+                DIE_AFTER_WAIT,
+            );
+        }
         die(
             &format!("{argv0}: Did not find mosh server startup message. (Have you installed mosh on your server?)\n"),
             DIE_AFTER_WAIT,
@@ -963,7 +1031,9 @@ pub fn main() -> ! {
         .arg(&port);
     client_cmd
         .env("MOSH_KEY", key)
-        .env("MOSH_PREDICTION_DISPLAY", &predict);
+        .env("MOSH_PREDICTION_DISPLAY", &predict)
+        /* mosh-rs (PLAN.md 13.1): shown when the client leaves a session */
+        .env("MOSH_ATTACH_COMMAND", attach_command);
     if !term_init {
         client_cmd.env("MOSH_NO_TERM_INIT", "1");
     }

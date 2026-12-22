@@ -367,7 +367,8 @@ fn windows_proxy_command_quoting() {
 /// both launchers can be run with the same arguments and compared without a
 /// network. The fake ssh records its argv and prints `FAKE_SSH_OUT`; the
 /// fake client answers `-c` with `FAKE_COLORS` and otherwise records its
-/// argv and `MOSH_*` environment.
+/// argv and `MOSH_*` environment, without `MOSH_ATTACH_COMMAND`, which only
+/// ours sets (PLAN 13.1; tested in attach.rs).
 fn fake_tools() -> PathBuf {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
@@ -380,7 +381,7 @@ exit "${FAKE_SSH_EXIT:-0}"
 "#;
         let client = r#"#!/bin/sh
 if [ "$1" = "-c" ]; then printf '%b' "${FAKE_COLORS-256\n}"; exit "${FAKE_COLORS_EXIT:-0}"; fi
-{ for a in "$@"; do printf 'arg %s\n' "$a"; done; env | grep '^MOSH_' | grep -v '^MOSH_CLIENT_PID=' | sort; } > "$FAKE_DIR/client.log"
+{ for a in "$@"; do printf 'arg %s\n' "$a"; done; env | grep '^MOSH_' | grep -v -e '^MOSH_CLIENT_PID=' -e '^MOSH_ATTACH_COMMAND=' | sort; } > "$FAKE_DIR/client.log"
 "#;
         for (name, text) in [("fakessh", ssh), ("fakeclient", client)] {
             let path = dir.join(name);
@@ -609,8 +610,8 @@ fn options_and_messages_match_mosh_pl() {
     );
 
     // The usage text differs only where PLAN allows: `--bind-server` takes
-    // ssh or any (PLAN 9.3), `--scrollback` exists (PLAN section 6), and bug
-    // reports go to this repository (PLAN 9.16).
+    // ssh or any (PLAN 9.3), `--scrollback` (PLAN section 6), `--ls`,
+    // `--attach` and `--kill` (PLAN 13.1) exist, and bug reports go to this repository (PLAN 9.16).
     let help = |bin: &str| {
         let out = Command::new(bin).arg("--help").output().unwrap();
         String::from_utf8_lossy(&out.stdout).replace(bin, "$0")
@@ -623,12 +624,12 @@ fn options_and_messages_match_mosh_pl() {
         )
         .replace(
             "\n\n        --local ",
-            "\n\n        --scrollback         keep the session's output in this terminal's\n                                scrollback (needs a mosh-rs server)\n\n        --local ",
+            "\n\n        --scrollback         keep the session's output in this terminal's\n                                scrollback (needs a mosh-rs server)\n\n        --ls                 list your sessions on the host\n        --attach             go on with a session that is running on the host,\n                                instead of starting one: the one you typed\n                                into last, or \"mosh --attach host SESSION\"\n        --kill               end a session: \"mosh --kill host SESSION\"\n                                (these three need a mosh-rs server)\n\n        --local ",
         );
     assert_eq!(
         help(&ours),
         want,
-        "usage text differs from mosh.pl beyond PLAN 9.3 and section 6"
+        "usage text differs from mosh.pl beyond PLAN 9.3, 13.1 and section 6"
     );
 }
 
@@ -793,8 +794,10 @@ fn control_master_hint_and_remote_mode_reuses_socket() {
     let sshlog = std::fs::read_to_string(&log).unwrap_or_default();
     assert!(done.contains("MOSH_EXIT=0"), "default mode failed:\n{done}");
     // The pane wraps the hint at 80 columns, at a point that depends on the
-    // binary's path, so search the screen with the line breaks removed.
-    let flat = done.replace('\n', "");
+    // binary's path and drops a blank there, so compare without blanks.
+    let unspaced = |s: &str| s.split_whitespace().collect::<String>();
+    let hint = &unspaced(hint);
+    let flat = unspaced(&done);
     assert!(
         flat.contains(hint),
         "no ControlMaster hint in default mode:\n{done}"
@@ -831,7 +834,7 @@ fn control_master_hint_and_remote_mode_reuses_socket() {
         .status();
     let _ = std::fs::remove_file(&log);
     assert!(done.contains("MOSH_EXIT=0"), "remote mode failed:\n{done}");
-    let flat = done.replace('\n', "");
+    let flat = unspaced(&done);
     assert!(!flat.contains(hint), "hint printed in remote mode:\n{done}");
     assert!(
         sshlog.contains("mux_client_request_session"),

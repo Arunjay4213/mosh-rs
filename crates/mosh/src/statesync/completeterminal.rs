@@ -66,7 +66,7 @@ use std::rc::Rc;
 use mosh_network::prost::Message;
 use mosh_network::proto::host_buffers::{
     EchoAck, HostBytes, HostMessage, Instruction, ResizeMessage, ScreenMode, ScrolledLines,
-    SelectionRepeats,
+    SelectionRepeats, SessionInfo,
 };
 use mosh_network::transport::dos_detected;
 use mosh_network::{CryptoError, State};
@@ -104,9 +104,10 @@ impl Backlog {
 
 /// mosh-rs scrollback, server side: the rendered lines that scrolled off the
 /// screen and have not been delivered yet, numbered from 1 in the order they
-/// left. Lines up to the client's acknowledged count are freed, so this is a
-/// backlog, not a history. It is capped in bytes; on overflow the oldest
-/// lines not yet published are replaced by a count of dropped lines.
+/// left. Lines up to the client's acknowledged count leave the backlog. It is
+/// capped in bytes; on overflow the oldest lines not yet published are
+/// replaced by a count of dropped lines. The newest delivered lines are kept
+/// aside (`kept`) for a client that attaches later (PLAN.md 13.1).
 #[derive(Debug)]
 pub struct ScrolledRing {
     entries: VecDeque<Backlog>,
@@ -120,6 +121,10 @@ pub struct ScrolledRing {
     bytes: usize,
     /// Cap on `bytes`.
     limit: usize,
+    /// Newest delivered lines, for the next client.
+    kept: VecDeque<Backlog>,
+    /// Memory `kept` takes: line bytes and the entries themselves.
+    kept_bytes: usize,
 }
 
 /// mosh-rs scrollback: the longest rendered line the server sends and the
@@ -145,6 +150,10 @@ impl ScrolledRing {
     /// incompressible lines need at most five with the protobuf framing.
     pub const WINDOW: usize = 4 * 1214;
 
+    /// Delivered lines kept for a client that attaches later: 1 MiB, some
+    /// ten thousand lines of 80 columns.
+    const KEPT: usize = 1 << 20;
+
     fn new(limit: usize) -> ScrolledRing {
         ScrolledRing {
             entries: VecDeque::new(),
@@ -153,7 +162,39 @@ impl ScrolledRing {
             published: 0,
             bytes: 0,
             limit,
+            kept: VecDeque::new(),
+            kept_bytes: 0,
         }
+    }
+
+    /// Moves the oldest `n` entries out of the backlog, to `kept`.
+    fn retire(&mut self, n: usize) {
+        let cost = |e: &Backlog| e.bytes() + std::mem::size_of::<Backlog>();
+        for e in self.entries.drain(..n) {
+            self.first += e.count();
+            self.bytes -= e.bytes();
+            self.kept_bytes += cost(&e);
+            self.kept.push_back(e);
+        }
+        while self.kept_bytes > Self::KEPT.min(self.limit) {
+            let e = self.kept.pop_front().expect("kept_bytes is their sum");
+            self.kept_bytes -= cost(&e);
+        }
+    }
+
+    /// The ring for a new client: what was kept and what was not delivered,
+    /// numbered from 1 again. This one, which the old client's states still
+    /// share, is left empty.
+    fn restart(&mut self) -> ScrolledRing {
+        let mut ring = ScrolledRing::new(self.limit);
+        ring.entries = std::mem::take(&mut self.kept);
+        ring.entries.append(&mut self.entries);
+        ring.captured = ring.entries.iter().map(Backlog::count).sum();
+        ring.bytes = ring.entries.iter().map(Backlog::bytes).sum();
+        self.kept_bytes = 0;
+        self.bytes = 0;
+        self.first = self.captured + 1;
+        ring
     }
 
     /// A captured row too long to send (`MAX_SCROLLED_LINE`): counted as a
@@ -201,23 +242,25 @@ impl ScrolledRing {
         }
     }
 
-    /// Frees the lines up to `acked` (the client has them) and publishes
+    /// Retires the lines up to `acked` (the client has them) and publishes
     /// lines until the bytes published beyond `acked` would exceed
     /// `WINDOW`, always at least one line when none is outstanding, and
     /// dropped runs whole. Returns the new published count.
     fn publish(&mut self, acked: u64) -> u64 {
-        while let Some(e) = self.entries.front_mut() {
-            let c = e.count();
-            if self.first + c - 1 <= acked {
-                self.bytes -= e.bytes();
-                self.entries.pop_front();
-                self.first += c;
-            } else {
-                if let (Backlog::Dropped(n), true) = (&mut *e, self.first <= acked) {
-                    *n -= acked + 1 - self.first;
-                    self.first = acked + 1;
-                }
-                break;
+        let mut next = self.first;
+        let delivered = self
+            .entries
+            .iter()
+            .take_while(|e| {
+                next += e.count();
+                next - 1 <= acked
+            })
+            .count();
+        self.retire(delivered);
+        if let Some(Backlog::Dropped(n)) = self.entries.front_mut() {
+            if self.first <= acked {
+                *n -= acked + 1 - self.first;
+                self.first = acked + 1;
             }
         }
         self.first = self.first.max(acked + 1);
@@ -372,6 +415,11 @@ pub struct Complete {
     /// with it always carries at least one `ScrolledLines`, so a client can
     /// tell a scrollback server from an old one by its first frame.
     scrollback_on: bool,
+    /// mosh-rs (PLAN.md 13.1): this client's last state, because the session
+    /// was attached to from elsewhere.
+    opened_elsewhere: bool,
+    /// mosh-rs (PLAN.md 13.1): the session's number, if it can be attached to.
+    session_id: Option<u32>,
 }
 
 impl Complete {
@@ -392,7 +440,47 @@ impl Complete {
             scrolled_total: 0,
             received: None,
             scrollback_on: false,
+            opened_elsewhere: false,
+            session_id: None,
         }
+    }
+
+    /// mosh-rs, server (PLAN.md 13.1): from here on this state is sent to a
+    /// new client, which starts from a blank one with its own numbers for
+    /// input frames and scrolled lines, and says itself what it can do.
+    pub fn start_new_client(&mut self) {
+        self.input_history.clear();
+        self.echo_ack = 0;
+        self.terminal.get_fb_mut().forget_delivered_events();
+        self.scrollback_on = false;
+        self.scrolled_total = 0;
+        if let Some(ring) = &self.ring {
+            let restarted = ring.borrow_mut().restart();
+            self.ring = Some(Rc::new(RefCell::new(restarted)));
+        }
+    }
+
+    /// mosh-rs, server (PLAN.md 13.1): marks the last state for a client
+    /// that another one replaces.
+    pub fn set_opened_elsewhere(&mut self) {
+        self.opened_elsewhere = true;
+    }
+
+    /// mosh-rs, server (PLAN.md 13.1): the session's number, announced to
+    /// every client; `None` if it cannot be attached to.
+    pub fn set_session_id(&mut self, id: Option<u32>) {
+        self.session_id = id;
+    }
+
+    /// mosh-rs, client (PLAN.md 13.1): the number the server announced. `None`
+    /// also means a server that does not know about attaching.
+    pub fn get_session_id(&self) -> Option<u32> {
+        self.session_id
+    }
+
+    /// mosh-rs, client (PLAN.md 13.1): the session goes on with another client.
+    pub fn get_opened_elsewhere(&self) -> bool {
+        self.opened_elsewhere
     }
 
     /// mosh-rs scrollback, server: the cap in bytes on undelivered lines kept
@@ -407,7 +495,7 @@ impl Complete {
     /// publishes more within the window; returns whether `scrolled_total`
     /// changed (then the state must be handed to the transport again).
     pub fn publish_scrollback(&mut self, acked: u64) -> bool {
-        let Some(ring) = &self.ring else {
+        let (Some(ring), true) = (&self.ring, self.scrollback_on) else {
             return false;
         };
         let published = ring.borrow_mut().publish(acked);
@@ -416,11 +504,12 @@ impl Complete {
         changed
     }
 
-    /// mosh-rs scrollback, server: lines captured so far (published or not).
+    /// mosh-rs scrollback, server: lines captured for this client so far
+    /// (published or not).
     pub fn get_scrollback_captured(&self) -> u64 {
         match &self.ring {
-            Some(ring) => ring.borrow().captured,
-            None => self.scrolled_total,
+            Some(ring) if self.scrollback_on => ring.borrow().captured,
+            _ => self.scrolled_total,
         }
     }
 
@@ -466,6 +555,12 @@ impl Complete {
                     ring.push(line);
                 }
             }
+            if !self.scrollback_on {
+                // An earlier client asked for history, this one did not:
+                // nothing is sent, the newest lines are kept (PLAN.md 13.1).
+                let n = ring.entries.len();
+                ring.retire(n);
+            }
         }
         terminal_to_host
     }
@@ -494,15 +589,20 @@ impl Complete {
             UserAction::UserByte(u) => u.act_on_terminal(&mut self.terminal),
             UserAction::Resize(r) => r.act_on_terminal(&mut self.terminal),
             UserAction::Capabilities(c) => {
-                // mosh-rs (PLAN.md 6.1): the session turns scrollback on once.
-                if c.scrollback && self.scrollback_limit > 0 && self.ring.is_none() {
-                    self.ring = Some(Rc::new(RefCell::new(ScrolledRing::new(
-                        self.scrollback_limit,
-                    ))));
-                    self.terminal.get_fb_mut().set_scroll_capture(true);
+                // mosh-rs (PLAN.md 6.1): a client turns scrollback on once;
+                // the ring and the capture outlive it (PLAN.md 13.1).
+                if c.scrollback && self.scrollback_limit > 0 && !self.scrollback_on {
+                    if self.ring.is_none() {
+                        self.ring = Some(Rc::new(RefCell::new(ScrolledRing::new(
+                            self.scrollback_limit,
+                        ))));
+                        self.terminal.get_fb_mut().set_scroll_capture(true);
+                    }
                     self.scrollback_on = true;
                 }
             }
+            /* mosh-rs (PLAN.md 13.1): about the client, not the terminal */
+            UserAction::Detach => {}
         }
         self.terminal.read_octets_to_host()
     }
@@ -631,6 +731,18 @@ impl Complete {
             });
         }
 
+        if self.opened_elsewhere != existing.opened_elsewhere
+            || self.session_id != existing.session_id
+        {
+            output.instruction.push(Instruction {
+                sessioninfo: Some(SessionInfo {
+                    opened_elsewhere: self.opened_elsewhere.then_some(true),
+                    id: self.session_id,
+                }),
+                ..Default::default()
+            });
+        }
+
         if !(existing.get_fb() == self.get_fb()) {
             let (ew, eh) = (
                 existing.get_fb().ds.get_width(),
@@ -690,6 +802,8 @@ impl PartialEq for Complete {
             && (self.echo_ack == x.echo_ack)
             && (self.scrolled_total == x.scrolled_total)
             && (self.scrollback_on == x.scrollback_on)
+            && (self.opened_elsewhere == x.opened_elsewhere)
+            && (self.session_id == x.session_id)
             && (!self.scrollback_on || self.alternate_screen() == x.alternate_screen())
     }
 }
@@ -795,6 +909,10 @@ impl State for Complete {
                 let count = <[u32; 4]>::try_from(r.count.as_slice())
                     .map_err(|_| dos_detected("four selection counts", "Complete::apply_string"))?;
                 self.terminal.get_fb_mut().set_selection_repeats(count);
+            } else if let Some(i) = &inst.sessioninfo {
+                // mosh-rs (PLAN.md 13.1)
+                self.opened_elsewhere = i.opened_elsewhere.unwrap_or(false);
+                self.session_id = i.id;
             }
         }
         Ok(())

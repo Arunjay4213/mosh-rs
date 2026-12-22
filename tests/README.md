@@ -45,6 +45,16 @@ SCROLLBACK_VARIANTS=loss30 tests/scrollback.sh
 SCROLLBACK_VARIANTS=clean,vim,clear,altscreen,resize,shrink,grow,oldserver,dropped,startloss tests/scrollback.sh
 ```
 
+### `tests/tests/attach.rs`
+
+```sh
+cargo test --release -p mosh-tests --test attach
+```
+
+Sessions moved between stock and mosh-rs clients (PLAN.md 13.1), over `ssh localhost`, on UDP ports 62000-62099; about 20 s.
+Also every way to leave a session (window closed, detach key, signals, no network) with stock and mosh-rs servers.
+Every test has its own socket directory, so they run in parallel and next to real sessions.
+
 ### `tests/tests/scrollback_server.rs` (13 tests)
 
 ```sh

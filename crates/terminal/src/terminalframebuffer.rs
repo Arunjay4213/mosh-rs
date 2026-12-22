@@ -1751,6 +1751,16 @@ impl Framebuffer {
         self.get_selection(Selection::Clipboard)
     }
 
+    /// mosh-rs (PLAN.md 13.1): forgets the events every earlier client has
+    /// had, so that a new client's first frame does not ring an old bell or
+    /// set its clipboard to old text. The repeat counts go with the texts: the
+    /// new client starts from 0, and a count without its text would make it
+    /// write an empty copy.
+    pub fn forget_delivered_events(&mut self) {
+        self.bell_count = 0;
+        self.copied = Default::default();
+    }
+
     /// Prepends `s` to the window title (and the icon name, if they were equal).
     pub fn prefix_window_title(&mut self, s: &title_type) {
         if self.icon_name == self.window_title {

@@ -254,7 +254,7 @@ pub fn main() -> i32 {
         Err(_) => false,
     };
 
-    outln!("[mosh is exiting.]");
+    outln!("{}", client.farewell());
     let _ = std::io::stdout().flush();
 
     i32::from(!success)

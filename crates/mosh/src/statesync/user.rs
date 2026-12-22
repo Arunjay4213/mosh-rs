@@ -51,6 +51,8 @@ pub enum UserEventType {
     ResizeType = 1,
     /// mosh-rs (PLAN.md 6.1): the client's capabilities.
     CapabilitiesType = 2,
+    /// mosh-rs (PLAN.md 13.1): the client leaves, the session goes on.
+    DetachType = 3,
 }
 
 /// mosh-rs (PLAN.md 6.1), not upstream: what a client supports beyond
@@ -108,6 +110,16 @@ impl UserEvent {
             capabilities: s_capabilities,
         }
     }
+
+    /// A detach event (mosh-rs).
+    pub fn from_detach() -> UserEvent {
+        UserEvent {
+            r#type: UserEventType::DetachType,
+            userbyte: UserByte::new(0),
+            resize: Resize::new(usize::MAX, usize::MAX),
+            capabilities: ClientCapabilities::default(),
+        }
+    }
 }
 
 /// Upstream's `const Parser::Action&` as returned by `get_action`: one of the
@@ -120,6 +132,8 @@ pub enum UserAction<'a> {
     Resize(&'a Resize),
     /// The client's capabilities (mosh-rs, PLAN.md 6.1).
     Capabilities(&'a ClientCapabilities),
+    /// The client leaves (mosh-rs, PLAN.md 13.1).
+    Detach,
 }
 
 /// Upstream `Network::UserStream`.
@@ -153,6 +167,11 @@ impl UserStream {
             .push_back(UserEvent::from_capabilities(s_capabilities));
     }
 
+    /// Appends the client's last event: it leaves (mosh-rs, PLAN.md 13.1).
+    pub fn push_back_detach(&mut self) {
+        self.actions.push_back(UserEvent::from_detach());
+    }
+
     /// Whether the stream has no events.
     pub fn empty(&self) -> bool {
         self.actions.is_empty()
@@ -175,6 +194,7 @@ impl UserStream {
             UserEventType::UserByteType => UserAction::UserByte(&e.userbyte),
             UserEventType::ResizeType => UserAction::Resize(&e.resize),
             UserEventType::CapabilitiesType => UserAction::Capabilities(&e.capabilities),
+            UserEventType::DetachType => UserAction::Detach,
         }
     }
 }
@@ -243,6 +263,12 @@ impl State for UserStream {
                         ..Default::default()
                     });
                 }
+                UserEventType::DetachType => {
+                    output.instruction.push(Instruction {
+                        detach: Some(client_buffers::Detach {}),
+                        ..Default::default()
+                    });
+                }
             }
         }
 
@@ -289,6 +315,8 @@ impl State for UserStream {
                     .push_back(UserEvent::from_capabilities(ClientCapabilities {
                         scrollback: c.scrollback.unwrap_or(false),
                     }));
+            } else if inst.detach.is_some() {
+                self.actions.push_back(UserEvent::from_detach());
             }
             /* any other instruction type (unknown extension) is ignored */
         }

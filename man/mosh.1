@@ -247,6 +247,27 @@ notice and falls back to the alternate screen.  Without
 \fB\-\-scrollback\fP the session keeps no local history.
 
 .TP
+.B \-\-ls
+List your running sessions on the host (mosh-rs only).
+
+.TP
+.B \-\-attach
+Go on with a session that is already running on the host, instead of
+starting one (mosh-rs only).  Without a number it is the session you
+typed into last; \fBmosh \-\-attach host 2\fP takes number 2 from
+\fBmosh \-\-ls host\fP.  The client that had the session before ends.
+A session runs until its program ends, or until \fBEsc .\fP or
+\fB\-\-kill\fP ends it.  It is still there after \fBEsc d\fP (see
+ESCAPE SEQUENCES), after its window was closed, and after its computer
+was shut down or ran out of battery.
+
+.TP
+.B \-\-kill
+End a session: \fBmosh \-\-kill host 2\fP (mosh-rs only).  Its program
+gets a hangup signal, as when a terminal is closed.  If a client is
+attached to the session, \fBmosh\fP asks first.
+
+.TP
 .B \-\-local
 Invoke \fBmosh-server\fP locally, without using \fBssh\fP.  This
 option requires the \fBhost\fP argument to be a local, numeric
@@ -305,7 +326,14 @@ for \fBCtrl-B\fP you would type \fBB\fP).
 
 The escape sequence to shut down the connection is
 \fBEsc .\fP. The sequence \fBEsc Ctrl-Z\fP suspends the client.
+The sequence \fBEsc d\fP leaves the session running on the server and
+prints the command that comes back to it (mosh-rs only).  With a server
+that has no way back to a session, it only says so.
 Any other sequence passes both characters through to the server.
+
+Closing the terminal's window, or a SIGTERM, leaves the session running
+in the same way.  With a server that has no way back, both end the
+session, as they do in upstream Mosh; so does a SIGINT everywhere.
 
 .SH ENVIRONMENT VARIABLES
 These variables are not actually interpreted by
