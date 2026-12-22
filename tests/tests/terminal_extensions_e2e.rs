@@ -866,7 +866,7 @@ fn the_escape_key_can_be_sent_and_suspends() {
 
     // Escape key twice sends it once, as it was typed.
     s.type_keys(b"\x1b[54:94;6u");
-    s.wait_text("Commands:");
+    s.wait_text("Ctrl-Z suspends,");
     assert_eq!(s.flags(), 0, "plain keys while the escape key waits");
     s.type_keys(b"^");
     s.wait_keys(b"\x1b[54:94;6u");
@@ -883,6 +883,11 @@ fn the_escape_key_can_be_sent_and_suspends() {
     s.type_keys(b"fg\r");
     s.remote_shown("", "BACK");
     assert_eq!(s.flags(), 5);
+
+    // Detach, with both keys typed before the terminal has changed its mode.
+    s.type_keys(b"\x1b[54:94;6u\x1b[100u");
+    s.wait_text("[mosh is detached.]");
+    s.keyboard_is_restored();
 }
 
 #[test]
