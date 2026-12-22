@@ -227,6 +227,8 @@ fn require_ssh() {
 
 /// A `mosh-server` command in `directory` that sends the client to the
 /// network's port, and the relay to the session's.
+/// It drops the server's banner on stderr: `sed` delays stdout, so the banner
+/// could end up in the middle of the MOSH CONNECT line.
 fn write_server(directory: &Path, session_server: &str, ports: Ports) -> PathBuf {
     let ours = release_dir().join("mosh-server").display().to_string();
     let Ports {
@@ -238,7 +240,7 @@ fn write_server(directory: &Path, session_server: &str, ports: Ports) -> PathBuf
         format!(
             "#!/bin/sh\n\
              if [ \"$1\" = relay ]; then exec {ours} relay -p {session}; fi\n\
-             {session_server} \"$@\" | sed 's/CONNECT {session}/CONNECT {network}/'\n"
+             {session_server} \"$@\" 2>/dev/null | sed 's/CONNECT {session}/CONNECT {network}/'\n"
         ),
     )
     .unwrap();
