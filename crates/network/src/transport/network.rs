@@ -664,6 +664,11 @@ impl Connection {
         rto.clamp(Connection::MIN_RTO, Connection::MAX_RTO)
     }
 
+    /// mosh-rs: whether a round trip has been measured yet.
+    pub fn has_rtt(&self) -> bool {
+        self.rtt_hit
+    }
+
     /// Smoothed round-trip time in ms.
     pub fn get_srtt(&self) -> f64 {
         self.srtt

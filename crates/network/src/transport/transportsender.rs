@@ -124,6 +124,11 @@ impl<MyState: State> TransportSender<MyState> {
 
     /// Try to send roughly two frames per RTT, bounded by limits on frame rate
     pub fn send_interval(&self, connection: &Connection) -> u32 {
+        /* mosh-rs: upstream's initial SRTT of 1000 ms is a guess; do not hold
+        the first screens back for it */
+        if !connection.has_rtt() {
+            return SEND_INTERVAL_MIN as u32;
+        }
         /* f64 to i32 saturates; SRTT is a non-negative RTT under 5000 ms, as upstream's lrint() to int */
         let send_interval = (connection.get_srtt() / 2.0).ceil() as i32;
         /* clamped to 20..=250, so the u32 is exact */
