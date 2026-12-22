@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compares mosh-rs with other remote shells. See README.md.
 
-    tools/compare/run.py                 everything (about 45 minutes)
+    tools/compare/run.py                 everything (about an hour)
     tools/compare/run.py --short         a few minutes, one repeat
     tools/compare/run.py --mosh-rs DIR   another build of mosh-rs
 
@@ -188,8 +188,8 @@ JOBS = {
     # name: ({network: repeats}, steps). More repeats where luck decides: loss,
     # and where in its cycle a tool is when the network goes or comes back.
     "connect": ({"clean": 3, "100ms": 3, "slow": 3, "100ms-5%": 5, "300ms-20%": 8}, [connects]),
-    "echo": ({"clean": 3, "100ms": 3, "slow": 3, "100ms-5%": 5, "300ms-20%": 6},
-             [lambda *x: echo(*x, 0), lambda *x: echo(*x, FLOOD)]),
+    "echo": ({"clean": 3, "100ms": 3, "slow": 3, "100ms-5%": 5, "300ms-20%": 6}, [lambda *x: echo(*x, 0)]),
+    "echo-flood": ({"clean": 3, "100ms": 5, "slow": 3, "100ms-5%": 5, "300ms-20%": 5}, [lambda *x: echo(*x, FLOOD)]),
     "move": ({"100ms": 5, "300ms-20%": 8}, [lambda *x: event(*x, "move")]),
     "move-watching": ({"100ms": 8}, [lambda *x: event(*x, "move-watching")]),
     "outage": ({"100ms": 8, "300ms-20%": 8}, [lambda *x: event(*x, "outage")]),
@@ -199,14 +199,16 @@ JOBS = {
     "scrollback-move": ({"100ms": 3}, [lambda *x: scrollback(*x, True)]),
     "memory": ({"clean": 3}, [memory]),
 }
-SHORT = {"connect": ("100ms-5%", "slow"), "echo": ("100ms-5%", "slow"), "scrollback": ("clean",), "memory": ("clean",)}  # others: 100ms
+SHORT = {"connect": ("100ms-5%", "slow"), "echo": ("100ms-5%", "slow"), "echo-flood": ("100ms-5%", "slow"),
+         "scrollback": ("clean",), "memory": ("clean",)}  # others: 100ms
 
 
-def quiet(kind, net):
-    """Without network delay the numbers are this machine's CPU, down to
-    fractions of a millisecond, so few labs may run beside these. The other
-    jobs mostly wait for a slow network or for a timer."""
-    return net == "clean" and kind != "memory"
+def labs_per_cpu(kind, net):
+    """Most jobs wait for a slow network or for a timer, so many can run at
+    the same time. Heavy output needs CPU: with three labs per CPU osewa
+    answered in 354 ms and not in 101. Without network delay the numbers are
+    CPU time and nothing else."""
+    return 1 if kind in ("echo-flood", "scrollback") or net == "clean" and kind != "memory" else 3
 
 
 def job(kind, key, net, rep, a, out):
@@ -240,16 +242,16 @@ def main():
     p.add_argument("--nets", help=f"of {','.join(NETS)}")
     p.add_argument("--jobs", help=f"of {','.join(JOBS)}")
     p.add_argument("--reps", type=int, help="at most this many repeats of anything")
-    p.add_argument("--rounds", type=int, help="spread the repeats over this many holds of the lock (default 4)")
-    p.add_argument("--parallel", type=int, help="labs at the same time (default: three per CPU; a sixth of that without network delay)")
+    p.add_argument("--rounds", type=int, help="spread the repeats over this many holds of the lock (default 5)")
+    p.add_argument("--parallel", type=int, help="labs at the same time at most (default: three per CPU; jobs that need CPU always get fewer)")
     p.add_argument("--out", help="results directory")
     p.add_argument("--lock", default="/tmp/mosh-heavy.lock", help="held while measuring, released between rounds")
     a = p.parse_args()
     s = a.short
     a.parallel = a.parallel or 3 * os.cpu_count()
     a.reps = a.reps or (1 if s else 99)
-    a.rounds = a.rounds or (1 if s else 4)
-    a.connects, a.keys, a.echo_secs = (2, 36, 40) if s else (3, 72, 120)
+    a.rounds = a.rounds or (1 if s else 5)
+    a.connects, a.keys, a.echo_secs = (2, 36, 40) if s else (3, 72, 60)
     a.outage, a.cap, a.idle_secs = (15, 45, 20) if s else (60, 120, 60)
     nets = a.nets.split(",") if a.nets else list(NETS)
     kinds = a.jobs.split(",") if a.jobs else list(JOBS)
@@ -272,7 +274,7 @@ def main():
         for n, reps in JOBS[k][0].items():
             if n in nets and (not s or a.nets or n in SHORT.get(k, ("100ms",))):
                 # "local" shows how exact the harness is, under the same load.
-                plan += [(k, t, n, min(reps, a.reps)) for t in keys if t != "local" or k == "echo"]
+                plan += [(k, t, n, min(reps, a.reps)) for t in keys if t != "local" or k.startswith("echo")]
     total = sum(p[3] for p in plan)
 
     name = a.out or f"{HERE}/results/{time.strftime('%Y-%m-%d-%H%M')}{'-short' if s else ''}"
@@ -292,7 +294,9 @@ def main():
     count, held = 0, 0  # seconds with the lock
     lock = open(a.lock, "a")
     for number in range(a.rounds):
-        todo = [(k, t, n, r) for k, t, n, reps in plan for r in range(reps) if r % a.rounds == number]
+        # Counting on from cell to cell makes the rounds equally long.
+        cells = list(dict.fromkeys((k, n) for k, t, n, reps in plan))
+        todo = [(k, t, n, r) for k, t, n, reps in plan for r in range(reps) if (r + cells.index((k, n))) % a.rounds == number]
         # Mixed, so that no tool always runs beside the same others, but the
         # long ones first, so that the machine is not left waiting for one.
         random.Random(number).shuffle(todo)
@@ -300,9 +304,10 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX)
         start = time.time()
         try:
-            for few in (False, True):
-                with cf.ThreadPoolExecutor(max(1, a.parallel // 6) if few else a.parallel) as ex:
-                    for f in cf.as_completed([ex.submit(job, *j, a, out) for j in todo if quiet(j[0], j[2]) == few]):
+            for density in (3, 1):
+                group = [j for j in todo if labs_per_cpu(j[0], j[2]) == density]
+                with cf.ThreadPoolExecutor(min(a.parallel, density * os.cpu_count())) as ex:
+                    for f in cf.as_completed([ex.submit(job, *j, a, out) for j in group]):
                         count += 1
                         print(f"[{count}/{total}, {(held + time.time() - start) / 60:.0f} min] {f.result()}  load {os.getloadavg()[0]:.1f}", flush=True)
         finally:

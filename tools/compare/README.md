@@ -4,7 +4,7 @@ One command measures mosh-rs, mosh 1.4, OpenSSH, tssh with tsshd (QUIC and KCP),
 
 ```sh
 tools/compare/run.py --short               # a few minutes, one repeat: does everything work?
-tools/compare/run.py                       # everything, about 45 minutes on 8 CPUs
+tools/compare/run.py                       # everything, about an hour on 8 CPUs
 tools/compare/run.py --mosh-rs DIR --label "v0.2 at abc1234"   # another build of mosh-rs
 tools/compare/run.py --tools mosh,mosh-rs --nets 100ms --jobs speed
 tools/compare/report.py results/NAME       # writes report.md again from the raw samples
@@ -26,10 +26,10 @@ Raw samples and the report go to `tools/compare/results/`.
 - `inner/app.py` is the program on the server. For every key it draws the letter, which local echo can predict, and a symbol that stands for the key's number, which nothing can predict.
   So one keystroke gives two separate times: when the user saw the letter, and when the server's answer arrived.
   A letter counts as "early" (local echo) only if it appeared in less than 90% of the network's round trip, when the server cannot have answered yet.
-- Repeats run in separate containers and in mixed order. The work is split into four rounds, and `/tmp/mosh-heavy.lock` is held for one round at a time, so other jobs can run in between.
+- Repeats run in separate containers and in mixed order. The work is split into five rounds, and `/tmp/mosh-heavy.lock` is held for one round at a time, so other jobs can run in between.
   The report records the load average, how many repeats each measurement got, and any that are missing.
 - Most jobs wait for a slow network or a timer, so three labs per CPU run at the same time.
-  Measurements without network delay come down to CPU time, so they run after the others, with a sixth as many labs.
+  Heavy output, scrollback and everything without network delay need CPU and run after them, one lab per CPU.
 - `JOBS` in `run.py` sets the repeats: 2 or 3 where the results hardly vary, up to 8 where luck decides (packet loss, and where a tool is in its keepalive cycle).
   For the same reason the length of an outage differs by repeat (60 to 70 s), and is the same for every tool.
 - The "local" row is the same measurement with no network and no remote shell, taken among the others: the error of the harness itself under that load.
