@@ -37,7 +37,9 @@
 use mosh_platform::errln;
 use std::net::SocketAddr;
 
-use super::network::{timestamp, Connection, NetworkError, SocketHandle, MOSH_PROTOCOL_VERSION};
+use super::network::{
+    timestamp, Connection, Datagram, NetworkError, SocketHandle, MOSH_PROTOCOL_VERSION,
+};
 use super::transportfragment::{Fragment, FragmentAssembly};
 use super::transportsender::TransportSender;
 use super::transportstate::{State, TimestampedState};
@@ -69,6 +71,21 @@ impl<MyState: State, RemoteState: State> Transport<MyState, RemoteState> {
         desired_port: Option<&str>,
     ) -> Result<Transport<MyState, RemoteState>, Error> {
         let connection = Connection::new_server(desired_ip, desired_port)?;
+        Ok(Transport::with_connection(
+            connection,
+            initial_state,
+            initial_remote,
+        ))
+    }
+
+    /// mosh-rs (PLAN.md 13.1): another server end, with its own key, on the
+    /// port of `other`.
+    pub fn new_server_on_port_of(
+        other: &Transport<MyState, RemoteState>,
+        initial_state: &MyState,
+        initial_remote: &RemoteState,
+    ) -> Result<Transport<MyState, RemoteState>, Error> {
+        let connection = Connection::new_server_on_port_of(&other.connection)?;
         Ok(Transport::with_connection(
             connection,
             initial_state,
@@ -126,7 +143,25 @@ impl<MyState: State, RemoteState: State> Transport<MyState, RemoteState> {
     /// Blocks waiting for a packet.
     pub fn recv(&mut self) -> Result<(), Error> {
         let s = self.connection.recv()?;
-        let frag = Fragment::from_bytes(&s)?;
+        self.receive(&s)
+    }
+
+    /// mosh-rs (PLAN.md 13.1): one datagram of a port that this end shares
+    /// with others, for whichever of them can decrypt it.
+    pub fn read_datagram(&mut self) -> Result<Datagram, Error> {
+        self.connection.read_datagram()
+    }
+
+    /// mosh-rs (PLAN.md 13.1): `recv` for a datagram from `read_datagram`. An
+    /// error if it is not for this end.
+    pub fn recv_datagram(&mut self, datagram: &Datagram) -> Result<(), Error> {
+        let s = self.connection.open_datagram(datagram)?;
+        self.receive(&s)
+    }
+
+    /// `recv` after the datagram was decrypted.
+    fn receive(&mut self, s: &[u8]) -> Result<(), Error> {
+        let frag = Fragment::from_bytes(s)?;
 
         if self.fragments.add_fragment(&frag)? {
             /* complete packet */

@@ -187,6 +187,7 @@ fn host_rows(line: &[u8], width: usize, max_rows: usize) -> (Vec<String>, bool) 
 
 /// What one pass of the main loop asks `main` to do next.
 #[derive(PartialEq, Eq)]
+#[must_use]
 enum Step {
     Continue,
     Break,
@@ -872,6 +873,10 @@ impl STMClient {
             // At most ANSWER_TIMEOUT, so the cast is lossless.
             let active_fds = self.sel.select((deadline - timestamp()) as i32);
             freeze_timestamp();
+            if self.sel.any_signal() {
+                self.sel.keep_signals(); /* for the event loop, now */
+                return;
+            }
             let mut buf = [0u8; 4096];
             // An error or end of file shows again in the main loop.
             if active_fds.is_err() || !self.sel.read(tty::stdin_fd()) {
@@ -1424,7 +1429,9 @@ impl STMClient {
                 15000
             };
             if since_remote_state > limit {
-                self.end("Timed out waiting for server...");
+                if let Step::Break = self.end("Timed out waiting for server...") {
+                    return Ok(Step::Break);
+                }
             } else if self.notice.is_none() {
                 let tmp = self
                     .path

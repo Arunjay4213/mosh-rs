@@ -936,7 +936,7 @@ fn serve(
         }
     };
     s.session.end(s.terminal);
-    s.session.linger(s.terminal, s.network);
+    s.session.linger(s.terminal);
     result
 }
 
@@ -996,13 +996,16 @@ impl Serve<'_> {
         }
 
         /* mosh-rs (PLAN.md 13.1): requests for this session, and the switch
-        to a new client once its first state has arrived */
+        to a new client once it has the screen */
         if network.shutdown_in_progress() {
             session.end(terminal);
         }
-        let event = session.handle_events(sel, terminal, network, self.verbose);
-        /* false if `network` has just been exchanged for an idle endpoint */
-        let mut network_ready = sel.read(network_fd) && network.fds() == fd_list;
+        let received = if sel.read(network_fd) {
+            session.receive(network)
+        } else {
+            Ok(false)
+        };
+        let event = session.handle_events(sel, terminal, Some(network), self.verbose);
         let mut switched = false;
         let mut told_to_end = false;
         match event {
@@ -1014,21 +1017,25 @@ impl Serve<'_> {
                 self.last_remote_num = 0;
                 self.acked_scrolled = 0;
                 self.backlog_progress = timestamp();
-                network_ready = true;
                 switched = true;
             }
         }
+        let network_ready = received? || switched;
 
         now = timestamp();
         let time_since_remote_state = now.wrapping_sub(network.get_latest_remote_state().timestamp);
         let mut terminal_to_host: Vec<u8> = Vec::new();
 
+        /* mosh-rs (PLAN.md 13.1): somebody may have removed the socket */
+        if session.socket_check_due() {
+            terminal.set_session_id(session.keep_listed());
+            if !network.shutdown_in_progress() {
+                network.set_current_state(terminal);
+            }
+        }
+
         if network_ready {
             /* packet received from the network */
-            if !switched {
-                network.recv()?;
-            }
-
             /* mosh-rs scrollback (PLAN.md 6.3): an ack frees delivered lines
             and opens the window for more */
             let acked_state = network.get_sent_state_acked_state();
@@ -1053,7 +1060,11 @@ impl Serve<'_> {
                     let action = us.get_action(i);
                     match action {
                         UserAction::UserByte(_) => session.note_typed(),
-                        UserAction::Detach => session.client_left(),
+                        UserAction::Detach => {
+                            session.client_left();
+                            /* the client prints the number it hears now */
+                            terminal.set_session_id(session.keep_listed());
+                        }
                         _ => {}
                     }
                     if let UserAction::Resize(res) = action {

@@ -75,7 +75,7 @@ use mosh_terminal::terminalframebuffer::Framebuffer;
 use mosh_terminal::{Actions, Display, Emulator, HostColors, KeyboardMode, Resize, UTF8Parser};
 
 use super::notifications::{NotificationBacklog, ReceivedNotifications, Unacknowledged};
-use super::user::UserAction;
+use super::user::{UserAction, UserStream};
 
 /// Upstream `std::list<std::pair<uint64_t, uint64_t>>`: (frame number, time).
 type InputHistoryType = VecDeque<(u64, u64)>;
@@ -565,6 +565,26 @@ impl Complete {
             let restarted = ring.borrow_mut().restart();
             self.ring = Some(Rc::new(RefCell::new(restarted)));
         }
+    }
+
+    /// mosh-rs, server (PLAN.md 13.1): the screen as a client sees it that is
+    /// about to take the session over and has sent `events` so far. The
+    /// session does not notice: its size, its history and its notifications
+    /// stay with the client that has it.
+    pub fn preview(&self, events: &UserStream) -> Complete {
+        let mut preview = self.clone();
+        preview.ring = None;
+        preview.notifications = None;
+        preview.start_new_client();
+        for i in 0..events.size() {
+            match events.get_action(i) {
+                action @ (UserAction::Capabilities(_) | UserAction::Resize(_)) => {
+                    preview.act_action(action);
+                }
+                UserAction::UserByte(_) | UserAction::Detach => {}
+            }
+        }
+        preview
     }
 
     /// mosh-rs, server (PLAN.md 13.1): marks the last state for a client

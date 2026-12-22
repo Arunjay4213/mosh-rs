@@ -210,6 +210,10 @@ pub enum Route {
     Both,
 }
 
+/// mosh-rs (PLAN.md 13.1): one datagram as it arrived, still encrypted, with
+/// its sender and whether the network marked it as congested.
+pub type Datagram = (Vec<u8>, SocketAddr, bool);
+
 /// The encrypted UDP connection: sockets, port hopping, roaming, and RTT estimation (`Network::Connection`).
 pub struct Connection {
     socks: VecDeque<UdpSocket>,
@@ -373,6 +377,23 @@ impl Connection {
         }
 
         Err(NetworkError::new("Could not bind", last_errno()).into())
+    }
+
+    /// mosh-rs (PLAN.md 13.1): another server connection on the port of this
+    /// one, with a new key of its own. Whichever of them reads a datagram
+    /// (`read_datagram`), the one whose key fits takes it (`open_datagram`).
+    /// Sequence numbers come from one counter for the whole process, so
+    /// neither key ever sees one twice.
+    pub fn new_server_on_port_of(other: &Connection) -> Result<Connection, Error> {
+        let mut c = Connection::blank(true, Base64Key::new()?);
+        c.setup();
+        let sock = other
+            .sock()
+            .try_clone()
+            .map_err(|e| NetworkError::new("dup", e.raw_os_error().unwrap_or(0)))?;
+        c.socks.push_back(sock);
+        c.mtu = other.mtu;
+        Ok(c)
     }
 
     fn try_bind(
@@ -596,13 +617,23 @@ impl Connection {
         Err(NetworkError::new("No packet received", 0).into())
     }
 
+    /// mosh-rs (PLAN.md 13.1): reads a datagram of a port that connections
+    /// share. An error if none was waiting, as in `recv`.
+    pub fn read_datagram(&mut self) -> Result<Datagram, Error> {
+        sys::recv_raw(self.sock(), Session::RECEIVE_MTU)?
+            .ok_or_else(|| NetworkError::new("No packet received", 0).into())
+    }
+
+    /// mosh-rs (PLAN.md 13.1): what `recv` does with a datagram. An error if
+    /// it was not encrypted with this connection's key.
+    pub fn open_datagram(&mut self, datagram: &Datagram) -> Result<Vec<u8>, Error> {
+        self.recv_one(Some(datagram.clone()), Way::Udp)?
+            .ok_or_else(|| NetworkError::new("No packet received", 0).into())
+    }
+
     /// Upstream's `recv_one` after its `recvmsg`. `None`, in and out, is where
     /// upstream throws EAGAIN/EWOULDBLOCK.
-    fn recv_one(
-        &mut self,
-        received: Option<(Vec<u8>, SocketAddr, bool)>,
-        way: Way,
-    ) -> Result<Option<Vec<u8>>, Error> {
+    fn recv_one(&mut self, received: Option<Datagram>, way: Way) -> Result<Option<Vec<u8>>, Error> {
         let Some((msg_payload, packet_remote_addr, congestion_experienced)) = received else {
             return Ok(None);
         };

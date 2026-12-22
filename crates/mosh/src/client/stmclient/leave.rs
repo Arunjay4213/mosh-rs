@@ -78,13 +78,25 @@ impl STMClient {
         network.get_latest_remote_state().state.get_session_id()
     }
 
+    /// Whether this client was to attach to a running session and has not seen
+    /// it. It then goes without a word: the session is not its to end.
+    fn never_attached(&self) -> bool {
+        self.still_connecting() && std::env::var_os("MOSH_ATTACHING").is_some_and(|v| v == "1")
+    }
+
     /// Transition Running -> Ending: the session ends. `Step::Break` if
     /// there is nobody to tell.
     pub(super) fn end(&mut self, message: &str) -> Step {
-        if !self.net().has_remote_addr() {
+        if !self.net().has_remote_addr() || self.never_attached() {
             return Step::Break;
         }
         if self.state == ClientState::Running {
+            if self.session_id().is_some() {
+                // The server ends the session only for a client that has
+                // acknowledged a screen before it says goodbye.
+                self.net().send_now();
+                let _ = self.net().tick();
+            }
             self.overlays
                 .get_notification_engine()
                 .set_notification_string(message, true, true);
@@ -183,9 +195,9 @@ impl STMClient {
     /// The last lines, printed on the user's own screen.
     pub fn farewell(&self) -> String {
         const EXITING: &str = "[mosh is exiting.]";
-        let Some(id) = self.session_id() else {
-            return EXITING.to_string();
-        };
+        if self.never_attached() {
+            return format!("mosh: Not attached. The session was left as it is.\n{EXITING}");
+        }
         // `mosh` puts the command together, with the options it was given.
         let command = std::env::var("MOSH_ATTACH_COMMAND")
             .map_or("mosh --attach HOST".to_string(), |c| printable(&c));
@@ -193,6 +205,20 @@ impl STMClient {
             .network
             .as_ref()
             .is_some_and(|n| n.get_latest_remote_state().state.get_opened_elsewhere());
+        let Some(id) = self.session_id() else {
+            return match self.state {
+                _ if opened_elsewhere => {
+                    format!("[mosh: now open in another terminal.]\n{EXITING}")
+                }
+                // It had a number when this client began to leave.
+                ClientState::Detached { .. } => {
+                    "[mosh is detached.] The session still runs, but the server cannot make a \
+                     socket for coming back to it."
+                        .to_string()
+                }
+                _ => EXITING.to_string(),
+            };
+        };
         match self.state {
             ClientState::Detached { acknowledged } => {
                 let missing = if acknowledged {

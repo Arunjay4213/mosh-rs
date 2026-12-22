@@ -35,10 +35,11 @@
 //!
 //! `serve` owns the current endpoint (`network`). This module hands out a
 //! new endpoint when `mosh-server attach` asks for one, tells `serve` when
-//! the new client has spoken (then `serve` swaps the two), and sees the old
-//! client off. An endpoint is a `Transport` with its own socket and key.
+//! the new client has the screen (then `serve` swaps the two), and sees the
+//! old client off. An endpoint is a `Transport` with its own key and, unless
+//! `-p` leaves only one port, its own port.
 
-use mosh_network::{timestamp, Connection, Error};
+use mosh_network::{timestamp, Connection, Datagram, Error};
 use mosh_platform::control::{ControlSocket, SocketDir};
 use mosh_platform::errln;
 use mosh_platform::select::Select;
@@ -54,12 +55,17 @@ const DETACHED_AFTER: u64 = 30_000;
 /// How long a new endpoint waits for its client (upstream's limit for a new
 /// session's first client).
 const OFFER_LIFETIME: u64 = 60_000;
+/// How long a client that has not acknowledged the screen may be silent. One
+/// that is there sends something every 3 seconds.
+const SHOWING_SILENCE: u64 = 15_000;
 /// How long an ended session waits for a client that was just told to
 /// connect (upstream's limit for a shutdown acknowledgement).
 const LATE_CLIENT: u64 = 10_000;
-/// Replaced endpoints kept until their client has heard that it was
-/// replaced; the oldest goes first.
-const MAX_REPLACED: usize = 4;
+/// Endpoints of clients that are to leave, kept until they have heard it; the
+/// oldest goes first.
+const MAX_LEAVING: usize = 4;
+/// How often a session looks whether its control socket is still there.
+const SOCKET_CHECK: u64 = 60_000;
 /// Longest title, program name and notification in an answer to `list`, in
 /// characters.
 const MAX_TEXT: usize = 200;
@@ -73,21 +79,59 @@ pub enum Contact {
     Attached,
     /// Silent for longer.
     Detached,
-    /// Will not be heard again: it said that it leaves, or its port went to
-    /// a new client.
+    /// Will not be heard again: it said that it leaves.
     Gone,
 }
 
-/// An endpoint handed out by `attach` whose client has not spoken yet.
-pub struct Offer {
+/// How far the client of an offer has come. It gets the session only when it
+/// provably has the screen: until then it may be closed, or give up, because
+/// nothing reaches it, and both must leave the session as it was.
+enum OfferStage {
+    /// It has not spoken yet.
+    Waiting,
+    /// It has spoken and is sent the screen, but has not acknowledged it.
+    Showing,
+}
+
+/// An endpoint handed out by `attach` whose client does not have the session
+/// yet.
+struct Offer {
     endpoint: ServerConnection,
+    stage: OfferStage,
     made: u64,
+}
+
+impl Offer {
+    /// Milliseconds until it is given up. What was received is looked at
+    /// after every `select`, so that needs no time here.
+    fn time_left(&self) -> u64 {
+        let end = match self.stage {
+            OfferStage::Waiting => self.made + OFFER_LIFETIME,
+            OfferStage::Showing => {
+                self.endpoint.get_latest_remote_state().timestamp + SHOWING_SILENCE
+            }
+        };
+        end.saturating_sub(timestamp())
+    }
+}
+
+/// What an offer's client has done.
+enum OfferNews {
+    None,
+    /// First words: it has to be sent the screen.
+    Spoke,
+    /// It has the screen.
+    HasScreen,
+    /// It ended before it had the screen (upstream's shutdown).
+    Left,
+    /// Too long nothing.
+    Expired,
 }
 
 /// Every state a session can be in; PLAN.md 13.1 has the transitions.
 enum SessionState {
     Serving(Contact),
-    /// The old client is served until the offer is used.
+    /// The old client is served until the offer's client has the screen.
     Replacing(Contact, Offer),
     /// Over. Holds the endpoint of a client that was told to connect just
     /// before the end, so that it can be told.
@@ -110,8 +154,7 @@ impl SessionState {
 pub enum Event {
     /// Nothing.
     None,
-    /// Serve this endpoint from now on: its client has spoken, and its first
-    /// state has been received.
+    /// Serve this endpoint from now on: its client has the screen.
     NewClient(Box<ServerConnection>),
     /// `mosh-server kill` asked for the end of the session.
     End,
@@ -121,8 +164,11 @@ pub enum Event {
 pub struct Session {
     state: SessionState,
     control: Option<ControlSocket>,
-    /// Endpoints of clients that were replaced and may not know it yet.
-    replaced: Vec<ServerConnection>,
+    /// When `control` was last looked at.
+    checked: u64,
+    /// Endpoints of clients that were replaced and may not know it yet, or
+    /// that left and wait for the acknowledgement.
+    leaving: Vec<ServerConnection>,
     /// The program, shown by `ls` until it sets a title.
     command: String,
     started: u64,
@@ -132,16 +178,32 @@ pub struct Session {
     active: u64,
 }
 
-/// Sends what is due on a closing endpoint and reads its client's answer;
-/// returns whether it is finished. The input it carries is never looked at.
-fn see_off(endpoint: &mut ServerConnection, sel: &Select) -> bool {
-    let heard = endpoint.fds().iter().any(|&fd| sel.read(fd)) && endpoint.recv().is_ok();
+/// Sends what is due to a client that is to leave; returns whether it is
+/// finished. The input it sends is never looked at.
+fn see_off(endpoint: &mut ServerConnection) -> bool {
     // Once upstream's limit for an answer has passed, only a client that
-    // speaks again (a laptop that wakes up) is worth a packet.
-    if heard || !endpoint.shutdown_ack_timed_out() {
+    // speaks again (a laptop that wakes up) is worth a packet: `deliver`.
+    if !endpoint.shutdown_ack_timed_out() {
         let _ = endpoint.tick();
     }
     endpoint.shutdown_acknowledged() || endpoint.counterparty_shutdown_ack_sent()
+}
+
+/// Gives a datagram to the endpoint whose key fits; returns whether there is
+/// one. A client that is to leave is told so again.
+fn deliver<'a>(
+    datagram: &Datagram,
+    endpoints: impl IntoIterator<Item = &'a mut ServerConnection>,
+) -> bool {
+    for endpoint in endpoints {
+        if endpoint.recv_datagram(datagram).is_ok() {
+            if endpoint.shutdown_in_progress() {
+                let _ = endpoint.tick();
+            }
+            return true;
+        }
+    }
+    false
 }
 
 fn wait_time(endpoint: &mut ServerConnection) -> i32 {
@@ -161,25 +223,48 @@ fn holds_port(endpoint: &ServerConnection, ports: Option<&str>) -> bool {
 }
 
 impl Session {
-    /// A new session running `command`, listed under the lowest free number.
-    /// If it cannot be listed it says so and runs all the same.
+    /// A new session running `command`. If it cannot be listed it says so
+    /// and runs all the same.
     pub fn new(command: &str) -> Session {
-        let control = SocketDir::open(true)
-            .and_then(|dir| dir.expect("open creates it").register())
-            .map_err(|e| {
-                errln!("mosh-server: this session cannot be listed or attached to: {e}");
-            })
-            .ok();
+        let control = Session::register(None);
         let now = timestamp();
         Session {
             state: SessionState::Serving(Contact::NotYet),
             control,
-            replaced: Vec::new(),
+            checked: now,
+            leaving: Vec::new(),
             command: printable(command).chars().take(MAX_TEXT).collect(),
             started: now,
             typed: now,
             active: now,
         }
+    }
+
+    fn register(again: Option<u32>) -> Option<ControlSocket> {
+        SocketDir::open(true)
+            .and_then(|dir| dir.expect("open creates it").register(again))
+            .map_err(|e| {
+                errln!("mosh-server: this session cannot be listed or attached to: {e}");
+            })
+            .ok()
+    }
+
+    /// Whether it is time for `keep_listed`.
+    pub fn socket_check_due(&self) -> bool {
+        timestamp() >= self.checked + SOCKET_CHECK
+    }
+
+    /// Makes a new control socket if somebody removed the session's; returns
+    /// the session's number, which is another one if a new session has taken
+    /// the old one meanwhile.
+    pub fn keep_listed(&mut self) -> Option<u32> {
+        self.checked = timestamp();
+        let there = self.control.as_ref().is_some_and(ControlSocket::is_there);
+        if !there && !matches!(self.state, SessionState::Ended(_)) {
+            let again = self.id();
+            self.control = Session::register(again);
+        }
+        self.id()
     }
 
     /// The number `mosh --attach` takes; `None` if it cannot be attached to.
@@ -249,6 +334,7 @@ impl Session {
         };
         let offer = Offer {
             endpoint,
+            stage: OfferStage::Waiting,
             made: timestamp(),
         };
         if let SessionState::Replacing(_, older) =
@@ -258,14 +344,47 @@ impl Session {
         }
     }
 
-    /// Transition: nobody used the offer in time.
-    fn withdraw_offer(&mut self) {
-        if let SessionState::Replacing(contact, _) = self.state {
-            self.change(SessionState::Serving(contact));
+    /// What the offer's client has done since the last call.
+    fn offer_news(&self) -> OfferNews {
+        let SessionState::Replacing(_, offer) = &self.state else {
+            return OfferNews::None;
+        };
+        let has_screen = offer.endpoint.get_sent_state_acked() != 0;
+        match offer.endpoint.get_remote_state_num() {
+            // Also when the same packet acknowledges the screen: a client that
+            // was closed while the screen was on its way sends that too. Ours
+            // acknowledges the screen before it ends a session.
+            u64::MAX => OfferNews::Left,
+            _ if has_screen => OfferNews::HasScreen,
+            _ if offer.time_left() == 0 => OfferNews::Expired,
+            1.. if matches!(offer.stage, OfferStage::Waiting) => OfferNews::Spoke,
+            _ => OfferNews::None,
         }
     }
 
-    /// Transition: the offer's client has spoken. Returns its endpoint.
+    /// Transition Waiting -> Showing: the offer's client is sent the screen.
+    fn show_screen(&mut self, terminal: &Complete) {
+        if let SessionState::Replacing(_, offer) = &mut self.state {
+            let events = &offer.endpoint.get_latest_remote_state().state;
+            let screen = terminal.preview(events);
+            offer.endpoint.set_current_state(&screen);
+            offer.stage = OfferStage::Showing;
+        }
+    }
+
+    /// Transition: the offer's client does not take the session, which stays
+    /// with the client it has. Returns the endpoint.
+    fn withdraw_offer(&mut self) -> Option<ServerConnection> {
+        let SessionState::Replacing(contact, _) = self.state else {
+            return None;
+        };
+        match self.change(SessionState::Serving(contact)) {
+            SessionState::Replacing(_, offer) => Some(offer.endpoint),
+            _ => None,
+        }
+    }
+
+    /// Transition: the offer's client has the screen. Returns its endpoint.
     fn take_over(&mut self) -> Option<ServerConnection> {
         if !matches!(self.state, SessionState::Replacing(..)) {
             return None;
@@ -287,7 +406,9 @@ impl Session {
         }
         if let SessionState::Replacing(_, offer) = self.change(SessionState::Ended(None)) {
             let mut late = offer.endpoint;
-            late.set_current_state(terminal);
+            let events = &late.get_latest_remote_state().state;
+            let screen = terminal.preview(events);
+            late.set_current_state(&screen);
             late.start_shutdown();
             self.state = SessionState::Ended(Some(late));
         }
@@ -300,12 +421,18 @@ impl Session {
         }
         let mut last = endpoint.get_current_state().clone();
         last.set_opened_elsewhere();
+        last.set_session_id(self.id());
         endpoint.set_current_state(&last);
         endpoint.start_shutdown();
-        if self.replaced.len() == MAX_REPLACED {
-            self.replaced.remove(0);
+        self.let_go(endpoint);
+    }
+
+    /// Keeps the endpoint of a client that is to leave until it knows.
+    fn let_go(&mut self, endpoint: ServerConnection) {
+        if self.leaving.len() == MAX_LEAVING {
+            self.leaving.remove(0);
         }
-        self.replaced.push(endpoint);
+        self.leaving.push(endpoint);
     }
 
     /// The user typed.
@@ -325,17 +452,22 @@ impl Session {
         matches!(self.state, SessionState::Serving(Contact::NotYet))
     }
 
+    /// Every endpoint besides the current client's.
+    fn endpoints(&mut self) -> impl Iterator<Item = &mut ServerConnection> {
+        let waiting = match &mut self.state {
+            SessionState::Replacing(_, offer) => Some(&mut offer.endpoint),
+            SessionState::Ended(late) => late.as_mut(),
+            SessionState::Serving(_) => None,
+        };
+        self.leaving.iter_mut().chain(waiting)
+    }
+
     /// Descriptors to poll besides the current endpoint's.
-    pub fn add_fds(&self, sel: &mut Select) {
+    pub fn add_fds(&mut self, sel: &mut Select) {
         if let Some(control) = &self.control {
             sel.add_fd(control.fd());
         }
-        let waiting = match &self.state {
-            SessionState::Replacing(_, offer) => Some(&offer.endpoint),
-            SessionState::Ended(late) => late.as_ref(),
-            SessionState::Serving(_) => None,
-        };
-        for endpoint in self.replaced.iter().chain(waiting) {
+        for endpoint in self.endpoints() {
             for fd in endpoint.fds() {
                 sel.add_fd(fd);
             }
@@ -344,63 +476,129 @@ impl Session {
 
     /// Milliseconds until something here is due.
     pub fn wait_time(&mut self) -> i32 {
+        let news = !matches!(self.offer_news(), OfferNews::None);
         let state = match &mut self.state {
-            SessionState::Serving(_) | SessionState::Ended(None) => i32::MAX,
+            SessionState::Replacing(..) if news => 0,
             SessionState::Replacing(_, offer) => {
                 // at most OFFER_LIFETIME, so the cast is exact
-                (offer.made + OFFER_LIFETIME).saturating_sub(timestamp()) as i32
+                let left = offer.time_left() as i32;
+                match offer.stage {
+                    OfferStage::Waiting => left, /* nothing is sent yet */
+                    OfferStage::Showing => left.min(offer.endpoint.wait_time()),
+                }
             }
+            SessionState::Serving(_) | SessionState::Ended(None) => i32::MAX,
             SessionState::Ended(Some(late)) => wait_time(late),
         };
-        self.replaced
+        // at most SOCKET_CHECK
+        let check = (self.checked + SOCKET_CHECK).saturating_sub(timestamp()) as i32;
+        self.leaving
             .iter_mut()
             .map(wait_time)
-            .fold(state, i32::min)
+            .fold(state.min(check), i32::min)
+    }
+
+    /// Reads a datagram from the current client's port, which `select` found
+    /// readable; returns whether it was from that client. If `-p` leaves only
+    /// one port, the other endpoints are on it too.
+    pub fn receive(&mut self, current: &mut ServerConnection) -> Result<bool, Error> {
+        let port = current.port()?;
+        let mut others = self
+            .endpoints()
+            .filter(|e| e.port().is_ok_and(|p| p == port))
+            .peekable();
+        if others.peek().is_none() {
+            return current.recv().map(|()| true);
+        }
+        let datagram = current.read_datagram()?;
+        match current.recv_datagram(&datagram) {
+            Err(Error::Crypto(e)) if !e.fatal => {
+                if deliver(&datagram, others) {
+                    Ok(false)
+                } else {
+                    Err(Error::Crypto(e))
+                }
+            }
+            received => received.map(|()| true),
+        }
+    }
+
+    /// Reads what arrived on the ports that are not the current client's.
+    fn receive_others(&mut self, sel: &Select, current: Option<&ServerConnection>) {
+        let mut done: Vec<String> = current.and_then(|c| c.port().ok()).into_iter().collect();
+        let mut endpoints: Vec<&mut ServerConnection> = self.endpoints().collect();
+        for i in 0..endpoints.len() {
+            if !endpoints[i].fds().iter().any(|&fd| sel.read(fd)) {
+                continue;
+            }
+            let port = endpoints[i].port().unwrap_or_default();
+            if done.contains(&port) {
+                continue;
+            }
+            match endpoints[i].read_datagram() {
+                Ok(datagram) => {
+                    let here = |e: &&mut &mut ServerConnection| e.port().is_ok_and(|p| p == port);
+                    let there = endpoints.iter_mut().filter(here).map(|e| &mut **e);
+                    deliver(&datagram, there);
+                }
+                Err(e) => errln!("{e}"),
+            }
+            done.push(port);
+        }
     }
 
     /// After a `select` on `add_fds`: answers requests and moves the other
-    /// endpoints along. `current` is the endpoint `serve` uses; it is
-    /// exchanged for an idle one if its port has to be given to a new client.
+    /// endpoints along. `current` is the endpoint `serve` uses, whose port
+    /// `receive` has read; `None` when the session has ended.
     pub fn handle_events(
         &mut self,
         sel: &Select,
         terminal: &Complete,
-        current: &mut ServerConnection,
+        current: Option<&ServerConnection>,
         verbose: u32,
     ) -> Event {
-        self.replaced.retain_mut(|e| !see_off(e, sel));
+        self.receive_others(sel, current);
+        self.leaving.retain_mut(|e| !see_off(e));
 
-        let spoken = match &mut self.state {
+        match self.offer_news() {
+            OfferNews::None => {}
+            OfferNews::Spoke => self.show_screen(terminal),
+            OfferNews::HasScreen => {
+                if let Some(endpoint) = self.take_over() {
+                    // A request that waits is seen again by the next `select`.
+                    return Event::NewClient(Box::new(endpoint));
+                }
+            }
+            OfferNews::Left => {
+                if let Some(endpoint) = self.withdraw_offer() {
+                    self.let_go(endpoint);
+                }
+            }
+            OfferNews::Expired => {
+                self.withdraw_offer();
+            }
+        }
+        match &mut self.state {
             SessionState::Replacing(_, offer) => {
-                let readable = offer.endpoint.fds().iter().any(|&fd| sel.read(fd));
-                if readable {
-                    if let Err(Error::Network(e)) = offer.endpoint.recv() {
+                // Not before: an empty state would be acknowledged too.
+                if matches!(offer.stage, OfferStage::Showing) {
+                    if let Err(e) = offer.endpoint.tick() {
                         errln!("{e}");
                     }
                 }
-                if offer.endpoint.get_remote_state_num() != 0 {
-                    self.take_over()
-                } else {
-                    if timestamp() >= offer.made + OFFER_LIFETIME {
-                        self.withdraw_offer();
-                    }
-                    None
-                }
             }
             SessionState::Ended(late) => {
-                if late.as_mut().is_some_and(|e| see_off(e, sel)) {
+                if late.as_mut().is_some_and(see_off) {
                     *late = None;
                 }
-                None
             }
-            SessionState::Serving(_) => None,
-        };
-
-        if let Some(endpoint) = spoken {
-            // A request that waits is seen again by the next `select`.
-            return Event::NewClient(Box::new(endpoint));
+            SessionState::Serving(_) => {}
         }
-        if self.control.as_ref().is_some_and(|c| sel.read(c.fd())) {
+
+        let (Some(control), Some(current)) = (&self.control, current) else {
+            return Event::None;
+        };
+        if sel.read(control.fd()) {
             return self
                 .answer_request(terminal, current, verbose)
                 .unwrap_or_else(|e| {
@@ -414,7 +612,7 @@ impl Session {
     fn answer_request(
         &mut self,
         terminal: &Complete,
-        current: &mut ServerConnection,
+        current: &ServerConnection,
         verbose: u32,
     ) -> io::Result<Event> {
         let Some(control) = &self.control else {
@@ -467,7 +665,7 @@ impl Session {
         &mut self,
         ip: Option<&str>,
         ports: Option<&str>,
-        current: &mut ServerConnection,
+        current: &ServerConnection,
         verbose: u32,
     ) -> Result<ServerConnection, String> {
         let make = |ip: Option<&str>, ports: Option<&str>| {
@@ -481,27 +679,19 @@ impl Session {
             Ok(endpoint)
         };
         make(ip, ports).or_else(|e: String| {
-            // With a fixed `-p PORT` the port may be held for a client that
-            // was replaced, never came, or is not there any more.
-            self.replaced.clear();
-            self.withdraw_offer();
-            match self.contact() {
-                Some(Contact::Detached | Contact::Gone) if holds_port(current, ports) => {
-                    *current = make(Some("127.0.0.1"), Some("0"))?;
-                    self.client_left();
-                }
-                Some(Contact::Attached) if ports.is_some() => {
-                    return make(ip, ports).map_err(|_| {
-                        format!(
-                            "{e}. The client that is attached uses the port: detach it, or \
-                             wait until it has been silent for {} seconds",
-                            DETACHED_AFTER / 1000
-                        )
-                    })
-                }
-                _ => {}
-            }
-            make(ip, ports)
+            // With a fixed `-p PORT` the port is this session's already.
+            let holder = std::iter::once(current)
+                .chain(self.endpoints().map(|e| &*e))
+                .find(|e| holds_port(e, ports))
+                .ok_or(e)?;
+            let mut endpoint = ServerConnection::new_server_on_port_of(
+                holder,
+                &Complete::new(1, 1),
+                &UserStream::new(),
+            )
+            .map_err(|e| e.to_string())?;
+            endpoint.set_verbose(verbose);
+            Ok(endpoint)
         })
     }
 
@@ -536,7 +726,7 @@ impl Session {
 
     /// Gives a client that was told to connect just before the end the time
     /// to do so and to hear that the session is over.
-    pub fn linger(&mut self, terminal: &Complete, current: &mut ServerConnection) {
+    pub fn linger(&mut self, terminal: &Complete) {
         let end = timestamp() + LATE_CLIENT;
         let mut sel = Select::new();
         while matches!(self.state, SessionState::Ended(Some(_))) && timestamp() < end {
@@ -549,7 +739,7 @@ impl Session {
             if ready.is_err() || sel.any_signal() {
                 return;
             }
-            self.handle_events(&sel, terminal, current, 0);
+            self.handle_events(&sel, terminal, None, 0);
         }
     }
 }

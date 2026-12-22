@@ -64,6 +64,9 @@ const MAX_REQUEST: usize = 512;
 const MAX_ANSWER: u64 = 8192;
 /// Highest session number.
 const MAX_SESSION: u32 = 9999;
+/// File in the directory that holds the number given out last. A number is
+/// not a socket's name, so nothing takes this for a session.
+const LAST_NUMBER: &str = "last";
 
 fn geteuid() -> libc::uid_t {
     // SAFETY: geteuid has no arguments and cannot fail.
@@ -225,10 +228,19 @@ impl SocketDir {
         }
     }
 
-    /// Takes the lowest free session number and listens on its socket.
-    pub fn register(&self) -> io::Result<ControlSocket> {
+    /// Takes a free session number and listens on its socket: the one after
+    /// the number given out last, so that a number the user still remembers
+    /// does not name another session. A session whose socket was removed asks
+    /// for its own number `again`.
+    pub fn register(&self, again: Option<u32>) -> io::Result<ControlSocket> {
         let _lock = self.lock(LOCK_WAIT)?;
-        for id in 1..=MAX_SESSION {
+        let last_file = self.path.join(LAST_NUMBER);
+        let last = std::fs::read_to_string(&last_file)
+            .ok()
+            .and_then(|s| parse_session(s.trim()))
+            .unwrap_or(0);
+        let next = (0..MAX_SESSION).map(|n| (last + n) % MAX_SESSION + 1);
+        for id in again.into_iter().chain(next) {
             let path = self.path.join(id.to_string());
             if let Ok(meta) = path.symlink_metadata() {
                 if !meta.file_type().is_socket() || !matches!(probe(&path), Ok(Probe::Dead)) {
@@ -239,6 +251,9 @@ impl SocketDir {
             let listener = UnixListener::bind(&path)?;
             listener.set_nonblocking(true)?;
             let meta = path.symlink_metadata()?;
+            if again != Some(id) || last < id {
+                std::fs::write(&last_file, format!("{id}\n"))?;
+            }
             return Ok(ControlSocket {
                 id,
                 file: (meta.dev(), meta.ino()),
@@ -333,13 +348,18 @@ impl ControlSocket {
         Ok(Some((stream, line.to_string())))
     }
 
-    /// Stops listening and removes the socket file, unless the name now
-    /// belongs to another session (somebody emptied the directory).
+    /// Whether the socket file is still there and this session's: somebody
+    /// may have emptied the directory, and another session taken the name.
+    pub fn is_there(&self) -> bool {
+        self.path
+            .symlink_metadata()
+            .is_ok_and(|meta| (meta.dev(), meta.ino()) == self.file)
+    }
+
+    /// Stops listening and removes the socket file.
     pub fn remove(self) {
-        if let Ok(meta) = self.path.symlink_metadata() {
-            if (meta.dev(), meta.ino()) == self.file {
-                let _ = std::fs::remove_file(&self.path);
-            }
+        if self.is_there() {
+            let _ = std::fs::remove_file(&self.path);
         }
     }
 }

@@ -362,6 +362,7 @@ The default client is `mosh-client` (`mosh-client.exe` on Windows) next to the l
     `--install-server` is a new option, which makes the abbreviations `--i` and `--in` of `--init` ambiguous.
 26. The ssh relay for networks that block UDP (section 13.2): `mosh --relay=auto|always|never` and `--relay-server`, `mosh-server relay -p PORT`, the client's path state, and, in the default address discovery, ssh options on the first connection so that the relay can reuse it.
     With `--relay=never` the launcher's ssh command and the client's packets are upstream's.
+27. The launcher accepts only an IP address after `MOSH IP` and as the server's address in `MOSH SSH_CONNECTION`; mosh.pl passes on whatever the host sent. Section 13.2 puts this address into a command line, where a hostile host's text would run on the user's computer.
 
 Anything else that differs from upstream is a bug.
 
@@ -464,11 +465,24 @@ States of a session (`SessionState`), each change being one named method:
 | `Serving(NotYet)` | started, no client has spoken (upstream's 60 s limit applies here only) | `observe_client` |
 | `Serving(Attached)` | a client was heard within 30 s, upstream's limit for its utmp record | `observe_client`, `offer`, `end` |
 | `Serving(Detached)` | the client has been silent for longer | the same |
-| `Serving(Gone)` | the client said that it leaves (`client_left`), or its port was given to a new client; listed as detached | `offer`, `end` |
-| `Replacing(contact, offer)` | an endpoint was handed out and nobody has used it yet; the old client is still served | `take_over`, `withdraw_offer` (60 s), `offer` (a newer one), `end` |
+| `Serving(Gone)` | the client said that it leaves (`client_left`); listed as detached | `offer`, `end` |
+| `Replacing(contact, offer)` | an endpoint was handed out and its client does not have the screen yet; the old client is still served | `take_over`, `withdraw_offer`, `offer` (a newer one), `end` |
 | `Ended` | the program ended or the server was told to stop; not listed, takes no requests | nothing |
 
-- The switch happens when the new client's first state arrives, not at the request. If its UDP is blocked, the old client keeps working.
+States of an offer (`OfferStage`):
+
+| State | Meaning | Leaves by |
+|---|---|---|
+| `Waiting` | its client has not spoken | first words: `show_screen`; 60 s: `withdraw_offer` |
+| `Showing` | its client is sent the screen and has not acknowledged it | the acknowledgement: `take_over`; its shutdown, or 15 s of silence: `withdraw_offer` |
+
+- The new client gets the session when it has acknowledged the screen, not at the request and not with its first packet.
+  Until then it can be closed, or give up because no answer reaches it, and it says so with upstream's shutdown, which means "end the session" for any other client.
+  From a client in `Showing` it means only that this client leaves, so the session and its old client go on untouched.
+  The screen it is sent is a copy (`Complete::preview`), so nothing of the old client's state changes before `take_over`.
+- A shutdown that comes in the same packet as the first acknowledgement counts as leaving too. A stock client that is closed while the screen is on its way sends exactly that. Ours first sends the acknowledgement alone when it ends a session with `Ctrl-^ .`.
+- Our client is told by the launcher that it attaches (`MOSH_ATTACHING`), and if it is ended before the first screen it goes without a shutdown. So a session on an older server survives that as well.
+- A session's first client (no attach) is not an offer: its shutdown ends the session, as upstream.
 - The new client begins at state 0 on both sides: the echo ack and input history are cleared, and the server's state 0 is a blank 1x1 screen, so the first frame always carries the size and a full repaint.
   The bell count and all four clipboard selections with their repeat counts (9.22) are cleared too, or an attach would ring an old bell and overwrite the new device's clipboard with old text.
   What the old client could do (13.3) is forgotten, and the new one says itself what it can do. Text already on the screen keeps its styles; a client that never asked for them ignores those sequences.
@@ -506,7 +520,9 @@ When the session runs over ssh (13.2), the event and its acknowledgement go that
 If UDP fails in the very seconds in which the user leaves, there is no time to start ssh; then the message above is all there is.
 
 The client prints the command that comes back, with the options `mosh` was given (`MOSH_ATTACH_COMMAND`, set by the launcher).
-That command has to work with a fixed `-p PORT`, whose socket the session still holds for the client that left: if a wanted port cannot be bound and the current client is `Gone` or `Detached`, its endpoint is exchanged for an idle one and the port is bound again.
+That command has to work with a fixed `-p PORT`, whose socket the session holds already: if a wanted port cannot be bound and one of the session's own endpoints has it, the new endpoint gets a duplicate of that socket and a key of its own.
+A datagram that arrives there is tried with the key of each endpoint on the port (at most 6), the current one first.
+So the replaced client is still answered with its own key; the sequence counter is one for the whole process, so no nonce is used twice.
 
 Forgotten sessions: a new login shell prints one line on its terminal if sessions without a client are running, where upstream prints its warning about detached sessions, so a stock client shows it too.
 The new session's process asks the others itself after the launcher has its answer, all at once and for at most 200 ms, so nothing waits for it on the network.
@@ -523,7 +539,8 @@ Its endpoint takes no input and shows no newer screen from that moment.
 A client that was asleep is the usual case (a closed laptop), so up to 4 old endpoints stay until their client has heard; they send nothing while it is silent.
 `ClientCapabilities` field 4, reserved for this work, is not needed.
 
-Names: the lowest free number from 1, so there is nothing to choose and little to type.
+Names: the number after the one given out last (file `last` in the directory), from 1 to 9999 and round again, so there is nothing to choose and little to type.
+The lowest free number would be shorter, but then `mosh --kill HOST 2`, typed from memory or from an older `--ls`, could end a new session.
 Without a number, `attach` takes the session that was typed into last.
 
 The socket is `/tmp/mosh-rs-UID/NUMBER`, as tmux does it.
@@ -531,6 +548,7 @@ The socket is `/tmp/mosh-rs-UID/NUMBER`, as tmux does it.
   logind does not delete `XDG_RUNTIME_DIR` under a running session, as was assumed: mosh-server stays in the login's scope and the user stays in state "closing" (systemd 255, 75 s after the last logout).
 - systemd-tmpfiles, which empties `/tmp` by age, skips a socket that is in use, and so its directory.
 - `MOSH_SERVER_SOCKET_DIR` names another directory; it gets the same checks.
+- When a client detaches, and once a minute, the session looks whether its socket is still there. If somebody emptied `/tmp`, it makes a new one, with its old number unless a newer session has that. The number travels with the acknowledgement of the detach, so the client prints the right one; if no socket can be made, the client says that the session cannot be listed.
 - Creating, numbering and removing sockets is done under `flock` on the directory, so a socket that refuses connections there is really dead and is removed (by `ls`, `attach` and new sessions).
 - If the directory is not safe or cannot be made, the session starts as before and says that it cannot be attached to.
 
@@ -557,16 +575,20 @@ Attacks considered:
 - Requests that are garbage, or connections that say nothing: one read, at most 200 ms, then dropped.
 - A nonce used twice: every key is new, and the sequence counter runs on through the process.
 - A program sets a title with control characters: they are removed by the session and again by the launcher, with bidirectional overrides, and the length is bounded.
+- A client that attaches and never shows the screen, by accident or on purpose: it cannot take or end the session (`OfferStage`).
+- A host, or a program in its login files, that sends an endless line: a line read from ssh is at most 64 KiB, longer ones come in pieces.
+- A host that puts a command where its address belongs (`MOSH IP`): only an IP address is accepted, because the launcher puts it into the ProxyCommand of later connections (9.27).
+- Text from the host on stderr in `--ls` is shown as ssh shows it. Filtering it needs a pipe, and ssh asks for the touch of a security key only when its stderr is a terminal.
 - Keys: only on the socket and in the `MOSH CONNECT` line, never in arguments, `ls` or messages.
 
 Limits:
-- With a fixed `-p PORT`, an attach while the current client is attached is refused with the reason; it works once that client has detached or been silent for 30 seconds.
-- The number in the first frame is not taken back if somebody empties `/tmp` later, so a client may then leave a session that cannot be found.
+- A stock client that saw the screen and is then closed ends the session, as it always did.
+- `Ctrl-^ .` in a stock client within the round trip after the first screen leaves instead of ending the session, because its acknowledgement and shutdown are one packet.
+- After somebody emptied `/tmp`, a session is missing in `--ls` for up to a minute, or until its client detaches.
 - `Ctrl-^ d` used to send both keys to the program. In vim, Ctrl-^ followed by `d` needs `Ctrl-^ ^ d`, as `Ctrl-^ .` always did.
 - If the escape key is set to the letter `d` itself, `d` twice types it and there is no detach key.
 - The Windows close event has been compiled but not run.
 - TERM and the locale were given to the program when it started; the new client's are ignored.
-- If somebody empties `/tmp`, sessions already running can no longer be listed.
 
 Tests: `tests/tests/attach.rs`.
 

@@ -197,6 +197,16 @@ impl Select {
         rv
     }
 
+    /// mosh-rs: gives the signals of the last `select` to the next one, for a
+    /// caller that waits before the event loop runs and does not handle them.
+    pub fn keep_signals(&mut self) {
+        for signum in 0..=MAX_SIGNAL_NUMBER as i32 {
+            if self.signal(signum) {
+                self.keep_signal(signum);
+            }
+        }
+    }
+
     /// The poll rate limiter shared by both systems. Returns the timeout to use.
     fn rate_limit(&mut self, mut timeout: i32) -> i32 {
         let verbose = VERBOSE.load(Ordering::Relaxed);
@@ -282,6 +292,12 @@ impl Select {
             assert_eq!(0, libc::sigfillset(&mut sa.sa_mask));
             assert_eq!(0, libc::sigaction(signum, &sa, std::ptr::null_mut()));
         }
+    }
+
+    /// `add_signal` blocked it, so it waits for the next `pselect`.
+    fn keep_signal(&mut self, signum: i32) {
+        // SAFETY: a signal to this thread, whose handler only sets a flag.
+        unsafe { libc::raise(signum) };
     }
 
     /// Timeout unit: milliseconds; negative timeout means wait forever.
@@ -395,6 +411,16 @@ impl Select {
                 );
             }
             self.watches_console = true;
+        }
+    }
+
+    fn keep_signal(&mut self, signum: i32) {
+        match signum {
+            SIGINT => CONSOLE_INTERRUPT.store(true, Ordering::SeqCst),
+            SIGHUP => CONSOLE_CLOSED.store(true, Ordering::SeqCst),
+            // The next `select` finds another size than none.
+            SIGWINCH => self.watched_size = Some(Err(std::io::ErrorKind::Other.into())),
+            _ => {} /* never raised */
         }
     }
 

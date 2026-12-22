@@ -97,6 +97,12 @@ number.  The client prints it when it leaves a session running (mosh-rs
 only).  \fBmosh\fP sets it.
 
 .TP
+.B MOSH_ATTACHING
+If 1, the client joins a session that is running already, and a client
+that is ended before it has shown the session leaves it running (mosh-rs
+only).  \fBmosh \-\-attach\fP sets it.
+
+.TP
 .B MOSH_NOTIFY\fR, \fPMOSH_NOTIFY_COMMAND\fR, \fPMOSH_KEYBOARD
 What \fBmosh \-\-notify\fP, \fB\-\-notify\-command\fP and
 \fB\-\-keyboard\fP set (mosh-rs only); see
