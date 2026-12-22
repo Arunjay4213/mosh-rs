@@ -37,9 +37,9 @@ Install mosh-rs on the computer you type on (details and checksums in [Install](
 | Windows | `winget install Arunjay4213.mosh-rs`, or `scoop bucket add mosh-rs https://github.com/Arunjay4213/scoop-mosh-rs` then `scoop install mosh-rs`, see [winget and Scoop](#winget-and-scoop-windows) |
 | Anywhere with Rust 1.89 or later and a C compiler | `cargo install --locked mosh` |
 
-The server needs a `mosh-server`, from upstream mosh 1.4 or from mosh-rs.
-If a Linux or macOS host has none, mosh-rs offers to install its own for your user.
-Some features need mosh-rs on the host too (see [What needs mosh-rs on the server](#what-needs-mosh-rs-on-the-server)).
+Install mosh-rs on the server too, to get every feature.
+If a Linux or macOS host has no `mosh-server`, mosh-rs offers to install its own for your user.
+A host that already has mosh 1.4 works as it is, without the features listed in [What needs mosh-rs on the server](#what-needs-mosh-rs-on-the-server).
 Then connect as you would with ssh:
 
 ```sh
@@ -103,10 +103,9 @@ The mosh-rs column assumes mosh-rs 0.2 on both ends unless it says otherwise.
 | Bytes sent for continuously scrolling output | baseline | 3-4% more, measured shortly before v0.1.5 (OSC 8 hyperlink support from mosh master, which C++ master sends too) |
 | Track record | 14 years, widely deployed | v0.2, young, no independent security audit |
 
-Stay with mosh 1.4 if it does what you need and you want the version your distribution ships and maintains.
-Try mosh-rs if you want to pick a session up from another computer, if your network blocks UDP, if you connect from Windows, if you miss scrollback, or if you want a single static binary for a host where installing mosh's dependencies is a chore.
-The measurements above come from recorded runs in this repository ([Performance](#performance), [docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
-None of them was made with 0.2.0.
+You can switch one computer at a time: mosh-rs works with the mosh 1.4 clients and servers you already have, and you type the same `mosh user@host`.
+The measurements above come from recorded runs in this repository ([Performance](#performance), [docs/COMPARISON.md](docs/COMPARISON.md), [docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
+The speed comparison was made with 0.2.0; the memory and data figures are from the older versions named in the table.
 
 ### What needs mosh-rs on the server
 
