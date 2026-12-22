@@ -10,7 +10,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from lab import NETS
-from tools import TOOLS
+from tools import TOOLS, add_build
 
 LATE = 30.0  # a key with no answer by then counts as this, and shows as ">30 s"
 
@@ -43,6 +43,8 @@ class Run:
         rows = [json.loads(l) for l in open(f"{folder}/raw.jsonl")]
         self.head = next(r for r in rows if r["what"] == "header")
         self.rows = [r for r in rows if r["what"] != "header"]
+        for b in self.head.get("builds", {}).items():
+            add_build(*b)
         # Results from before the plan was recorded have none.
         self.plan = [tuple(p) for p in self.head.get("plan", [])]
         self.tools = [t for t in TOOLS if any(r["tool"] == t for r in self.rows)]
@@ -87,6 +89,8 @@ def span(v):
 
 def echo_section(run, flood):
     out = []
+    if not any(r["what"] == "echo" and bool(r["flood"]) == flood for r in run.rows):
+        return ["Not measured in this run.", ""]
     for what, key, med in (("Real round trip: until the server's answer to that key is on the screen (ms)", "real", "med_real"),
                            ("What the user sees: until the letter is on the screen, drawn by the server or by local echo (ms)", "see", "med_see")):
         nets = run.nets_of("echo")
@@ -241,8 +245,13 @@ def write(folder):
     out += table(["client + server", "anonymous, idle", f"anonymous, after {h['lines']} lines", "resident, idle",
                   "server daemons, resident (sshd included)", "idle kB/min, sent by client + server"], rows)
 
-    out += ["## Bytes sent while typing (bytes per key, client + server)", ""]
+    out += ["## Sent while typing (client + server)", ""]
     nets = run.nets_of("echo")
+    if any("packets" in r for r in run.rows):
+        rows = [[TOOLS[t].name, *(" + ".join(f"{statistics.median(r['packets'][i] / len(r['keys']) for r in rs):.1f}" for i in (0, 1)) if rs else "-"
+                                  for rs in ([r for r in run.get("echo", t, n) if not r["flood"] and "packets" in r] for n in nets))]
+                for t in run.tools if t != "local"]
+        out += ["Packets per key:", "", *table(["", *(NETS[n]["text"] for n in nets)], rows), "Bytes per key:", ""]
     for flood in (False, True):
         rows = []
         for t in run.tools:

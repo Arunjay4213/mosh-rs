@@ -6,6 +6,7 @@ One command measures mosh-rs, mosh 1.4, OpenSSH, tssh with tsshd (QUIC and KCP),
 tools/compare/run.py --short               # a few minutes, one repeat: does everything work?
 tools/compare/run.py                       # everything, about an hour on 8 CPUs
 tools/compare/run.py --mosh-rs DIR --label "v0.2 at abc1234"   # another build of mosh-rs
+tools/compare/run.py --tools mosh-rs,mosh-rs:old --build old=DIR --jobs echo   # before and after
 tools/compare/run.py --tools mosh,mosh-rs --nets 100ms --jobs speed
 tools/compare/report.py results/NAME       # writes report.md again from the raw samples
 ```
@@ -42,6 +43,7 @@ Raw samples and the report go to `tools/compare/results/`.
 | 100ms | 100 ms | 0 | unlimited |
 | 100ms-5% | 100 ms | 5% | unlimited |
 | 300ms-20% | 300 ms | 20% | unlimited |
+| narrow | 100 ms | 0 | 256 kbit/s with a 64 kB buffer (2 s), heavy output only |
 | slow | 100 ms | 0 | 1 Mbit/s with a 256 kB buffer (2 s) |
 
 ## How each tool is set up

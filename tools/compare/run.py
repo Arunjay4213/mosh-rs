@@ -25,7 +25,7 @@ sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), "inn
 import report
 from lab import HERE, IMAGE, NETS, Lab, sh, sweep
 from lines import text as line_text
-from tools import TOOLS
+from tools import TOOLS, add_build
 
 REPO = os.path.dirname(os.path.dirname(HERE))
 LINES = 5000
@@ -46,14 +46,14 @@ def echo(lab, net, a, flood):
         e = json.loads(line)
         ev[e["ev"]] = e
         if e["ev"] in ("go", "stop"):
-            sent[e["ev"]] = lab.sent()
+            sent[e["ev"]] = (*lab.sent(), *lab.sent("packets"))
     p.wait()
     if "keys" not in ev:
         yield "echo", dict(flood=flood, error=ev.get("error", {}).get("tail") or p.stderr.read()[-500:])
         return
     yield "echo", dict(flood=flood, keys=ev["keys"]["keys"], alive=ev["keys"]["alive"],
                        secs=ev["stop"]["t"] - ev["go"]["t"],
-                       bytes=[b - a_ for a_, b in zip(sent["go"], sent["stop"])])
+                       **{k: [sent["stop"][i] - sent["go"][i] for i in ij] for k, ij in (("bytes", (0, 1)), ("packets", (2, 3)))})
 
 
 def event(lab, net, a, kind):
@@ -189,7 +189,7 @@ JOBS = {
     # and where in its cycle a tool is when the network goes or comes back.
     "connect": ({"clean": 3, "100ms": 3, "slow": 3, "100ms-5%": 5, "300ms-20%": 8}, [connects]),
     "echo": ({"clean": 3, "100ms": 3, "slow": 3, "100ms-5%": 5, "300ms-20%": 6}, [lambda *x: echo(*x, 0)]),
-    "echo-flood": ({"clean": 3, "100ms": 5, "slow": 3, "100ms-5%": 5, "300ms-20%": 5}, [lambda *x: echo(*x, FLOOD)]),
+    "echo-flood": ({"clean": 3, "100ms": 5, "slow": 3, "narrow": 3, "100ms-5%": 5, "300ms-20%": 5}, [lambda *x: echo(*x, FLOOD)]),
     "move": ({"100ms": 5, "300ms-20%": 8}, [lambda *x: event(*x, "move")]),
     "move-watching": ({"100ms": 8}, [lambda *x: event(*x, "move-watching")]),
     "outage": ({"100ms": 8, "300ms-20%": 8}, [lambda *x: event(*x, "outage")]),
@@ -199,6 +199,8 @@ JOBS = {
     "scrollback-move": ({"100ms": 3}, [lambda *x: scrollback(*x, True)]),
     "memory": ({"clean": 3}, [memory]),
 }
+# Not in the full run; `--jobs scrollback --nets narrow` asks for them.
+EXTRA = {"scrollback": {"narrow": 3, "300ms-20%": 3}, "echo": {"narrow": 3}}
 SHORT = {"connect": ("100ms-5%", "slow"), "echo": ("100ms-5%", "slow"), "echo-flood": ("100ms-5%", "slow"),
          "scrollback": ("clean",), "memory": ("clean",)}  # others: 100ms
 
@@ -238,7 +240,9 @@ def main():
     p.add_argument("--mosh-rs", metavar="DIR", help="directory with mosh, mosh-client and mosh-server "
                    "(default: builds this tree's static release)")
     p.add_argument("--label", default="", help="what that build is, for the report")
-    p.add_argument("--tools", default=",".join(TOOLS))
+    p.add_argument("--build", action="append", default=[], metavar="NAME=DIR",
+                   help="another build of mosh-rs, measured at the same time as mosh-rs:NAME")
+    p.add_argument("--tools", help=f"of {','.join(TOOLS)}")
     p.add_argument("--nets", help=f"of {','.join(NETS)}")
     p.add_argument("--jobs", help=f"of {','.join(JOBS)}")
     p.add_argument("--reps", type=int, help="at most this many repeats of anything")
@@ -255,7 +259,10 @@ def main():
     a.outage, a.cap, a.idle_secs = (15, 45, 20) if s else (60, 120, 60)
     nets = a.nets.split(",") if a.nets else list(NETS)
     kinds = a.jobs.split(",") if a.jobs else list(JOBS)
-    keys = a.tools.split(",")
+    builds = {b.split("=", 1)[0]: os.path.abspath(b.split("=", 1)[1]) for b in a.build}
+    for b in builds.items():
+        add_build(*b)
+    keys = a.tools.split(",") if a.tools else list(TOOLS)
 
     if a.mosh_rs:
         a.mosh_rs = os.path.abspath(a.mosh_rs)
@@ -271,7 +278,7 @@ def main():
 
     plan = []  # (job, tool, network, repeats)
     for k in kinds:
-        for n, reps in JOBS[k][0].items():
+        for n, reps in (JOBS[k][0] | (EXTRA.get(k, {}) if a.nets else {})).items():
             if n in nets and (not s or a.nets or n in SHORT.get(k, ("100ms",))):
                 # "local" shows how exact the harness is, under the same load.
                 plan += [(k, t, n, min(reps, a.reps)) for t in keys if t != "local" or k.startswith("echo")]
@@ -279,7 +286,7 @@ def main():
 
     name = a.out or f"{HERE}/results/{time.strftime('%Y-%m-%d-%H%M')}{'-short' if s else ''}"
     os.makedirs(name, exist_ok=True)
-    head = dict(what="header", command=" ".join(sys.argv), label=a.label, short=s, plan=plan, parallel=a.parallel,
+    head = dict(what="header", command=" ".join(sys.argv), label=a.label, short=s, plan=plan, builds=builds, parallel=a.parallel,
                 outage=a.outage, cap=a.cap, keys=a.keys, flood=FLOOD, lines=LINES,
                 commit=sh("git", "-C", REPO, "describe", "--always", "--dirty", "--abbrev=10").strip(),
                 kernel=" ".join(os.uname()[i] for i in (0, 2, 4)), cpus=os.cpu_count(), versions=versions(a), at=time.time())

@@ -23,12 +23,19 @@ LABEL = "mosh-compare"
 LOGIN = ("-w", "/home/bench", "-e", "HOME=/home/bench", "-e", "USER=bench", "-e", "SHELL=/bin/bash",
          "-e", "PATH=/home/bench/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin")
 
+# Fixed neighbours: the bad network is meant to be beyond the first router.
+# With ARP on it, an outage makes the kernel forget the router and ask for it
+# once a second, which adds up to a second to every tool's recovery.
+ROUTER_MAC, OTHER_MAC = "02:00:00:00:00:01", "02:00:00:00:00:02"
+NEIGHBOUR = ("ip", "neigh", "replace")
+
 # One-way settings, applied in each direction.
 NETS = {
     "clean": dict(rtt=0, text="clean (no delay)"),
     "100ms": dict(rtt=100, text="100 ms"),
     "100ms-5%": dict(rtt=100, loss=5, text="100 ms, 5% loss each way"),
     "300ms-20%": dict(rtt=300, loss=20, text="300 ms, 20% loss each way"),
+    "narrow": dict(rtt=100, rate="256kbit", buffer=64_000, text="256 kbit/s, 100 ms, 2 s buffer"),
     "slow": dict(rtt=100, rate="1mbit", buffer=256_000, text="1 Mbit/s, 100 ms, 2 s buffer"),
 }
 
@@ -48,7 +55,7 @@ class Lab:
         self.pid = {}
         try:
             for role in "crs":
-                self.start(role, mosh_rs)
+                self.start(role, tool.build or mosh_rs)
             self.wire()
             self.accounts()
             tool.server(self)
@@ -118,9 +125,11 @@ class Lab:
     def wire(self):
         for dev, role, addr in (("wlan0", "c", "10.1.0"), ("wwan0", "c", "10.2.0"), ("eth0", "s", "10.9.0")):
             r = "r" + dev
-            self.net("r", "ip", "link", "add", r, "type", "veth", "peer", "name", dev, "netns", self.pid[role])
+            self.net("r", "ip", "link", "add", r, "address", ROUTER_MAC, "type", "veth", "peer", "name", dev, "address", OTHER_MAC,
+                     "netns", self.pid[role])
             self.net("r", "ip", "addr", "add", addr + ".1/24", "dev", r)
             self.net("r", "ip", "link", "set", r, "up")
+            self.net("r", *NEIGHBOUR, addr + ".2", "lladdr", OTHER_MAC, "dev", r, "nud", "permanent")
             self.net(role, "ip", "addr", "add", addr + ".2/24", "dev", dev)
             # Real links carry MTU-sized packets: without this one "lost
             # packet" would be a 64 kB segment.
@@ -128,8 +137,10 @@ class Lab:
                 self.net(who, "ethtool", "-K", d, "tso", "off", "gso", "off", "gro", "off", "tx-udp-segmentation", "off", check=False)
         self.net("r", "sysctl", "-qw", "net.ipv4.ip_forward=1")
         self.net("s", "ip", "link", "set", "eth0", "up")
+        self.net("s", *NEIGHBOUR, "10.9.0.1", "lladdr", ROUTER_MAC, "dev", "eth0", "nud", "permanent")
         self.net("s", "ip", "route", "add", "default", "via", "10.9.0.1")
         self.net("c", "ip", "link", "set", "wlan0", "up")
+        self.net("c", *NEIGHBOUR, "10.1.0.1", "lladdr", ROUTER_MAC, "dev", "wlan0", "nud", "permanent")
         self.net("c", "ip", "route", "add", "default", "via", "10.1.0.1")
 
     def impair(self, net, extra_loss=None):
@@ -148,6 +159,7 @@ class Lab:
         self.moved = True
         t = time.monotonic()
         self.net("c", "sh", "-c", "ip link set wlan0 down; ip addr flush dev wlan0; ip link set wwan0 up; "
+                                  f"{' '.join(NEIGHBOUR)} 10.2.0.1 lladdr {ROUTER_MAC} dev wwan0 nud permanent; "
                                   "ip route replace default via 10.2.0.1")
         return t
 
@@ -156,10 +168,10 @@ class Lab:
                      "add rule ip cmp blocked ip protocol udp drop"):
             self.net("r", "nft", rule)
 
-    def sent(self):
-        """Bytes each end has put on the wire so far: (client, server)."""
+    def sent(self, unit="bytes"):
+        """Bytes, or packets, each end has put on the wire so far: (client, server)."""
         def rx(dev):
-            return json.loads(self.net("r", "ip", "-j", "-s", "link", "show", dev))[0]["stats64"]["rx"]["bytes"]
+            return json.loads(self.net("r", "ip", "-j", "-s", "link", "show", dev))[0]["stats64"]["rx"][unit]
         return rx("rwlan0") + rx("rwwan0"), rx("reth0")
 
     # ---- the two machines

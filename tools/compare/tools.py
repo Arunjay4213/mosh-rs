@@ -17,6 +17,7 @@ class Tool:
     killable = None
     why_not = ""
     udp_blocked = {}
+    build = None  # directory of another mosh-rs build
     history = "its output goes to the terminal as it comes"
 
     def server(self, lab):
@@ -134,3 +135,10 @@ TOOLS = {
     "osewa": Osewa,
     "koh": Koh,
 }
+
+
+def add_build(name, folder):
+    """Another build of mosh-rs beside the main one, for before and after."""
+    for key in ("mosh-rs", "mosh-rs-sb"):
+        old = TOOLS[key]
+        TOOLS[f"{key}:{name}"] = type(old.__name__, (old,), dict(name=f"{old.name} [{name}]", build=folder))
