@@ -179,10 +179,11 @@ fn wait(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
-/// The ssh children that run this test's relay.
-fn relay_pids() -> Vec<String> {
+/// The ssh children that run this test's relay: `server` is a path that only
+/// this run of the test has, so no other ssh on the machine matches.
+fn relay_pids(server: &Path) -> Vec<String> {
     let out = Command::new("pgrep")
-        .args(["-f", &format!("^ssh .*relay -p {NETWORK}")])
+        .args(["-f", &format!("^ssh .*{} relay -p", server.display())])
         .output()
         .expect("run pgrep");
     String::from_utf8_lossy(&out.stdout)
@@ -235,33 +236,68 @@ fn session_survives_blocked_udp() {
     /* blocked from the start */
     tmux.wait_for("$");
     tmux.check_session(1);
-    assert_eq!(relay_pids().len(), 1, "the session does not run over ssh");
+    assert_eq!(
+        relay_pids(&server).len(),
+        1,
+        "the session does not run over ssh"
+    );
 
     /* ssh dies */
-    let before = relay_pids();
+    let before = relay_pids(&server);
     Command::new("kill")
         .arg("-9")
         .args(&before)
         .status()
         .unwrap();
     tmux.check_session(2);
-    assert_ne!(relay_pids(), before, "ssh was not started again");
+    assert_ne!(relay_pids(&server), before, "ssh was not started again");
 
     /* UDP comes back: ssh is stopped, and the session goes on without it */
     network.set_loss("0");
-    wait("ssh to be stopped", || relay_pids().is_empty());
+    wait("ssh to be stopped", || relay_pids(&server).is_empty());
     tmux.check_session(3);
 
+    /* no key is lost, doubled or reordered while UDP comes and goes: the
+    remote file is the witness, not the screen */
+    let received = directory.join("received");
+    tmux.run(&[
+        "send-keys",
+        &format!("cat > {}", received.display()),
+        "Enter",
+    ]);
+    let mut typed = String::new();
+    for (i, loss) in ["1", "0", "1", "0", "1", "0"].iter().enumerate() {
+        network.set_loss(loss);
+        /* 2 to 7 s, so that the changes meet different path states */
+        for key in 0..20 * (i + 2) {
+            let key = char::from(b'a' + (key % 26) as u8).to_string();
+            tmux.run(&["send-keys", &key]);
+            typed.push_str(&key);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        tmux.run(&["send-keys", "Enter"]);
+        typed.push('\n');
+    }
+    tmux.run(&["send-keys", "C-d"]);
+    tmux.wait_for("$");
+    tmux.check_session(5);
+    assert_eq!(std::fs::read_to_string(&received).unwrap(), typed);
+
     /* and is blocked again */
+    wait("ssh to be stopped", || relay_pids(&server).is_empty());
     network.set_loss("1");
     tmux.check_session(4);
-    assert_eq!(relay_pids().len(), 1, "the session does not run over ssh");
+    assert_eq!(
+        relay_pids(&server).len(),
+        1,
+        "the session does not run over ssh"
+    );
 
     /* a clean end leaves nothing behind */
     tmux.run(&["send-keys", "exit", "Enter"]);
     tmux.wait_for("EXIT=0");
     wait("ssh and the server to end", || {
-        relay_pids().is_empty() && mosh_tests::udp::listener_pid(SESSION).is_none()
+        relay_pids(&server).is_empty() && mosh_tests::udp::listener_pid(SESSION).is_none()
     });
     let _ = std::fs::remove_dir_all(&directory);
 }
