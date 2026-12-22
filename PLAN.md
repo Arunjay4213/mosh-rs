@@ -351,6 +351,8 @@ Anything else that differs from upstream is a bug.
     - Queries (`?`): upstream forwards `52;c;?` to the host terminal, and so does this port. No other form of query is accepted.
     - vt-check skips the OSC 52 forms upstream ignores (all but `52;c;`), so everything else is still compared.
 
+26. `mosh-server` sets `TERM=xterm-256color` for a client terminal with 256 colors or more. Upstream compares with exactly 256, so a direct-color terminal (`xterm-direct` has 16777216) got plain `xterm` with 8 colors (upstream issue #1333).
+
 ## 10. Phases, agents, gates
 
 Agents run on devbox from the orchestrator session.

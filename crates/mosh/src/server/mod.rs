@@ -688,7 +688,7 @@ fn run_server(
 
             std::env::set_var(
                 "TERM",
-                if colors == 256 {
+                if colors >= 256 {
                     color_term
                 } else {
                     default_term
