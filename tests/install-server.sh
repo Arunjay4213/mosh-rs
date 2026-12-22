@@ -231,22 +231,23 @@ for h in "${hosts[@]}"; do
 done
 
 d=$ip_debian
-### Sessions there (PLAN.md 13.1): found without --server
+### Sessions there (PLAN.md 13.1): found without --server, and so is the
+### relay (13.2), which every one of them needs because of --relay=always
 pane ls-none "$(mosh_cmd release good --ls "two@$d")"
 expect "--ls on a host without a server: clear message, no offer" ls-none 'There is no mosh-server on two@' 'EXIT=255'
 pane attach-none "$(mosh_cmd release good --install-server --attach "two@$d")"
 expect "--attach on a host without a server: clear message, nothing installed" attach-none 'There is no mosh-server on two@' 'EXIT=10'
 hide "--attach on a host without a server: nothing is downloaded" attach-none 'download:'
-pane first "$(mosh_cmd release good --install-server "race@$d" -- sh -c 'echo "PID $$"; exec cat')"
-expect "a session to come back to" first 'PID '
+pane first "$(mosh_cmd release good --install-server --relay=always "race@$d" -- sh -c 'echo "PID $$"; exec cat')"
+expect "a session over ssh, relayed by the server just installed" first 'PID '
 tmux -S "$work/tmux" send-keys -t first C-^ d
 expect "the way back names the installed server" first "To come back: .*--server='~/.local/bin/mosh-server' --attach race@" 'EXIT=0'
 back=$(tmux -S "$work/tmux" capture-pane -p -J -S - -t first | sed -n 's/.*To come back: //p')
 pane ls "$(mosh_cmd release good --ls "race@$d")"
 expect "--ls finds the installed server" ls '^1 *detached' 'EXIT=0'
-for how in "$back" "$(mosh_cmd release good --attach "race@$d")"; do
+for how in "$back" "$(mosh_cmd release good --relay=always --attach "race@$d")"; do
     pane back "export TERM=xterm-256color LANG=C.UTF-8; $how"
-    expect "attach: ${how##*/mosh }" back 'PID '
+    expect "attach over ssh:${how##*LogLevel=ERROR}" back 'PID '
     tmux -S "$work/tmux" send-keys -t back C-^ d
     wait_for back 'EXIT=0' && tmux -S "$work/tmux" kill-session -t back
 done
