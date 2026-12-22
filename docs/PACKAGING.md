@@ -1,7 +1,7 @@
 # Packaging
 
 This file describes how mosh-rs is packaged, how each package is tested, the plan for an apt repository that updates itself, and the Fedora COPR repository that the release workflow submits to.
-The README "Install" section is the user-facing side of the same thing.
+[INSTALL.md](INSTALL.md) is the user-facing side of the same thing.
 
 ## What a release ships
 
@@ -202,7 +202,7 @@ What Arunjay did once, on 2026-12-14:
    ```
 
 4. Re-run the `Fedora COPR` job of the latest release run (or wait for the next tag), and check on the COPR project page that every chroot built.
-   Then announce it in issue #58 and replace the README's COPR sentence in the Fedora section with the `dnf copr enable` commands below.
+   Then announce it in issue #58 and replace the COPR sentence in the Fedora section of INSTALL.md with the `dnf copr enable` commands below.
 
 The COPR API token expires (the API page shows the date).
 After that the job fails at `copr-cli build`; renew the token on the same page and run the `gh secret set` command again.

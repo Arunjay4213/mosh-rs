@@ -79,7 +79,7 @@ They live in `tests/` as cargo integration tests or shell drivers, and `tests/ru
 
 - A change to `crates/terminal` must stay cell-exact against `ref-term` on the corpus and the fuzzer.
 - A change to `crates/network` must stay byte-exact against `ref-crypto` and pass the transport tests through `udp-impair`.
-- A change to the client or server must keep the interop matrix green (README, Compatibility).
+- A change to the client or server must keep the interop matrix green ([docs/TESTING.md](docs/TESTING.md#compatibility)).
 - A test that cannot fail for a real reason is deleted.
 
 ## How changes land

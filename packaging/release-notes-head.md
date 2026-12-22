@@ -14,7 +14,7 @@ mosh-rs is a Rust port of mosh, wire-compatible with mosh 1.4, with a native Win
 | Arch Linux | `yay -S mosh-rs` (community AUR package) |
 | Android (Termux) | `pkg install rust openssh` then `cargo install --locked mosh` |
 
-Each file has a `.sha256` next to it. Full instructions: [README, Install](https://github.com/Arunjay4213/mosh-rs#install).
+Each file has a `.sha256` next to it. Full instructions: [docs/INSTALL.md](https://github.com/Arunjay4213/mosh-rs/blob/main/docs/INSTALL.md).
 
 ## Changes
 
