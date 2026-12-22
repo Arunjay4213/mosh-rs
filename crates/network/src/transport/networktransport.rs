@@ -373,6 +373,16 @@ impl<MyState: State, RemoteState: State> Transport<MyState, RemoteState> {
         self.connection.port()
     }
 
+    /// Local address and port; equal for two servers that share a socket.
+    pub fn local_addr(&self) -> Result<SocketAddr, NetworkError> {
+        self.connection.local_addr()
+    }
+
+    /// mosh-rs: see `Connection::listens_on`.
+    pub fn listens_on(&self, ip: Option<&str>, ports: &str) -> bool {
+        self.connection.listens_on(ip, ports)
+    }
+
     /// The printable session key.
     pub fn get_key(&self) -> String {
         self.connection.get_key()

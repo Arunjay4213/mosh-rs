@@ -39,11 +39,12 @@
 //! old client off. An endpoint is a `Transport` with its own key and, unless
 //! `-p` leaves only one port, its own port.
 
-use mosh_network::{timestamp, Connection, Datagram, Error};
+use mosh_network::{timestamp, Datagram, Error};
 use mosh_platform::control::{ControlSocket, SocketDir};
 use mosh_platform::errln;
 use mosh_platform::select::Select;
 use std::io::{self, Write};
+use std::net::SocketAddr;
 
 use super::ServerConnection;
 use crate::printable;
@@ -212,14 +213,6 @@ fn wait_time(endpoint: &mut ServerConnection) -> i32 {
     } else {
         endpoint.wait_time()
     }
-}
-
-/// Whether `endpoint` is on the port, or in the range, `ports`.
-fn holds_port(endpoint: &ServerConnection, ports: Option<&str>) -> bool {
-    let (mut low, mut high) = (0, 0);
-    let port = endpoint.port().ok().and_then(|p| p.parse::<i32>().ok());
-    ports.is_some_and(|p| Connection::parse_portrange(p, &mut low, &mut high))
-        && port.is_some_and(|p| (low..=high).contains(&p))
 }
 
 impl Session {
@@ -498,14 +491,14 @@ impl Session {
             .fold(state.min(check), i32::min)
     }
 
-    /// Reads a datagram from the current client's port, which `select` found
+    /// Reads a datagram from the current client's socket, which `select` found
     /// readable; returns whether it was from that client. If `-p` leaves only
-    /// one port, the other endpoints are on it too.
+    /// one port, other endpoints share the socket.
     pub fn receive(&mut self, current: &mut ServerConnection) -> Result<bool, Error> {
-        let port = current.port()?;
+        let here = current.local_addr()?;
         let mut others = self
             .endpoints()
-            .filter(|e| e.port().is_ok_and(|p| p == port))
+            .filter(|e| e.local_addr().is_ok_and(|a| a == here))
             .peekable();
         if others.peek().is_none() {
             return current.recv().map(|()| true);
@@ -523,27 +516,33 @@ impl Session {
         }
     }
 
-    /// Reads what arrived on the ports that are not the current client's.
+    /// Reads what arrived on the sockets that are not the current client's.
+    /// The address says which endpoints share one: two addresses of this host
+    /// can have the same port number.
     fn receive_others(&mut self, sel: &Select, current: Option<&ServerConnection>) {
-        let mut done: Vec<String> = current.and_then(|c| c.port().ok()).into_iter().collect();
+        let mut done: Vec<SocketAddr> = current
+            .and_then(|c| c.local_addr().ok())
+            .into_iter()
+            .collect();
         let mut endpoints: Vec<&mut ServerConnection> = self.endpoints().collect();
         for i in 0..endpoints.len() {
-            if !endpoints[i].fds().iter().any(|&fd| sel.read(fd)) {
+            let Ok(here) = endpoints[i].local_addr() else {
                 continue;
-            }
-            let port = endpoints[i].port().unwrap_or_default();
-            if done.contains(&port) {
+            };
+            if done.contains(&here) || !endpoints[i].fds().iter().any(|&fd| sel.read(fd)) {
                 continue;
             }
             match endpoints[i].read_datagram() {
                 Ok(datagram) => {
-                    let here = |e: &&mut &mut ServerConnection| e.port().is_ok_and(|p| p == port);
-                    let there = endpoints.iter_mut().filter(here).map(|e| &mut **e);
+                    let there = endpoints
+                        .iter_mut()
+                        .map(|e| &mut **e)
+                        .filter(|e| e.local_addr().is_ok_and(|a| a == here));
                     deliver(&datagram, there);
                 }
                 Err(e) => errln!("{e}"),
             }
-            done.push(port);
+            done.push(here);
         }
     }
 
@@ -575,7 +574,14 @@ impl Session {
                 }
             }
             OfferNews::Expired => {
-                self.withdraw_offer();
+                let spoke = matches!(
+                    &self.state,
+                    SessionState::Replacing(_, offer) if matches!(offer.stage, OfferStage::Showing)
+                );
+                if let Some(endpoint) = self.withdraw_offer().filter(|_| spoke) {
+                    // It may have the screen and take it for the session.
+                    self.replace(endpoint);
+                }
             }
         }
         match &mut self.state {
@@ -680,10 +686,15 @@ impl Session {
         };
         make(ip, ports).or_else(|e: String| {
             // With a fixed `-p PORT` the port is this session's already.
-            let holder = std::iter::once(current)
-                .chain(self.endpoints().map(|e| &*e))
-                .find(|e| holds_port(e, ports))
-                .ok_or(e)?;
+            let mut own = std::iter::once(current).chain(self.endpoints().map(|e| &*e));
+            let holder = ports.and_then(|p| own.find(|e| e.listens_on(ip, p)));
+            let Some(holder) = holder else {
+                return Err(match ip {
+                    Some(_) => e,
+                    // The session may have it on one address.
+                    None => format!("{e} (without an address, the port must be free on all)"),
+                });
+            };
             let mut endpoint = ServerConnection::new_server_on_port_of(
                 holder,
                 &Complete::new(1, 1),

@@ -1133,3 +1133,112 @@ fn a_signal_at_the_start_is_not_lost() {
     assert!(client("") < Duration::from_secs(12));
     assert!(client("1") < Duration::from_secs(2));
 }
+
+/// A server has several addresses, and a session goes from one to another
+/// (home network, VPN) with the port number the same or not: the sockets are
+/// then different ones, and each has to be read.
+#[test]
+fn attach_through_another_address() {
+    let Some(_) = mosh_tests::upstream::require() else {
+        return;
+    };
+    let mut hosts = vec!["127.0.0.2", "127.0.0.1", "127.0.0.2"];
+    if std::net::UdpSocket::bind("[::1]:0").is_ok() {
+        hosts.insert(1, "::1");
+    }
+    for ports in ["62084", "62085:62088"] {
+        let host = Host::new("addresses", 62084);
+        let mosh = |rest: &str| {
+            let mosh = release_dir().join("mosh");
+            let ssh = "ssh -oStrictHostKeyChecking=no -oUserKnownHostsFile=/dev/null \
+                       -oLogLevel=ERROR";
+            Pane::new(
+                (100, 24),
+                &format!(
+                    "{} --ssh='{ssh}' --server='{}' -p {ports} {rest}",
+                    mosh.display(),
+                    host.server()
+                ),
+            )
+        };
+        let mut current = mosh("--relay=never 127.0.0.1 -- sh -c 'echo ready; exec cat'");
+        current.wait_line("ready");
+
+        // An offer on the other address that hears something it cannot use.
+        let offer = host.run(&format!("attach 1 -i 127.0.0.2 -p {ports}"));
+        let port = offer
+            .split("MOSH CONNECT ")
+            .nth(1)
+            .and_then(|l| l.split(' ').next()?.parse::<u16>().ok())
+            .unwrap_or_else(|| panic!("no port: {offer}"));
+        let stray = std::net::UdpSocket::bind("127.0.0.1:0").expect("bind");
+        stray
+            .send_to(&[0; 64], ("127.0.0.2", port))
+            .expect("send a stray datagram");
+        std::thread::sleep(Duration::from_millis(300));
+        let pid = host.server_pid(1);
+        let before = cpu_ticks(pid);
+        std::thread::sleep(Duration::from_secs(2));
+        let ticks = cpu_ticks(pid) - before;
+        assert!(ticks < 20, "{ports}: {ticks} ticks of CPU in 2 s");
+
+        for (i, to) in hosts.iter().enumerate() {
+            // ssh must find the socket of this address too
+            let relay = if i % 2 == 0 { "never" } else { "always" };
+            let next = mosh(&format!("--relay={relay} --attach {to}"));
+            next.wait_line("ready");
+            let end = current.wait_exit();
+            assert!(end.contains("now open in another terminal"), "{to}: {end}");
+            let text = format!("through {i}");
+            next.keys(&[&text, "Enter"]);
+            next.wait("the echo", |s| s.matches(&text).count() == 2);
+            current = next;
+        }
+        current.keys(&["C-d"]);
+        current.wait_exit();
+    }
+}
+
+/// The processor time a process has used, in hundredths of a second.
+fn cpu_ticks(pid: i32) -> u64 {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).expect("stat");
+    let fields: Vec<&str> = stat.rsplit(')').next().unwrap().split(' ').collect();
+    // utime and stime, counted from the state, which follows the name
+    fields[12].parse::<u64>().unwrap() + fields[13].parse::<u64>().unwrap()
+}
+
+/// A new client that falls silent before the server knows that it has the
+/// screen does not get the session, and is told so when it speaks again.
+#[test]
+fn a_new_client_that_was_silent_is_told() {
+    let Some(_) = mosh_tests::upstream::require() else {
+        return;
+    };
+    let host = Host::new("silent", 62089);
+    let first = host.start(Peer::Ours, (100, 24), "sh -c 'echo ready; exec cat'");
+    first.wait_line("ready");
+    let network = Network::new(&host, 62055);
+    network.set("delay 2000");
+    let silent = Pane::new(
+        (100, 24),
+        &format!(
+            "{}/mosh --relay=never --server={} -p 62055 --attach localhost",
+            release_dir().display(),
+            network.server.display()
+        ),
+    );
+    silent.wait_client();
+    // Now the screen is on its way to the client. Nothing after it arrives.
+    std::thread::sleep(Duration::from_secs(3));
+    network.set("loss 1");
+    silent.wait_line("ready");
+    host.wait_ls("the end of the attach", |s| s.contains(" attached "));
+    network.set("delay 0");
+    network.set("loss 0");
+    let end = silent.wait_exit();
+    assert!(end.contains("now open in another terminal"), "{end}");
+    first.keys(&["still here", "Enter"]);
+    first.wait("the echo", |s| s.matches("still here").count() == 2);
+    first.keys(&["C-d"]);
+    first.wait_exit();
+}

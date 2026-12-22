@@ -154,7 +154,12 @@ fn from_client(session: &UdpSocket, to_client: &Outbox, heard: &Mutex<Instant>) 
 /// session only.
 fn connect_to_session(port: u16) -> io::Result<Option<UdpSocket>> {
     let mut failure = None;
-    for address in session_addresses(port)? {
+    let ssh = ssh_address();
+    let mut addresses = session_addresses(port, ssh)?;
+    /* sessions, or a session and the client it had before, can have the same
+    port on different addresses; the client uses one address for all */
+    addresses.sort_by_key(|a| Some(*a) != ssh);
+    for address in addresses {
         let any: IpAddr = if address.is_ipv4() {
             Ipv4Addr::UNSPECIFIED.into()
         } else {
@@ -168,6 +173,13 @@ fn connect_to_session(port: u16) -> io::Result<Option<UdpSocket>> {
         }
     }
     failure.map_or(Ok(None), Err)
+}
+
+/// This host's address that ssh came in on.
+fn ssh_address() -> Option<IpAddr> {
+    let connection = std::env::var("SSH_CONNECTION").ok()?;
+    let address = connection.split_ascii_whitespace().nth(2)?;
+    Some(address.parse::<IpAddr>().ok()?.to_canonical())
 }
 
 /// Where a datagram for a socket bound to `bound` can be sent on this host.
@@ -186,7 +198,7 @@ fn reachable(bound: IpAddr) -> Vec<IpAddr> {
 /// The addresses to reach the session on `port`: from the kernel's table of
 /// UDP sockets, those of this user that a mosh process holds.
 #[cfg(target_os = "linux")]
-fn session_addresses(port: u16) -> io::Result<Vec<IpAddr>> {
+fn session_addresses(port: u16, _ssh: Option<IpAddr>) -> io::Result<Vec<IpAddr>> {
     use std::os::unix::fs::MetadataExt;
     let uid = std::fs::metadata("/proc/self")?.uid();
     let mut addresses = Vec::new();
@@ -263,11 +275,7 @@ fn held_by_mosh(inode: u64) -> bool {
 /// sockets: the address ssh came in on (`mosh-server new -s` binds it) and
 /// loopback, where the port is taken. The owner cannot be checked.
 #[cfg(not(target_os = "linux"))]
-fn session_addresses(port: u16) -> io::Result<Vec<IpAddr>> {
-    let ssh = std::env::var("SSH_CONNECTION")
-        .ok()
-        .and_then(|c| c.split_ascii_whitespace().nth(2)?.parse::<IpAddr>().ok())
-        .map(|a| a.to_canonical());
+fn session_addresses(port: u16, ssh: Option<IpAddr>) -> io::Result<Vec<IpAddr>> {
     let loopback = [Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into()];
     Ok(ssh
         .into_iter()

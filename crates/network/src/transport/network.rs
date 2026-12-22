@@ -748,13 +748,31 @@ impl Connection {
 
     /// Local port of the newest socket, as a decimal string.
     pub fn port(&self) -> Result<String, NetworkError> {
-        match self.sock().local_addr() {
-            Ok(a) => Ok(a.port().to_string()),
-            Err(e) => Err(NetworkError::new(
-                "getsockname",
-                e.raw_os_error().unwrap_or(0),
-            )),
-        }
+        Ok(self.local_addr()?.port().to_string())
+    }
+
+    /// Address and port of the newest socket. Two server connections have the
+    /// same one only if they share a socket (`new_server_on_port_of`): the
+    /// system does not bind two sockets to one address and port.
+    pub fn local_addr(&self) -> Result<SocketAddr, NetworkError> {
+        self.sock()
+            .local_addr()
+            .map_err(|e| NetworkError::new("getsockname", e.raw_os_error().unwrap_or(0)))
+    }
+
+    /// mosh-rs (PLAN.md 13.1): whether datagrams to the address `ip` (`None`:
+    /// to every address of this host) and a port in `ports` arrive here.
+    pub fn listens_on(&self, ip: Option<&str>, ports: &str) -> bool {
+        let (mut low, mut high) = (0, 0);
+        let (Ok(here), Ok(mut wanted)) = (self.local_addr(), sys::resolve(ip, "0", true)) else {
+            return false;
+        };
+        wanted.set_port(here.port());
+        /* the IPv6 wildcard socket takes IPv4 too */
+        let everywhere = here.ip().is_unspecified() && (here.is_ipv6() || wanted.is_ipv4());
+        Connection::parse_portrange(ports, &mut low, &mut high)
+            && (low..=high).contains(&i32::from(here.port()))
+            && (here == wanted || everywhere)
     }
 
     /// The printable session key.
