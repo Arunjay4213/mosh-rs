@@ -62,20 +62,40 @@ static GOT_SIGNAL: [AtomicBool; MAX_SIGNAL_NUMBER + 1] =
 #[cfg(windows)]
 static CONSOLE_INTERRUPT: AtomicBool = AtomicBool::new(false);
 
-/// Windows console control handler installed by `add_signal(SIGINT)`.
-/// Ctrl+Break cannot be turned off with the input mode (only Ctrl+C can),
-/// and the default handler ends the process without running any `Drop`, so
-/// the console would stay raw. Like a SIGINT on unix, the event is turned
+/// Set when the console's window is closed, or the user logs off or shuts
+/// down; becomes `GOT_SIGNAL[SIGHUP]` the same way.
+#[cfg(windows)]
+static CONSOLE_CLOSED: AtomicBool = AtomicBool::new(false);
+
+/// Windows console control handler installed by `add_signal` for SIGINT and
+/// SIGHUP. Ctrl+Break cannot be turned off with the input mode (only Ctrl+C
+/// can), and the default handler ends the process without running any `Drop`,
+/// so the console would stay raw. Like a SIGINT on unix, the event is turned
 /// into the client's clean shutdown, which restores the console on its way
-/// out. Other events (close, logoff, shutdown) go to the default handler.
+/// out.
+///
+/// Close, logoff and shutdown are Windows' SIGHUP. Windows ends the process
+/// as soon as this function returns, and about 5 seconds after the event in
+/// any case, so it never returns: the main thread, which wakes up within
+/// 50 ms, exits the process when it has left the session.
 #[cfg(windows)]
 unsafe extern "system" fn console_ctrl_handler(ctrl_type: u32) -> windows_sys::core::BOOL {
-    use windows_sys::Win32::System::Console::{CTRL_BREAK_EVENT, CTRL_C_EVENT};
-    if ctrl_type == CTRL_BREAK_EVENT || ctrl_type == CTRL_C_EVENT {
-        CONSOLE_INTERRUPT.store(true, Ordering::SeqCst);
-        return 1;
+    use windows_sys::Win32::System::Console::{
+        CTRL_BREAK_EVENT, CTRL_CLOSE_EVENT, CTRL_C_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT,
+    };
+    match ctrl_type {
+        CTRL_BREAK_EVENT | CTRL_C_EVENT => {
+            CONSOLE_INTERRUPT.store(true, Ordering::SeqCst);
+            1
+        }
+        CTRL_CLOSE_EVENT | CTRL_LOGOFF_EVENT | CTRL_SHUTDOWN_EVENT => {
+            CONSOLE_CLOSED.store(true, Ordering::SeqCst);
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(60));
+            }
+        }
+        _ => 0,
     }
-    0
 }
 static VERBOSE: AtomicU32 = AtomicU32::new(0);
 
@@ -83,9 +103,9 @@ static VERBOSE: AtomicU32 = AtomicU32::new(0);
 pub use libc::{SIGCONT, SIGHUP, SIGINT, SIGPIPE, SIGTERM, SIGUSR1, SIGWINCH};
 
 /// Windows has no such signals. The numbers exist so the event loop reads
-/// the same on both systems; only SIGWINCH (by polling the console size)
-/// and SIGINT (Ctrl+Break, through the console control handler) are ever
-/// raised. Ctrl-C arrives as byte 0x03, as on a raw unix tty.
+/// the same on both systems; only SIGWINCH (by polling the console size),
+/// SIGINT (Ctrl+Break) and SIGHUP (the window is closed; both through the
+/// console control handler) are ever raised. Ctrl-C arrives as byte 0x03, as on a raw unix tty.
 #[cfg(windows)]
 mod winsig {
     /// Hangup.
@@ -145,7 +165,7 @@ pub struct Select {
     #[cfg(windows)]
     watched_size: Option<std::io::Result<(u16, u16)>>,
     #[cfg(windows)]
-    watched_interrupt: bool,
+    watches_console: bool,
 
     consecutive_polls: u32,
 }
@@ -340,7 +360,7 @@ impl Select {
             all_fds: Vec::new(),
             read_fds: Vec::new(),
             watched_size: None,
-            watched_interrupt: false,
+            watches_console: false,
             consecutive_polls: 0,
         }
     }
@@ -357,23 +377,24 @@ impl Select {
         self.all_fds.clear();
     }
 
-    /// Only SIGWINCH has an effect: from now on `select()` compares the
-    /// console size on every call and raises SIGWINCH when it changed.
+    /// SIGWINCH: from now on `select()` compares the console size on every
+    /// call and raises SIGWINCH when it changed. SIGINT and SIGHUP: console
+    /// events are turned into them. Others have no effect.
     pub fn add_signal(&mut self, signum: i32) {
         signal_index(signum);
         if signum == SIGWINCH && self.watched_size.is_none() {
             self.watched_size = Some(crate::tty::window_size());
         }
-        if signum == SIGINT && !self.watched_interrupt {
+        if (signum == SIGINT || signum == SIGHUP) && !self.watches_console {
             // SAFETY: registers a handler with the documented signature; it
-            // only stores to an atomic.
+            // only stores to atomics and sleeps.
             unsafe {
                 windows_sys::Win32::System::Console::SetConsoleCtrlHandler(
                     Some(console_ctrl_handler),
                     1,
                 );
             }
-            self.watched_interrupt = true;
+            self.watches_console = true;
         }
     }
 
@@ -389,7 +410,7 @@ impl Select {
         clear_got_signal();
 
         let mut timeout = self.rate_limit(timeout);
-        if (self.watched_size.is_some() || self.watched_interrupt) && !(0..=50).contains(&timeout) {
+        if (self.watched_size.is_some() || self.watches_console) && !(0..=50).contains(&timeout) {
             timeout = 50;
         }
 
@@ -428,8 +449,11 @@ impl Select {
                 .collect();
         }
 
-        if self.watched_interrupt && CONSOLE_INTERRUPT.swap(false, Ordering::SeqCst) {
+        if self.watches_console && CONSOLE_INTERRUPT.swap(false, Ordering::SeqCst) {
             GOT_SIGNAL[SIGINT as usize].store(true, Ordering::SeqCst);
+        }
+        if self.watches_console && CONSOLE_CLOSED.swap(false, Ordering::SeqCst) {
+            GOT_SIGNAL[SIGHUP as usize].store(true, Ordering::SeqCst);
         }
         if let Some(old) = &self.watched_size {
             let now = crate::tty::window_size();

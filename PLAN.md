@@ -334,7 +334,10 @@ The default client is `mosh-client` (`mosh-client.exe` on Windows) next to the l
     utmp: Android keeps no utmp records and bionic before API 26 has no `getutxent`, so there is no detached-session warning and no utempter helper is run (item 2 is Linux only).
     The motd paths are not changed: Termux patches upstream's `/run/motd.dynamic` and `/var/run/motd.dynamic` to `$PREFIX/run/...`, but nothing on Termux writes those files, so neither build prints them.
 
-22. A running session can be listed and attached to from another client (section 13.1, mosh-rs only): `mosh-server ls` and `mosh-server attach`, `mosh --ls` and `mosh --attach`, a per-user control socket, and `HostBuffers::Instruction` field 13, which only a client that was replaced ever receives.
+22. A running session can be listed and attached to from another client (section 13.1, mosh-rs only): `mosh-server ls`, `attach` and `kill`, `mosh --ls`, `--attach` and `--kill`, and a per-user control socket.
+    The first frame tells the client the session's number (`HostBuffers::Instruction` field 13, ignored by a stock client).
+    A client that got one leaves the session running when its window is closed, on SIGTERM and on `Ctrl-^ d` (`ClientBuffers::Instruction` field 5), where upstream ends it; without one it behaves as upstream.
+    A client whose window is closed waits for the server's answer, where upstream exits at the SIGCONT that follows the SIGHUP.
     `--ls` makes the abbreviation `--l` of `--local` ambiguous.
 
 Anything else that differs from upstream is a bug.
@@ -417,8 +420,9 @@ X forwarding, port forwarding, SOCKS (mosh never had them), IPv6 beyond what the
 
 ### 13.1 Attaching to a running session
 
-`mosh --ls HOST` lists the user's sessions on HOST, and `mosh --attach HOST [SESSION]` moves one of them to this terminal.
-The code is `crates/mosh/src/server/session.rs` (inside the session), `crates/mosh/src/server/attach.rs` (the two commands on the host), `crates/mosh/src/launcher/sessions.rs` and `crates/platform/src/control.rs`.
+`mosh --ls HOST` lists the user's sessions on HOST, `mosh --attach HOST [SESSION]` moves one of them to this terminal, and `mosh --kill HOST SESSION` ends one.
+Closing the window or `Ctrl-^ d` leaves a session running.
+The code is `crates/mosh/src/server/session.rs` (inside the session), `crates/mosh/src/server/attach.rs` (the commands on the host), `crates/mosh/src/client/stmclient/leave.rs` (how a client leaves), `crates/mosh/src/launcher/sessions.rs` and `crates/platform/src/control.rs`.
 
 Why it needs no protocol change: a client knows only an address, a port and a key, all from the `MOSH CONNECT` line.
 `mosh-server attach`, run over ssh, asks the session process for a new endpoint (a new socket, a new random key, a `Transport` that starts at state 0) and prints that line.
@@ -428,7 +432,7 @@ This was tried first with a throwaway patch and the apt client on a vim session:
 Syntax: options, not `mosh ls HOST`.
 In mosh's grammar the first word is the host and the rest is a command, so `mosh ls top` already means "run top on the host called ls", and no test on the words can tell the two apart.
 After `--attach`, the word after the host is the session.
-The launcher sends `mosh-server ls --width N`, because a server without `ls` would take a lone `ls` as an address to bind and start a session; with two more arguments it prints its usage and exits.
+The launcher sends `mosh-server ls --width N` and `mosh-server kill --session N`, because a server without these commands would take a lone `ls` as an address to bind, or `kill 2` as an address and a port, and start a session; with three arguments it prints its usage and exits.
 
 States of a session (`SessionState`), each change being one named method:
 
@@ -437,6 +441,7 @@ States of a session (`SessionState`), each change being one named method:
 | `Serving(NotYet)` | started, no client has spoken (upstream's 60 s limit applies here only) | `observe_client` |
 | `Serving(Attached)` | a client was heard within 30 s, upstream's limit for its utmp record | `observe_client`, `offer`, `end` |
 | `Serving(Detached)` | the client has been silent for longer | the same |
+| `Serving(Gone)` | the client said that it leaves (`client_left`), or its port was given to a new client; listed as detached | `offer`, `end` |
 | `Replacing(contact, offer)` | an endpoint was handed out and nobody has used it yet; the old client is still served | `take_over`, `withdraw_offer` (60 s), `offer` (a newer one), `end` |
 | `Ended` | the program ended or the server was told to stop; not listed, takes no requests | nothing |
 
@@ -444,6 +449,46 @@ States of a session (`SessionState`), each change being one named method:
 - The new client begins at state 0 on both sides: the echo ack and input history are cleared, and the server's state 0 is a blank 1x1 screen, so the first frame always carries the size and a full repaint.
   The bell count and the clipboard are cleared too, or an attach would ring an old bell and overwrite the new device's clipboard with old text.
 - Two attaches at once: the newer request wins, and the client of the older one is told so.
+
+#### Leaving
+
+Upstream ends the session when the client's window closes, which was right while nobody could come back.
+Now it is wrong: closing a window by mistake, or shutting the laptop down, would lose the work.
+But on a server without attach, leaving the session would strand it for good.
+So the client has to know which server it has: the first frame carries `SessionInfo { id }` (field 13), and a client without an id, because the server is another one or because no frame has come yet, behaves as upstream.
+
+| What happens | Session with an id | Without |
+|---|---|---|
+| window closed (SIGHUP, end of input, SIGPIPE; Windows: close, logoff, shutdown) | goes on | ends |
+| SIGTERM | goes on | ends |
+| `Ctrl-^ d` | goes on | nothing; a notice says so |
+| SIGINT (Ctrl+Break on Windows), `Ctrl-^ .` | ends | ends |
+
+- SIGTERM is what a computer sends to every process when it shuts down, so nobody has decided anything about the session. If somebody did want it to end, `mosh --kill` is there; the other mistake cannot be undone.
+- SIGINT reaches a client only on purpose (its terminal is in raw mode, so Ctrl-C goes to the program), and on Windows it is a key the user presses. It keeps upstream's meaning.
+- A stock client has no such choice: closing it ends the session, also on our server.
+
+States of the client (`ClientState`): `Running`, then `Ending` (upstream's shutdown, `end`) or `Detaching` (`detach`), and from there `Detached` (`detach_wait`).
+Detaching appends one last event, `ClientBuffers::Instruction` field 5 (`Detach`), to the input.
+Input is numbered and acknowledged, so when this event is acknowledged the server has everything the user typed.
+The client waits for that at most 3 seconds, less than the 5 that Windows allows, and then goes; if there was no answer it says that the last input may be missing.
+The server takes the event as the end of that client (`Gone`): it is listed as detached at once, and nobody waits for it when the session ends.
+
+When a window closes the kernel sends SIGHUP and then SIGCONT.
+Upstream takes the SIGCONT for a return from Ctrl-Z, fails to set up the terminal and exits before the server has answered.
+Here a terminal that cannot be set up counts as closed.
+
+The client prints the command that comes back, with the options `mosh` was given (`MOSH_ATTACH_COMMAND`, set by the launcher).
+That command has to work with a fixed `-p PORT`, whose socket the session still holds for the client that left: if a wanted port cannot be bound and the current client is `Gone` or `Detached`, its endpoint is exchanged for an idle one and the port is bound again.
+
+Forgotten sessions: a new login shell prints one line on its terminal if sessions without a client are running, where upstream prints its warning about detached sessions, so a stock client shows it too.
+The new session's process asks the others itself after the launcher has its answer, all at once and for at most 200 ms, so nothing waits for it on the network.
+Upstream's warning still names sessions of other servers; the ones counted here are left out of it.
+HOST is written literally, because the server does not know what the user calls it.
+`mosh --kill` ends a session, and asks first if a client is attached.
+The session itself decides whether it is (`end detached`, then `end any`), so a client that attaches in between is not cut off without the question.
+
+#### The old client, names and sockets
 
 The old client gets a last state with `SessionInfo { opened_elsewhere }` (`HostBuffers::Instruction` field 13) and upstream's shutdown.
 Ours prints why it ended; a stock one ignores the field and prints `[mosh is exiting.]`.
@@ -462,7 +507,7 @@ The socket is `/tmp/mosh-rs-UID/NUMBER`, as tmux does it.
 - Creating, numbering and removing sockets is done under `flock` on the directory, so a socket that refuses connections there is really dead and is removed (by `ls`, `attach` and new sessions).
 - If the directory is not safe or cannot be made, the session starts as before and says that it cannot be attached to.
 
-The request is one line, `list` or `attach ADDRESS PORTS` (`-` for none), and the answer is `ok` or `error TEXT` with one `name=value` per line; unknown names are ignored, because a session may be older than the command that asks.
+The request is one line, `list`, `attach ADDRESS PORTS` (`-` for none) or `end detached|any`, and the answer is `ok` or `error TEXT` with one `name=value` per line; unknown names are ignored, because a session may be older than the command that asks.
 The session reads a request once and waits at most 200 ms for it, so nobody can hold it up.
 
 History: a session that has had a `--scrollback` client keeps the last 1 MiB of delivered lines (within `--scrollback N`).
@@ -471,7 +516,7 @@ Without such a client nothing is kept, because capturing changes the alternate s
 
 How long a detached session lives: until its program ends, as upstream, because ending it would lose the work this feature is meant to save.
 `MOSH_SERVER_NETWORK_TMOUT`, `MOSH_SERVER_SIGNAL_TMOUT` and SIGUSR1 count from the last client, whichever it was.
-A client that quits (`Ctrl-^ .`) or is closed (SIGHUP) still ends the session, as upstream.
+There is no automatic end: the line at login and `mosh --kill` are the answer to forgotten sessions.
 With logind's `KillUserProcesses=yes` every session dies at logout, attached or not; upstream has the same problem.
 It is off in Ubuntu 24.04 but on in systemd's own defaults.
 The answer is lingering plus a scope of its own: `loginctl enable-linger`, then `mosh --server='systemd-run --user --scope -q mosh-server' HOST`; the scope alone is not enough.
@@ -488,7 +533,11 @@ Attacks considered:
 - Keys: only on the socket and in the `MOSH CONNECT` line, never in arguments, `ls` or messages.
 
 Limits:
-- An attach needs a UDP port other than the one the current client uses, so a fixed `-p PORT` needs a range of two or more.
+- With a fixed `-p PORT`, an attach while the current client is attached is refused with the reason; it works once that client has detached or been silent for 30 seconds.
+- The number in the first frame is not taken back if somebody empties `/tmp` later, so a client may then leave a session that cannot be found.
+- `Ctrl-^ d` used to send both keys to the program. In vim, Ctrl-^ followed by `d` needs `Ctrl-^ ^ d`, as `Ctrl-^ .` always did.
+- If the escape key is set to the letter `d` itself, `d` twice types it and there is no detach key.
+- The Windows close event has been compiled but not run.
 - TERM and the locale were given to the program when it started; the new client's are ignored.
 - If somebody empties `/tmp`, sessions already running can no longer be listed.
 

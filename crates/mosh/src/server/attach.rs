@@ -30,16 +30,17 @@
 //
 // Ported from: (new; no upstream equivalent, PLAN.md section 13.1)
 
-//! `mosh-server ls` and `mosh-server attach [SESSION]`: short-lived commands,
-//! normally run over ssh, that ask the user's running sessions through their
-//! control sockets (PLAN.md 13.1).
+//! `mosh-server ls`, `mosh-server attach [SESSION]` and `mosh-server kill
+//! SESSION`: short-lived commands, normally run over ssh, that ask the user's
+//! running sessions through their control sockets (PLAN.md 13.1).
 
 use mosh_network::Connection;
-use mosh_platform::control::{parse_session, read_answer, Probe, SocketDir};
+use mosh_platform::control::{parse_session, read_answer, Probe, SocketDir, ANSWER_WAIT};
 use mosh_platform::{errln, outln, outp};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io;
+use std::time::{Duration, Instant};
 
 use super::{get_ssh_ip, getopt, sys, STDIN_FILENO};
 use crate::printable;
@@ -83,20 +84,27 @@ impl Answer {
 }
 
 /// Every session of this user; `None` for one that does not answer (its
-/// process is stopped, for example).
-fn sessions() -> io::Result<Vec<(u32, Option<Answer>)>> {
+/// process is stopped, for example). All are asked at once, so `wait` is for
+/// all of them together.
+fn sessions(wait: Duration) -> io::Result<Vec<(u32, Option<Answer>)>> {
+    let deadline = Instant::now() + wait;
     let Some(dir) = SocketDir::open(false)? else {
         return Ok(Vec::new());
     };
     let mut found = Vec::new();
-    for (id, probe) in dir.sessions("list")? {
+    for (id, probe) in dir.sessions("list", wait)? {
         match probe {
-            Probe::Live(stream) => match read_answer(stream) {
-                // One that ended meanwhile answers nothing.
-                Ok(text) if text.is_empty() => {}
-                Ok(text) => found.push((id, Answer::parse(&text).ok())),
-                Err(_) => found.push((id, None)),
-            },
+            Probe::Live(stream) => {
+                // Not zero, which would mean no limit.
+                let left = deadline.saturating_duration_since(Instant::now());
+                stream.set_read_timeout(Some(left.max(Duration::from_millis(1))))?;
+                match read_answer(stream) {
+                    // One that ended meanwhile answers nothing.
+                    Ok(text) if text.is_empty() => {}
+                    Ok(text) => found.push((id, Answer::parse(&text).ok())),
+                    Err(_) => found.push((id, None)),
+                }
+            }
             Probe::Busy => found.push((id, None)),
             Probe::Dead => {}
         }
@@ -143,7 +151,7 @@ pub fn ls(args: &[OsString]) -> i32 {
             return 2;
         }
     };
-    let sessions = match sessions() {
+    let sessions = match sessions(ANSWER_WAIT) {
         Ok(sessions) => sessions,
         Err(e) => {
             errln!("mosh-server: cannot list sessions: {e}");
@@ -184,7 +192,7 @@ pub fn ls(args: &[OsString]) -> i32 {
 
 /// The session `wanted` names, or the one typed into last.
 fn choose(wanted: Option<&str>) -> Result<(u32, String), String> {
-    let sessions = sessions().map_err(|e| format!("cannot look for sessions: {e}"))?;
+    let sessions = sessions(ANSWER_WAIT).map_err(|e| format!("cannot look for sessions: {e}"))?;
     if sessions.is_empty() {
         return Err("no mosh session is running here that can be attached to".to_string());
     }
@@ -211,6 +219,97 @@ fn choose(wanted: Option<&str>) -> Result<(u32, String), String> {
             printable(wanted)
         )),
     }
+}
+
+/// Sends `line` to session `id` and returns its answer.
+fn request(id: u32, line: &str) -> Result<Answer, String> {
+    let probe = SocketDir::open(false)
+        .and_then(|dir| dir.map(|dir| dir.ask(id, line)).transpose())
+        .map_err(|e| format!("cannot reach session {id}: {e}"))?;
+    let text = match probe {
+        Some(Probe::Live(stream)) => {
+            read_answer(stream).map_err(|_| format!("session {id} does not answer"))?
+        }
+        Some(Probe::Busy) => return Err(format!("session {id} does not answer")),
+        Some(Probe::Dead) | None => return Err(format!("session {id} has just ended")),
+    };
+    Answer::parse(&text).map_err(|e| format!("session {id} refused: {e}"))
+}
+
+/// For a new login shell: says on its terminal how many sessions run without
+/// a client, so that they are not forgotten. `own` is the new session.
+/// Returns the utmp records of all sessions asked, which upstream's warning
+/// then leaves out.
+pub fn warn_left_running(own: Option<u32>) -> Vec<String> {
+    /// The shell starts after this, so a stopped session may not hold it up.
+    const WAIT: Duration = Duration::from_millis(200);
+    let sessions: Vec<Answer> = sessions(WAIT)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(id, _)| Some(*id) != own)
+        .filter_map(|(_, answer)| answer)
+        .collect();
+    let left = sessions
+        .iter()
+        .filter(|a| a.text("state") == "detached")
+        .count();
+    let text = match left {
+        0 => None,
+        1 => Some("1 session is still running here: mosh --ls HOST shows it.".to_string()),
+        n => Some(format!(
+            "{n} sessions are still running here: mosh --ls HOST shows them."
+        )),
+    };
+    if let Some(text) = text {
+        outp!("\x1b[37;44mMosh: {text}\x1b[m\n\n");
+    }
+    sessions
+        .iter()
+        .map(|a| format!("mosh [{}]", a.text("pid")))
+        .collect()
+}
+
+/// `mosh-server kill SESSION` or `kill --session SESSION`: ends a session,
+/// after a question if a client is attached. The launcher uses the longer
+/// form, because an older server would take `kill 2` for an address and a
+/// port to bind and start a session. Errors exit with 2, as in `ls`, and "no"
+/// with 3.
+pub fn kill(args: &[OsString]) -> i32 {
+    let wanted = match args {
+        [wanted] => wanted,
+        [name, wanted] if name == "--session" => wanted,
+        _ => {
+            errln!("Usage: mosh-server kill SESSION");
+            return 2;
+        }
+    };
+    match try_kill(&wanted.to_string_lossy()) {
+        Ok(true) => 0,
+        Ok(false) => 3,
+        Err(e) => {
+            errln!("mosh-server: {e}");
+            2
+        }
+    }
+}
+
+/// Returns whether the session ends.
+fn try_kill(wanted: &str) -> Result<bool, String> {
+    let (id, title) = choose(Some(wanted))?;
+    // The session decides whether it is attached, so that a client that
+    // attaches after `choose` is not cut off without the question.
+    if request(id, "end detached")?.text("ended") != "yes" {
+        outln!("Session {id} ({title}) is attached to a terminal. Type y and Enter to end it.");
+        let mut line = String::new();
+        let _ = io::stdin().read_line(&mut line);
+        if !["y", "yes"].contains(&line.trim().to_lowercase().as_str()) {
+            outln!("Session {id} goes on.");
+            return Ok(false);
+        }
+        request(id, "end any")?;
+    }
+    outln!("Session {id} ({title}) was ended.");
+    Ok(true)
 }
 
 /// `mosh-server attach [SESSION] [new] [-s] [-i LOCALADDR] [-p PORT[:PORT2]] ...`:
@@ -259,23 +358,14 @@ fn try_attach(args: &[OsString], has_command: bool) -> Result<(), String> {
     }
 
     let (id, title) = choose(wanted.as_deref())?;
-    let request = format!(
-        "attach {} {}",
-        ip.as_deref().unwrap_or("-"),
-        ports.as_deref().unwrap_or("-")
-    );
-    let gone = || format!("session {id} has just ended");
-    let probe = SocketDir::open(false)
-        .and_then(|dir| dir.map(|dir| dir.ask(id, &request)).transpose())
-        .map_err(|e| format!("cannot reach session {id}: {e}"))?;
-    let text = match probe {
-        Some(Probe::Live(stream)) => {
-            read_answer(stream).map_err(|_| format!("session {id} does not answer"))?
-        }
-        Some(Probe::Busy) => return Err(format!("session {id} does not answer")),
-        Some(Probe::Dead) | None => return Err(gone()),
-    };
-    let answer = Answer::parse(&text).map_err(|e| format!("cannot attach to session {id}: {e}"))?;
+    let answer = request(
+        id,
+        &format!(
+            "attach {} {}",
+            ip.as_deref().unwrap_or("-"),
+            ports.as_deref().unwrap_or("-")
+        ),
+    )?;
 
     errln!("Attaching to session {id} ({title}).");
     /* As in run_server: typeahead may have been echoed on this line. */

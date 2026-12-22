@@ -393,6 +393,12 @@ impl<MyState: State, RemoteState: State> Transport<MyState, RemoteState> {
         self.sender.get_sent_state_last()
     }
 
+    /// mosh-rs (not upstream, read-only): whether the peer has acknowledged
+    /// the current state.
+    pub fn current_state_acknowledged(&self) -> bool {
+        self.sender.current_state_acknowledged()
+    }
+
     /// Current interval between frames in ms.
     pub fn send_interval(&self) -> u32 {
         self.sender.send_interval(&self.connection)

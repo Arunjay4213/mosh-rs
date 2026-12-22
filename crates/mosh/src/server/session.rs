@@ -38,7 +38,7 @@
 //! the new client has spoken (then `serve` swaps the two), and sees the old
 //! client off. An endpoint is a `Transport` with its own socket and key.
 
-use mosh_network::{timestamp, Error};
+use mosh_network::{timestamp, Connection, Error};
 use mosh_platform::control::{ControlSocket, SocketDir};
 use mosh_platform::errln;
 use mosh_platform::select::Select;
@@ -73,6 +73,9 @@ pub enum Contact {
     Attached,
     /// Silent for longer.
     Detached,
+    /// Will not be heard again: it said that it leaves, or its port went to
+    /// a new client.
+    Gone,
 }
 
 /// An endpoint handed out by `attach` whose client has not spoken yet.
@@ -96,11 +99,22 @@ impl SessionState {
         match self {
             SessionState::Serving(Contact::NotYet) => "starting",
             SessionState::Serving(Contact::Attached) => "attached",
-            SessionState::Serving(Contact::Detached) => "detached",
+            SessionState::Serving(Contact::Detached | Contact::Gone) => "detached",
             SessionState::Replacing(..) => "attaching",
             SessionState::Ended(_) => "ended",
         }
     }
+}
+
+/// What `serve` has to do after `Session::handle_events`.
+pub enum Event {
+    /// Nothing.
+    None,
+    /// Serve this endpoint from now on: its client has spoken, and its first
+    /// state has been received.
+    NewClient(Box<ServerConnection>),
+    /// `mosh-server kill` asked for the end of the session.
+    End,
 }
 
 /// The session of this process.
@@ -138,6 +152,14 @@ fn wait_time(endpoint: &mut ServerConnection) -> i32 {
     }
 }
 
+/// Whether `endpoint` is on the port, or in the range, `ports`.
+fn holds_port(endpoint: &ServerConnection, ports: Option<&str>) -> bool {
+    let (mut low, mut high) = (0, 0);
+    let port = endpoint.port().ok().and_then(|p| p.parse::<i32>().ok());
+    ports.is_some_and(|p| Connection::parse_portrange(p, &mut low, &mut high))
+        && port.is_some_and(|p| (low..=high).contains(&p))
+}
+
 impl Session {
     /// A new session running `command`, listed under the lowest free number.
     /// If it cannot be listed it says so and runs all the same.
@@ -160,6 +182,28 @@ impl Session {
         }
     }
 
+    /// The number `mosh --attach` takes; `None` if it cannot be attached to.
+    pub fn id(&self) -> Option<u32> {
+        self.control.as_ref().map(|c| c.id)
+    }
+
+    fn contact(&self) -> Option<Contact> {
+        match &self.state {
+            SessionState::Serving(contact) | SessionState::Replacing(contact, _) => Some(*contact),
+            SessionState::Ended(_) => None,
+        }
+    }
+
+    /// Whether the current client is there, as far as can be known.
+    pub fn client_attached(&self) -> bool {
+        self.contact() == Some(Contact::Attached)
+    }
+
+    /// Whether the current client will not be heard again.
+    pub fn client_gone(&self) -> bool {
+        self.contact() == Some(Contact::Gone)
+    }
+
     /// Every transition goes through here; returns the state left.
     fn change(&mut self, state: SessionState) -> SessionState {
         errln!("Session {} -> {}.", self.state.name(), state.name());
@@ -169,6 +213,9 @@ impl Session {
     /// Transition: what the current client's silence means. `silent` is how
     /// long ago it was heard, `None` if no client has ever been.
     pub fn observe_client(&mut self, silent: Option<u64>) {
+        if self.client_gone() {
+            return; /* its last packets do not bring it back */
+        }
         let contact = match silent {
             None => Contact::NotYet,
             Some(ms) if ms > DETACHED_AFTER => Contact::Detached,
@@ -183,12 +230,22 @@ impl Session {
         }
     }
 
+    /// Transition: the current client has left for good.
+    pub fn client_left(&mut self) {
+        match &mut self.state {
+            SessionState::Serving(_) => {
+                self.change(SessionState::Serving(Contact::Gone));
+            }
+            SessionState::Replacing(contact, _) => *contact = Contact::Gone,
+            SessionState::Ended(_) => {}
+        }
+    }
+
     /// Transition: a new endpoint was handed out. An unused older one is
     /// closed, and its client told.
     fn offer(&mut self, endpoint: ServerConnection) {
-        let contact = match &self.state {
-            SessionState::Serving(contact) | SessionState::Replacing(contact, _) => *contact,
-            SessionState::Ended(_) => return, /* has no control socket, so never asked */
+        let Some(contact) = self.contact() else {
+            return; /* ended: has no control socket, so never asked */
         };
         let offer = Offer {
             endpoint,
@@ -302,14 +359,15 @@ impl Session {
     }
 
     /// After a `select` on `add_fds`: answers requests and moves the other
-    /// endpoints along. Returns the endpoint of a new client that has just
-    /// spoken; its first state has been received.
+    /// endpoints along. `current` is the endpoint `serve` uses; it is
+    /// exchanged for an idle one if its port has to be given to a new client.
     pub fn handle_events(
         &mut self,
         sel: &Select,
         terminal: &Complete,
+        current: &mut ServerConnection,
         verbose: u32,
-    ) -> Option<ServerConnection> {
+    ) -> Event {
         self.replaced.retain_mut(|e| !see_off(e, sel));
 
         let spoken = match &mut self.state {
@@ -338,28 +396,41 @@ impl Session {
             SessionState::Serving(_) => None,
         };
 
-        if self.control.as_ref().is_some_and(|c| sel.read(c.fd())) {
-            if let Err(e) = self.answer_request(terminal, verbose) {
-                errln!("Control socket: {e}");
-            }
+        if let Some(endpoint) = spoken {
+            // A request that waits is seen again by the next `select`.
+            return Event::NewClient(Box::new(endpoint));
         }
-        spoken
+        if self.control.as_ref().is_some_and(|c| sel.read(c.fd())) {
+            return self
+                .answer_request(terminal, current, verbose)
+                .unwrap_or_else(|e| {
+                    errln!("Control socket: {e}");
+                    Event::None
+                });
+        }
+        Event::None
     }
 
-    fn answer_request(&mut self, terminal: &Complete, verbose: u32) -> io::Result<()> {
+    fn answer_request(
+        &mut self,
+        terminal: &Complete,
+        current: &mut ServerConnection,
+        verbose: u32,
+    ) -> io::Result<Event> {
         let Some(control) = &self.control else {
-            return Ok(());
+            return Ok(Event::None);
         };
         let Some((mut stream, line)) = control.accept()? else {
-            return Ok(());
+            return Ok(Event::None);
         };
+        let mut event = Event::None;
         let words: Vec<&str> = line.split(' ').collect();
         let answer = match words[..] {
             ["list"] => self.describe(terminal),
             ["attach", ip, ports] => {
                 let ip = Some(ip).filter(|v| *v != "-");
                 let ports = Some(ports).filter(|v| *v != "-");
-                match self.make_endpoint(ip, ports, verbose) {
+                match self.make_endpoint(ip, ports, current, verbose) {
                     Ok(endpoint) => match endpoint.port() {
                         Ok(port) => {
                             let answer = format!("ok\nport={port}\nkey={}\n", endpoint.get_key());
@@ -368,13 +439,26 @@ impl Session {
                         }
                         Err(e) => format!("error {e}\n"),
                     },
-                    Err(Error::Network(e)) => format!("error {e}\n"),
-                    Err(Error::Crypto(e)) => format!("error {e}\n"),
+                    Err(e) => format!("error {e}\n"),
+                }
+            }
+            /* `detached`: only if no client would be cut off */
+            ["end", which @ ("detached" | "any")] => {
+                let unused = matches!(
+                    self.state,
+                    SessionState::Serving(Contact::Detached | Contact::Gone)
+                );
+                if which == "any" || unused {
+                    event = Event::End;
+                    "ok\nended=yes\n".to_string()
+                } else {
+                    "ok\nended=no\n".to_string()
                 }
             }
             _ => "error this session does not know that request\n".to_string(),
         };
-        stream.write_all(answer.as_bytes())
+        stream.write_all(answer.as_bytes())?;
+        Ok(event)
     }
 
     /// A new endpoint, whose state 0 is a 1x1 screen: the first frame then
@@ -383,20 +467,42 @@ impl Session {
         &mut self,
         ip: Option<&str>,
         ports: Option<&str>,
+        current: &mut ServerConnection,
         verbose: u32,
-    ) -> Result<ServerConnection, Error> {
-        let make =
-            || ServerConnection::new_server(&Complete::new(1, 1), &UserStream::new(), ip, ports);
-        let mut endpoint = match make() {
-            // The wanted port may be held for a replaced client.
-            Err(_) if !self.replaced.is_empty() => {
-                self.replaced.clear();
-                make()?
-            }
-            made => made?,
+    ) -> Result<ServerConnection, String> {
+        let make = |ip: Option<&str>, ports: Option<&str>| {
+            let mut endpoint =
+                ServerConnection::new_server(&Complete::new(1, 1), &UserStream::new(), ip, ports)
+                    .map_err(|e| match e {
+                    Error::Network(e) => e.to_string(),
+                    Error::Crypto(e) => e.to_string(),
+                })?;
+            endpoint.set_verbose(verbose);
+            Ok(endpoint)
         };
-        endpoint.set_verbose(verbose);
-        Ok(endpoint)
+        make(ip, ports).or_else(|e: String| {
+            // With a fixed `-p PORT` the port may be held for a client that
+            // was replaced, never came, or is not there any more.
+            self.replaced.clear();
+            self.withdraw_offer();
+            match self.contact() {
+                Some(Contact::Detached | Contact::Gone) if holds_port(current, ports) => {
+                    *current = make(Some("127.0.0.1"), Some("0"))?;
+                    self.client_left();
+                }
+                Some(Contact::Attached) if ports.is_some() => {
+                    return make(ip, ports).map_err(|_| {
+                        format!(
+                            "{e}. The client that is attached uses the port: detach it, or \
+                             wait until it has been silent for {} seconds",
+                            DETACHED_AFTER / 1000
+                        )
+                    })
+                }
+                _ => {}
+            }
+            make(ip, ports)
+        })
     }
 
     /// The answer to `list`.
@@ -410,8 +516,9 @@ impl Session {
             .take(MAX_TEXT)
             .collect();
         let mut answer = format!(
-            "ok\nstate={}\nsize={}x{}\nstarted={}\ntyped={}\nactive={}\ntitle={}\ncommand={}\n",
+            "ok\nstate={}\npid={}\nsize={}x{}\nstarted={}\ntyped={}\nactive={}\ntitle={}\ncommand={}\n",
             self.state.name(),
+            std::process::id(),
             fb.ds.get_width(),
             fb.ds.get_height(),
             now.saturating_sub(self.started),
@@ -429,7 +536,7 @@ impl Session {
 
     /// Gives a client that was told to connect just before the end the time
     /// to do so and to hear that the session is over.
-    pub fn linger(&mut self, terminal: &Complete) {
+    pub fn linger(&mut self, terminal: &Complete, current: &mut ServerConnection) {
         let end = timestamp() + LATE_CLIENT;
         let mut sel = Select::new();
         while matches!(self.state, SessionState::Ended(Some(_))) && timestamp() < end {
@@ -442,7 +549,7 @@ impl Session {
             if ready.is_err() || sel.any_signal() {
                 return;
             }
-            self.handle_events(&sel, terminal, 0);
+            self.handle_events(&sel, terminal, current, 0);
         }
     }
 }

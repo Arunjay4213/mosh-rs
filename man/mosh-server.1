@@ -57,14 +57,21 @@ the helper no entry is written.
 \fBmosh-server\fP exits when the client terminates the connection.
 
 .SH COMMANDS FOR RUNNING SESSIONS
-These are normally run by \fBmosh \-\-ls\fP and \fBmosh \-\-attach\fP.
+These are normally run by \fBmosh \-\-ls\fP, \fBmosh \-\-attach\fP
+and \fBmosh \-\-kill\fP.
 (mosh-rs only.)
 
 .TP
 .B mosh-server ls \fR[\fB\-\-width \fICOLUMNS\fR]
 List this user's sessions: number, state, size, when it started, when it
 was last active, and title.  The state is \fIattached\fP until the
-client has been silent for 30 seconds, then \fIdetached\fP.
+client has left or has been silent for 30 seconds, then
+\fIdetached\fP.
+
+.TP
+.B mosh-server kill \fISESSION
+End a session.  If a client is attached, it asks on standard output and
+reads the answer from standard input.
 
 .TP
 .B mosh-server attach \fR[\fISESSION\fR] [\fB\-s\fR] [\fB\-i \fIIP\fR] [\fB\-p \fIPORT\fR[:\fIPORT2\fR]]
@@ -77,6 +84,10 @@ $ mosh \-\-server='mosh-server attach 2' host
 .fi
 
 .PP
+A new login shell prints a line if sessions without a client are
+running.  As for the message of the day, a file \fI.hushlogin\fP in the
+home directory turns it off.
+
 A session is found through a socket in \fI/tmp/mosh-rs-UID\fP, a
 directory only its user can use.
 

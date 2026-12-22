@@ -37,7 +37,7 @@
 // client that hangs or can still type, and a list that is wrong.
 //
 // Needs `ssh -o BatchMode=yes localhost true` to succeed.
-// UDP ports 62000-62059.
+// UDP ports 62000-62099.
 
 #![cfg(unix)]
 
@@ -239,7 +239,7 @@ impl Pane {
         })
     }
 
-    fn signal_client(&self, signal: libc::c_int) {
+    fn client_pid(&self) -> i32 {
         let shell = self.tmux(&["display", "-p", "#{pane_pid}"]);
         // The launcher became the client with exec, so it is the shell's child.
         let out = Command::new("pgrep")
@@ -247,9 +247,18 @@ impl Pane {
             .output()
             .expect("run pgrep");
         let pid = String::from_utf8_lossy(&out.stdout);
-        let pid: i32 = pid.trim().parse().expect("one client");
-        // SAFETY: a signal to the client process found above.
-        assert_eq!(0, unsafe { libc::kill(pid, signal) });
+        pid.trim().parse().expect("one client")
+    }
+
+    fn signal_client(&self, signal: libc::c_int) {
+        signal_process(self.client_pid(), signal);
+    }
+
+    /// Closes the window: the client gets SIGHUP and its terminal is gone.
+    fn close_window(self) {
+        let client = self.client_pid();
+        drop(self);
+        wait_until("the client to go", || !runs(client));
     }
 }
 
@@ -261,6 +270,54 @@ impl Drop for Pane {
             .arg("kill-server")
             .status();
         let _ = std::fs::remove_file(&self.socket);
+    }
+}
+
+fn signal_process(pid: i32, signal: libc::c_int) {
+    // SAFETY: a signal to a process that this test started.
+    assert_eq!(0, unsafe { libc::kill(pid, signal) });
+}
+
+fn runs(pid: i32) -> bool {
+    // SAFETY: signal 0 only asks whether the process exists.
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+fn wait_until(what: &str, test: impl Fn() -> bool) {
+    let deadline = Instant::now() + TIMEOUT;
+    while !test() {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// A program that leaves its pid in a file, then shows what it gets.
+struct Program {
+    pid_file: PathBuf,
+}
+
+impl Program {
+    fn new(name: &str) -> Program {
+        let name = format!("mosh-rs-at-{name}-{}.pid", std::process::id());
+        let pid_file = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_file(&pid_file);
+        Program { pid_file }
+    }
+
+    fn command(&self) -> String {
+        let file = self.pid_file.display();
+        format!("sh -c 'echo $$ > {file}; echo ready; exec cat'")
+    }
+
+    fn pid(&self) -> i32 {
+        let text = std::fs::read_to_string(&self.pid_file).expect("the pid file");
+        text.trim().parse().expect("a pid")
+    }
+}
+
+impl Drop for Program {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.pid_file);
     }
 }
 
@@ -385,7 +442,10 @@ fn replaced_client_is_told_and_cannot_type() {
     let mut current = host.start(Peer::Ours, (80, 24), "bash --norc");
     current.wait_for("$");
     for (peer, message) in [
-        (Peer::Stock, "now open in another terminal"),
+        (
+            Peer::Stock,
+            "now open in another terminal.] To bring it back: ",
+        ),
         (Peer::Ours, ""),
     ] {
         let old = current;
@@ -506,4 +566,195 @@ fn unsafe_directory_is_refused() {
     std::fs::set_permissions(&host.dir, PermissionsExt::from_mode(0o755)).expect("chmod");
     let refused = host.run("ls");
     assert!(refused.contains("is open to other users"), "{refused}");
+}
+
+/// Closing the window, the detach key and SIGTERM leave the session running
+/// with everything that was typed; the command the client prints comes back
+/// to it, also on a single fixed port; and `Ctrl-^ .` still ends it. A stock
+/// client that is closed ends the session, as always.
+#[test]
+fn leaving_keeps_the_session() {
+    let Some(_) = mosh_tests::upstream::require() else {
+        return;
+    };
+    let host = Host::new("leave", 62060);
+    let program = Program::new("leave");
+    let one_port = |rest: &str| {
+        let mosh = release_dir().join("mosh");
+        let server = host.server();
+        Pane::new(
+            (200, 24),
+            &format!("{} --server='{server}' -p 62060 {rest}", mosh.display()),
+        )
+    };
+    let first = one_port(&format!("localhost -- {}", program.command()));
+    first.wait_for("ready");
+    first.keys(&["C-^"]);
+    first.wait_for("\"d\" detaches");
+    first.keys(&["d"]);
+    let end = first.wait_exit();
+    println!("{}", end.trim_end());
+    assert!(end.contains("MOSH_EXIT=0") && !end.contains("cleanly"));
+    let command = end
+        .split("To come back: ")
+        .nth(1)
+        .and_then(|rest| rest.split("\nMOSH_EXIT").next())
+        .expect("the command to come back")
+        .replace('\n', "");
+    host.wait_ls("the session at once as detached", |s| {
+        s.contains("detached")
+    });
+
+    let back = Pane::new((200, 24), &command);
+    back.wait_for("ready");
+    back.keys(&["typed, then closed", "Enter"]);
+    back.close_window();
+    let back = one_port("--attach localhost");
+    back.wait("both copies of the line", |s| {
+        s.matches("typed, then closed").count() == 2
+    });
+    back.signal_client(libc::SIGTERM);
+    assert!(back.wait_exit().contains("[mosh is detached.]"));
+    let back = one_port("--attach localhost 1");
+    back.wait_for("typed, then closed");
+    assert!(runs(program.pid()));
+    back.keys(&["C-^", "."]);
+    assert!(back.wait_exit().contains("[mosh is exiting.]"));
+    wait_until("the program to end", || !runs(program.pid()));
+
+    let stock = host.start(Peer::Stock, (80, 24), &program.command());
+    stock.wait_for("ready");
+    stock.close_window();
+    wait_until("the program to end", || !runs(program.pid()));
+}
+
+/// A stock server has no way back to a session, so there the detach key says
+/// so and closing the window ends the session as before.
+#[test]
+fn nothing_is_left_on_a_stock_server() {
+    let Some(up) = mosh_tests::upstream::require() else {
+        return;
+    };
+    let program = Program::new("stock");
+    let pane = Pane::new(
+        (80, 24),
+        &format!(
+            "{}/mosh --server={} -p 62070:62079 localhost -- {}",
+            release_dir().display(),
+            up.server,
+            program.command()
+        ),
+    );
+    pane.wait_for("ready");
+    pane.keys(&["C-^", "d"]);
+    pane.wait_for("Cannot detach: this server has no way back to a session.");
+    pane.keys(&["still here", "Enter"]);
+    pane.wait_for("still here");
+    assert!(
+        !pane.snapshot().contains("^^"),
+        "the key reached the program"
+    );
+    pane.close_window();
+    wait_until("the program to end", || !runs(program.pid()));
+}
+
+/// The server cannot be reached when the user leaves: the client goes after
+/// a moment and says what it does not know, and the session is still there.
+#[test]
+fn leaving_without_a_network() {
+    let Some(_) = mosh_tests::upstream::require() else {
+        return;
+    };
+    let host = Host::new("offline", 62080);
+    let program = Program::new("offline");
+    let mut pane = host.start(Peer::Ours, (100, 24), &program.command());
+    pane.wait_for("ready");
+    // As good as no network: the server answers nothing.
+    let server = Command::new("fuser")
+        .arg(host.dir.join("1"))
+        .output()
+        .expect("run fuser");
+    let server: i32 = String::from_utf8_lossy(&server.stdout)
+        .trim()
+        .parse()
+        .expect("the pid of session 1");
+    signal_process(server, libc::SIGSTOP);
+    pane.keys(&["C-^", "d"]);
+    let end = pane.wait_exit();
+    println!("{}", end.trim_end());
+    assert!(end.contains("The server did not answer") && end.contains("MOSH_EXIT=0"));
+    signal_process(server, libc::SIGCONT);
+
+    pane = host.attach(Peer::Ours, "", (100, 24));
+    pane.wait_for("ready");
+    signal_process(server, libc::SIGSTOP);
+    let closed = Instant::now();
+    pane.close_window();
+    assert!(
+        closed.elapsed() > Duration::from_secs(2),
+        "the client did not try to reach the server again"
+    );
+    signal_process(server, libc::SIGCONT);
+    pane = host.attach(Peer::Ours, "", (100, 24));
+    pane.wait_for("ready");
+    assert!(runs(program.pid()));
+}
+
+/// A new login shell says how many sessions were left running, once there
+/// are any, and `mosh --kill` ends them, asking first if one is attached.
+#[test]
+fn forgotten_sessions_are_counted_and_ended() {
+    let Some(_) = mosh_tests::upstream::require() else {
+        return;
+    };
+    let host = Host::new("kill", 62090);
+    let login = |peer| {
+        let pane = host.pane(peer, "", "", (100, 60), "localhost");
+        pane.wait("the prompt", |s| s.lines().any(|l| l.ends_with(['$', '#'])));
+        pane
+    };
+    let kill = |answer: &str| {
+        let mosh = release_dir().join("mosh");
+        let command = format!(
+            "echo {answer} | {} --kill --server='{}' localhost 1 2>&1",
+            mosh.display(),
+            host.server()
+        );
+        let out = Command::new("sh")
+            .args(["-c", &command])
+            .output()
+            .expect("run sh");
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        println!("{text}");
+        (out.status.code(), text)
+    };
+    const LINE: &str = "Mosh: 1 session is still running here: mosh --ls HOST shows it.";
+    let one = login(Peer::Ours);
+    let two = login(Peer::Ours);
+    let screens = one.wait_for("$") + &two.wait_for("$");
+    assert!(!screens.contains("still running here"), "{screens}");
+    two.close_window();
+    host.wait_ls("one left running", |s| s.contains("detached"));
+    let stock = login(Peer::Stock);
+    stock.wait_for(LINE);
+
+    let (code, text) = kill("n");
+    assert!(code == Some(3) && text.contains("goes on"), "{text}");
+    let (code, text) = kill("y");
+    assert!(code == Some(0) && text.contains("was ended"), "{text}");
+    one.wait_exit();
+    let list = host.wait_ls("two sessions", |s| s.lines().count() == 3);
+    assert!(!list.contains("\n1 "), "{list}");
+    let (code, text) = kill("y");
+    assert!(
+        code == Some(2) && text.contains("there is no session 1"),
+        "{text}"
+    );
+    let killed = host.run("kill 2 < /dev/null");
+    assert!(
+        killed.contains("Session 2") && killed.contains("was ended"),
+        "{killed}"
+    );
+    stock.keys(&["exit", "Enter"]);
+    stock.wait_exit();
 }

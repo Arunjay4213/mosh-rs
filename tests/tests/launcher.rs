@@ -609,8 +609,8 @@ fn options_and_messages_match_mosh_pl() {
     );
 
     // The usage text differs only where PLAN allows: `--bind-server` takes
-    // ssh or any (PLAN 9.3), `--scrollback` (PLAN section 6), `--ls` and
-    // `--attach` (PLAN 13.1) exist, and bug reports go to this repository (PLAN 9.16).
+    // ssh or any (PLAN 9.3), `--scrollback` (PLAN section 6), `--ls`,
+    // `--attach` and `--kill` (PLAN 13.1) exist, and bug reports go to this repository (PLAN 9.16).
     let help = |bin: &str| {
         let out = Command::new(bin).arg("--help").output().unwrap();
         String::from_utf8_lossy(&out.stdout).replace(bin, "$0")
@@ -623,7 +623,7 @@ fn options_and_messages_match_mosh_pl() {
         )
         .replace(
             "\n\n        --local ",
-            "\n\n        --scrollback         keep the session's output in this terminal's\n                                scrollback (needs a mosh-rs server)\n\n        --ls                 list your sessions on the host\n        --attach             go on with a session that is running on the host,\n                                instead of starting one: the one you typed\n                                into last, or \"mosh --attach host SESSION\"\n                                (both need a mosh-rs server)\n\n        --local ",
+            "\n\n        --scrollback         keep the session's output in this terminal's\n                                scrollback (needs a mosh-rs server)\n\n        --ls                 list your sessions on the host\n        --attach             go on with a session that is running on the host,\n                                instead of starting one: the one you typed\n                                into last, or \"mosh --attach host SESSION\"\n        --kill               end a session: \"mosh --kill host SESSION\"\n                                (these three need a mosh-rs server)\n\n        --local ",
         );
     assert_eq!(
         help(&ours),

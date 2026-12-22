@@ -40,7 +40,7 @@
 //! field is encoded exactly like a regular field with the same number,
 //! so the extensions are ordinary optional fields here.
 //!
-//! mosh-rs scrollback (PLAN.md section 6, 9.4) adds two extensions that
+//! mosh-rs scrollback (PLAN.md section 6, 9.4) adds extensions that
 //! upstream does not know: `ClientBuffers::Instruction` field 4
 //! (`ClientCapabilities`) and `HostBuffers::Instruction` field 9
 //! (`ScrolledLines`) and 10 (`ScreenMode`). Upstream parses them as
@@ -97,7 +97,16 @@ pub mod client_buffers {
         /// mosh-rs extension `capabilities = 4` (PLAN.md 6.1)
         #[prost(message, optional, tag = "4")]
         pub capabilities: Option<ClientCapabilities>,
+        /// mosh-rs extension `detach = 5` (PLAN.md 13.1)
+        #[prost(message, optional, tag = "5")]
+        pub detach: Option<Detach>,
     }
+
+    /// mosh-rs `ClientBuffers::Detach` (PLAN.md 13.1): the client's last
+    /// event. It leaves and the session goes on; sent only to a server that
+    /// announced a session number.
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct Detach {}
 
     /// mosh-rs `ClientBuffers::ClientCapabilities` (PLAN.md 6.1).
     #[derive(Clone, PartialEq, ::prost::Message)]
@@ -160,13 +169,18 @@ pub mod host_buffers {
         pub sessioninfo: Option<SessionInfo>,
     }
 
-    /// mosh-rs `HostBuffers::SessionInfo` (PLAN.md 13.1): sent only in the
-    /// last state for a client whose session was attached to from elsewhere.
+    /// mosh-rs `HostBuffers::SessionInfo` (PLAN.md 13.1): sent in the first
+    /// state for a client, and in the last one if its session was attached to
+    /// from elsewhere.
     #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct SessionInfo {
         /// The session goes on with another client.
         #[prost(bool, optional, tag = "1")]
         pub opened_elsewhere: Option<bool>,
+        /// The session's number for `mosh --attach`; absent if it cannot be
+        /// attached to.
+        #[prost(uint32, optional, tag = "2")]
+        pub id: Option<u32>,
     }
 
     /// mosh-rs `HostBuffers::ScreenMode` (PLAN.md 6.6): which screen the

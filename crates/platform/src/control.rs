@@ -31,8 +31,8 @@
 // Ported from: (new; no upstream equivalent, PLAN.md section 13.1)
 
 //! The per-user directory of control sockets, one per running mosh-server
-//! session, through which `mosh-server ls` and `mosh-server attach` reach
-//! the session processes (PLAN.md 13.1).
+//! session, through which `mosh-server ls`, `attach` and `kill` reach the
+//! session processes (PLAN.md 13.1).
 //!
 //! The directory is `/tmp/mosh-rs-UID`, mode 0700, and is refused if anybody
 //! else could have made it or can enter it. A socket's name is the session's
@@ -54,7 +54,7 @@ use nix::sys::socket::{connect, socket, AddressFamily, SockFlag, SockType, UnixA
 /// How long to wait for another process that holds the directory's lock.
 const LOCK_WAIT: Duration = Duration::from_secs(2);
 /// How long a command waits for a session's answer.
-const ANSWER_WAIT: Duration = Duration::from_secs(2);
+pub const ANSWER_WAIT: Duration = Duration::from_secs(2);
 /// How long a session waits for the request after accepting a connection.
 /// The request is written right after `connect`, so this is only reached by
 /// a process that is stopped or misbehaves.
@@ -210,8 +210,8 @@ impl SocketDir {
         Ok(Some(SocketDir { path, dir }))
     }
 
-    fn lock(&self) -> io::Result<Flock<File>> {
-        let deadline = Instant::now() + LOCK_WAIT;
+    fn lock(&self, wait: Duration) -> io::Result<Flock<File>> {
+        let deadline = Instant::now() + wait;
         let mut dir = self.dir.try_clone()?;
         loop {
             match Flock::lock(dir, FlockArg::LockExclusiveNonblock) {
@@ -227,7 +227,7 @@ impl SocketDir {
 
     /// Takes the lowest free session number and listens on its socket.
     pub fn register(&self) -> io::Result<ControlSocket> {
-        let _lock = self.lock()?;
+        let _lock = self.lock(LOCK_WAIT)?;
         for id in 1..=MAX_SESSION {
             let path = self.path.join(id.to_string());
             if let Ok(meta) = path.symlink_metadata() {
@@ -258,9 +258,10 @@ impl SocketDir {
     }
 
     /// Sends the request `line` to every session, in the order of their
-    /// numbers, and removes the sockets of dead ones.
-    pub fn sessions(&self, line: &str) -> io::Result<Vec<(u32, Probe)>> {
-        let _lock = self.lock()?;
+    /// numbers, and removes the sockets of dead ones. Waits at most `wait`,
+    /// for the directory's lock; the answers are read afterwards.
+    pub fn sessions(&self, line: &str, wait: Duration) -> io::Result<Vec<(u32, Probe)>> {
+        let _lock = self.lock(wait)?;
         let mut found = Vec::new();
         for entry in std::fs::read_dir(&self.path)? {
             let entry = entry?;

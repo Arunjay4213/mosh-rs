@@ -350,6 +350,7 @@ fn userstream_roundtrip() {
             UserEventType::UserByteType => older.push_back_userbyte(e.userbyte),
             UserEventType::ResizeType => older.push_back_resize(e.resize),
             UserEventType::CapabilitiesType => older.push_back_capabilities(e.capabilities),
+            UserEventType::DetachType => older.push_back_detach(),
         }
     }
 

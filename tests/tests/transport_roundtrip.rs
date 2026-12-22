@@ -132,16 +132,14 @@ fn instruction_wire_format() {
                 keystroke: Some(client_buffers::Keystroke {
                     keys: Some(b"ls\r".to_vec()),
                 }),
-                resize: None,
-                capabilities: None,
+                ..Default::default()
             },
             client_buffers::Instruction {
-                keystroke: None,
                 resize: Some(client_buffers::ResizeMessage {
                     width: Some(132),
                     height: Some(-1),
                 }),
-                capabilities: None,
+                ..Default::default()
             },
         ],
     };

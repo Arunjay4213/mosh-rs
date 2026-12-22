@@ -77,7 +77,7 @@ use crate::statesync::{Complete, UserAction, UserStream};
 mod attach;
 mod session;
 
-use session::Session;
+use session::{Event, Session};
 
 type ServerConnection = Transport<Complete, UserStream>;
 
@@ -144,6 +144,7 @@ fn print_usage(stream: &mut dyn Write, argv0: &str) {
     );
     /* mosh-rs (PLAN.md 13.1) */
     let _ = writeln!(stream, "       {argv0} ls [--width COLUMNS]");
+    let _ = writeln!(stream, "       {argv0} kill SESSION");
     let _ = writeln!(
         stream,
         "       {argv0} attach [SESSION] [-s] [-i LOCALADDR] [-p PORT[:PORT2]]"
@@ -321,6 +322,9 @@ pub fn main() -> i32 {
     }
     if argc >= 2 && argv[1] == "attach" {
         return attach::attach(&argv[1..argc], command_argv.is_some());
+    }
+    if argc >= 2 && argv[1] == "kill" {
+        return attach::kill(&argv[2..argc]);
     }
 
     /* Parse new command-line syntax */
@@ -612,6 +616,9 @@ fn run_server(
 
     /* mosh-rs (PLAN.md 13.1): before the fork, so that a warning is seen */
     let mut session = Session::new(&command_argv[0].to_string_lossy());
+    /* after the network has copied the state: so the first frame, a diff from
+    that copy, announces the number */
+    terminal.set_session_id(session.id());
 
     /*
      * If mosh-server is run on a pty, then typeahead may echo and break mosh.pl's
@@ -737,7 +744,8 @@ fn run_server(
                 }
                 // Always print traditional /etc/motd.
                 print_motd("/etc/motd");
-                warn_unattached(&utmp_entry);
+                let listed = attach::warn_left_running(session.id());
+                warn_unattached(&utmp_entry, &listed);
             }
 
             /* Wait for parent to release us. */
@@ -920,7 +928,7 @@ fn serve(
         }
     };
     s.session.end(s.terminal);
-    s.session.linger(s.terminal);
+    s.session.linger(s.terminal, s.network);
     result
 }
 
@@ -981,19 +989,26 @@ impl Serve<'_> {
 
         /* mosh-rs (PLAN.md 13.1): requests for this session, and the switch
         to a new client once its first state has arrived */
-        let mut network_ready = sel.read(network_fd);
         if network.shutdown_in_progress() {
             session.end(terminal);
         }
-        let new_client = session.handle_events(sel, terminal, self.verbose);
-        let switched = new_client.is_some();
-        if let Some(new_client) = new_client {
-            session.replace(std::mem::replace(network, new_client));
-            terminal.start_new_client();
-            self.last_remote_num = 0;
-            self.acked_scrolled = 0;
-            self.backlog_progress = timestamp();
-            network_ready = true;
+        let event = session.handle_events(sel, terminal, network, self.verbose);
+        /* false if `network` has just been exchanged for an idle endpoint */
+        let mut network_ready = sel.read(network_fd) && network.fds() == fd_list;
+        let mut switched = false;
+        let mut told_to_end = false;
+        match event {
+            Event::None => {}
+            Event::End => told_to_end = true,
+            Event::NewClient(new_client) => {
+                session.replace(std::mem::replace(network, *new_client));
+                terminal.start_new_client();
+                self.last_remote_num = 0;
+                self.acked_scrolled = 0;
+                self.backlog_progress = timestamp();
+                network_ready = true;
+                switched = true;
+            }
         }
 
         now = timestamp();
@@ -1026,8 +1041,10 @@ impl Serve<'_> {
                 /* apply userstream to terminal */
                 for i in 0..us.size() {
                     let action = us.get_action(i);
-                    if let UserAction::UserByte(_) = action {
-                        session.note_typed();
+                    match action {
+                        UserAction::UserByte(_) => session.note_typed(),
+                        UserAction::Detach => session.client_left(),
+                        _ => {}
                     }
                     if let UserAction::Resize(res) = action {
                         /* apply only the last consecutive Resize action */
@@ -1164,6 +1181,12 @@ impl Serve<'_> {
             } else {
                 return Ok(Next::Break);
             }
+        } else if told_to_end {
+            /* mosh-rs (PLAN.md 13.1): a client that is there is told */
+            if !session.client_attached() {
+                return Ok(Next::Break);
+            }
+            network.start_shutdown();
         }
 
         /* mosh-rs scrollback: after the program's output ended, shut down once
@@ -1187,6 +1210,11 @@ impl Serve<'_> {
             return Ok(Next::Break);
         }
 
+        /* mosh-rs (PLAN.md 13.1): nobody will acknowledge the shutdown */
+        if network.shutdown_in_progress() && session.client_gone() {
+            return Ok(Next::Break);
+        }
+
         /* quit if we received and acknowledged a shutdown request */
         if network.counterparty_shutdown_ack_sent() {
             return Ok(Next::Break);
@@ -1195,7 +1223,7 @@ impl Serve<'_> {
         session.observe_client(self.child_released.then_some(time_since_remote_state));
 
         /* update utmp if has been more than 30 seconds since heard from client */
-        if self.connected_utmp && time_since_remote_state > 30000 {
+        if self.connected_utmp && (time_since_remote_state > 30000 || session.client_gone()) {
             sys::utempter_remove_record(host_fd.as_fd());
 
             let tmp = format!("mosh [{}]", std::process::id());
@@ -1277,7 +1305,8 @@ fn device_exists(ut_line: &str) -> bool {
     std::fs::symlink_metadata(device_name).is_ok()
 }
 
-fn warn_unattached(ignore_entry: &str) {
+/// `listed`: the records of sessions that `attach::warn_left_running` covers.
+fn warn_unattached(ignore_entry: &str, listed: &[String]) {
     /* get username */
     let pw = match sys::getpwuid() {
         Ok(pw) => pw,
@@ -1301,6 +1330,7 @@ fn warn_unattached(ignore_entry: &str) {
                 && text.starts_with("mosh ")
                 && text.ends_with(']')
                 && text != ignore_entry
+                && !listed.contains(&text)
                 && device_exists(&entry.line)
             {
                 unattached_mosh_servers.push(text);

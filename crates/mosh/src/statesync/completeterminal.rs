@@ -418,6 +418,8 @@ pub struct Complete {
     /// mosh-rs (PLAN.md 13.1): this client's last state, because the session
     /// was attached to from elsewhere.
     opened_elsewhere: bool,
+    /// mosh-rs (PLAN.md 13.1): the session's number, if it can be attached to.
+    session_id: Option<u32>,
 }
 
 impl Complete {
@@ -439,6 +441,7 @@ impl Complete {
             received: None,
             scrollback_on: false,
             opened_elsewhere: false,
+            session_id: None,
         }
     }
 
@@ -461,6 +464,18 @@ impl Complete {
     /// that another one replaces.
     pub fn set_opened_elsewhere(&mut self) {
         self.opened_elsewhere = true;
+    }
+
+    /// mosh-rs, server (PLAN.md 13.1): the session's number, announced to
+    /// every client; `None` if it cannot be attached to.
+    pub fn set_session_id(&mut self, id: Option<u32>) {
+        self.session_id = id;
+    }
+
+    /// mosh-rs, client (PLAN.md 13.1): the number the server announced. `None`
+    /// also means a server that does not know about attaching.
+    pub fn get_session_id(&self) -> Option<u32> {
+        self.session_id
     }
 
     /// mosh-rs, client (PLAN.md 13.1): the session goes on with another client.
@@ -586,6 +601,8 @@ impl Complete {
                     self.scrollback_on = true;
                 }
             }
+            /* mosh-rs (PLAN.md 13.1): about the client, not the terminal */
+            UserAction::Detach => {}
         }
         self.terminal.read_octets_to_host()
     }
@@ -714,10 +731,13 @@ impl Complete {
             });
         }
 
-        if self.opened_elsewhere && !existing.opened_elsewhere {
+        if self.opened_elsewhere != existing.opened_elsewhere
+            || self.session_id != existing.session_id
+        {
             output.instruction.push(Instruction {
                 sessioninfo: Some(SessionInfo {
-                    opened_elsewhere: Some(true),
+                    opened_elsewhere: self.opened_elsewhere.then_some(true),
+                    id: self.session_id,
                 }),
                 ..Default::default()
             });
@@ -771,6 +791,7 @@ impl PartialEq for Complete {
             && (self.scrolled_total == x.scrolled_total)
             && (self.scrollback_on == x.scrollback_on)
             && (self.opened_elsewhere == x.opened_elsewhere)
+            && (self.session_id == x.session_id)
             && (!self.scrollback_on || self.alternate_screen() == x.alternate_screen())
     }
 }
@@ -874,6 +895,7 @@ impl State for Complete {
             } else if let Some(i) = &inst.sessioninfo {
                 // mosh-rs (PLAN.md 13.1)
                 self.opened_elsewhere = i.opened_elsewhere.unwrap_or(false);
+                self.session_id = i.id;
             }
         }
         Ok(())

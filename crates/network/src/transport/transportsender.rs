@@ -555,6 +555,12 @@ impl<MyState: State> TransportSender<MyState> {
         self.sent_states.last().expect("sent_states not empty").num
     }
 
+    /// mosh-rs (not upstream, read-only): whether the peer has acknowledged
+    /// the current state.
+    pub fn current_state_acknowledged(&self) -> bool {
+        self.current_state == self.sent_states[0].state
+    }
+
     /// Minimum ms to collect changes before sending.
     pub fn set_send_delay(&mut self, new_delay: u32) {
         self.send_mindelay = new_delay;
