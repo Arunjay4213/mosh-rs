@@ -825,8 +825,6 @@ struct Serve<'a> {
     acked_scrolled: u64,
     backlog_progress: u64,
     history_window: HistoryWindow,
-    /* reads of the program's output since the last tick */
-    reads: u32,
     connected_utmp: bool,
     force_connection_change_evt: bool,
     saved_addr: Option<SocketAddr>,
@@ -871,7 +869,6 @@ fn serve(
         acked_scrolled: 0,
         backlog_progress: timestamp(),
         history_window: HistoryWindow::new(timestamp()),
-        reads: 0,
         connected_utmp: false,
         force_connection_change_evt: false,
         saved_addr: None,
@@ -1060,11 +1057,12 @@ impl Serve<'_> {
 
         if !network.shutdown_in_progress() && !self.host_eof && sel.read(host_fd.as_raw_fd()) {
             /* input from the host needs to be fed to the terminal */
-            const BUF_SIZE: usize = 16384;
+            const BUF_SIZE: usize = 65536;
             let mut buf = [0u8; BUF_SIZE];
 
-            /* fill buffer if possible */
-            let bytes_read = sys::read(host_fd, &mut buf);
+            /* fill buffer if possible (mosh-rs, PLAN.md 13.5: with all that
+            is waiting, or the next frame could be half drawn) */
+            let bytes_read = sys::read_waiting(host_fd, &mut buf);
 
             /* If the pty slave is closed, reading from the master can fail with
             EIO (see #264).  So we treat errors on read() like EOF. */
@@ -1174,20 +1172,6 @@ impl Serve<'_> {
         } else {
             self.history_window.idle(now);
         }
-
-        /* mosh-rs (PLAN.md 13.5): a pty hands over at most 4 KiB per read, so
-        a larger write of the program takes several. Read the rest first, or
-        the frame could be half drawn. */
-        const MAX_READS: u32 = 16;
-        if self.reads < MAX_READS
-            && !network.shutdown_in_progress()
-            && !self.host_eof
-            && sys::readable_now(host_fd)
-        {
-            self.reads += 1;
-            return Ok(Next::Continue);
-        }
-        self.reads = 0;
 
         network.tick()?;
         Ok(Next::Continue)
