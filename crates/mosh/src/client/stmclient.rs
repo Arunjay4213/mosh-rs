@@ -806,6 +806,13 @@ impl STMClient {
         Ok(())
     }
 
+    /// mosh-rs: the host to name when contact is lost.
+    pub fn set_server_name(&mut self, host: &str) {
+        self.overlays
+            .get_notification_engine()
+            .set_server_name(host);
+    }
+
     fn net(&mut self) -> &mut NetworkType {
         self.network.as_mut().expect("network initialized")
     }

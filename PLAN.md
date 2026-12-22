@@ -352,6 +352,7 @@ Anything else that differs from upstream is a bug.
     - vt-check skips the OSC 52 forms upstream ignores (all but `52;c;`), so everything else is still compared.
 
 26. `mosh-server` sets `TERM=xterm-256color` for a client terminal with 256 colors or more. Upstream compares with exactly 256, so a direct-color terminal (`xterm-direct` has 16777216) got plain `xterm` with 8 colors (upstream issue #1333).
+27. The client names the server when contact is lost: `mosh: Last contact with devbox 12 seconds ago.` (upstream PR #1055), so a user with several windows knows which host is gone. The launcher passes the host as the user typed it, without the user name, in `MOSH_SERVER_NAME`; the client drops control characters and keeps 24 characters. Without the variable the text is upstream's.
 
 ## 10. Phases, agents, gates
 

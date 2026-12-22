@@ -232,6 +232,10 @@ pub fn main() -> i32 {
         scrollback,
     );
     client.init();
+    /* mosh-rs: the launcher passes on the host the user typed */
+    if let Ok(host) = std::env::var("MOSH_SERVER_NAME") {
+        client.set_server_name(&host);
+    }
 
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| client.main()));
     let success = match result {

@@ -702,6 +702,8 @@ pub fn main() -> ! {
         die(&usage(&argv0), DIE);
     }
     let mut userhost = positional.remove(0);
+    /* mosh-rs: for the client's "Last contact" message */
+    let server_name = userhost.rsplit('@').next().unwrap_or("").to_string();
     let command = positional;
     let mut bind_arguments: Vec<String> = Vec::new();
     match bind_ip.as_deref() {
@@ -963,7 +965,8 @@ pub fn main() -> ! {
         .arg(&port);
     client_cmd
         .env("MOSH_KEY", key)
-        .env("MOSH_PREDICTION_DISPLAY", &predict);
+        .env("MOSH_PREDICTION_DISPLAY", &predict)
+        .env("MOSH_SERVER_NAME", server_name);
     if !term_init {
         client_cmd.env("MOSH_NO_TERM_INIT", "1");
     }
