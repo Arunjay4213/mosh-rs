@@ -134,6 +134,16 @@ impl Host {
         )
     }
 
+    /// The process of a session, found through its socket.
+    fn server_pid(&self, session: u32) -> i32 {
+        let out = Command::new("fuser")
+            .arg(self.dir.join(session.to_string()))
+            .output()
+            .expect("run fuser");
+        let pid = String::from_utf8_lossy(&out.stdout);
+        pid.trim().parse().expect("the pid of the session")
+    }
+
     /// `mosh --ls` until `test` accepts it.
     fn wait_ls(&self, what: &str, test: impl Fn(&str) -> bool) -> String {
         let deadline = Instant::now() + TIMEOUT;
@@ -520,16 +530,7 @@ fn list_and_choose() {
     two.wait_exit();
     let list = host.wait_ls("one session", |s| !s.contains("title2"));
     assert!(list.contains("title1"), "{list}");
-    let pid = Command::new("fuser")
-        .arg(host.dir.join("1"))
-        .output()
-        .expect("run fuser");
-    let pid: i32 = String::from_utf8_lossy(&pid.stdout)
-        .trim()
-        .parse()
-        .expect("the pid of session 1");
-    // SAFETY: a signal to the session found through its own socket.
-    assert_eq!(0, unsafe { libc::kill(pid, libc::SIGKILL) });
+    signal_process(host.server_pid(1), libc::SIGKILL);
     host.wait_ls("no session", |s| s.contains("No mosh sessions"));
     assert!(
         !host.dir.join("1").exists(),
@@ -590,7 +591,7 @@ fn leaving_keeps_the_session() {
     let first = one_port(&format!("localhost -- {}", program.command()));
     first.wait_for("ready");
     first.keys(&["C-^"]);
-    first.wait_for("\"d\" detaches");
+    first.wait_for("\"d\" detaches, \".\" ends the session, \"^\" types Ctrl-^");
     first.keys(&["d"]);
     let end = first.wait_exit();
     println!("{}", end.trim_end());
@@ -670,14 +671,7 @@ fn leaving_without_a_network() {
     let mut pane = host.start(Peer::Ours, (100, 24), &program.command());
     pane.wait_for("ready");
     // As good as no network: the server answers nothing.
-    let server = Command::new("fuser")
-        .arg(host.dir.join("1"))
-        .output()
-        .expect("run fuser");
-    let server: i32 = String::from_utf8_lossy(&server.stdout)
-        .trim()
-        .parse()
-        .expect("the pid of session 1");
+    let server = host.server_pid(1);
     signal_process(server, libc::SIGSTOP);
     pane.keys(&["C-^", "d"]);
     let end = pane.wait_exit();
@@ -737,6 +731,9 @@ fn forgotten_sessions_are_counted_and_ended() {
     host.wait_ls("one left running", |s| s.contains("detached"));
     let stock = login(Peer::Stock);
     stock.wait_for(LINE);
+    // Upstream's own warning, for the sessions of stock servers, leaves it out.
+    let listed = format!("mosh [{}]", host.server_pid(2));
+    assert!(!stock.wait_for("$").contains(&listed));
 
     let (code, text) = kill("n");
     assert!(code == Some(3) && text.contains("goes on"), "{text}");

@@ -395,10 +395,10 @@ fn userstream_roundtrip() {
     tail.subtract(&older);
     assert_eq!(tail.events().iter().copied().collect::<Vec<_>>(), newer);
 
-    // An instruction with only field 5 (a length-delimited blob, like a future
-    // extension; field 4 is the mosh-rs capabilities) is ignored; a keystroke
-    // after it still applies.
-    let unknown_inst = [0x2au8, 0x03, b'a', b'b', b'c'];
+    // An instruction with only field 6 (a length-delimited blob, like a future
+    // extension; 4 and 5 are mosh-rs's own) is ignored; a keystroke after it
+    // still applies.
+    let unknown_inst = [0x32u8, 0x03, b'a', b'b', b'c'];
     let keystroke_inst = [0x12u8, 0x03, 0x22, 0x01, b'x'];
     let mut bytes = vec![0x0a, unknown_inst.len() as u8];
     bytes.extend_from_slice(&unknown_inst);

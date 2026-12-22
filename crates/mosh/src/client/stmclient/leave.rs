@@ -159,14 +159,20 @@ impl STMClient {
         if self.session_id().is_none() {
             return self.escape_key_help.clone();
         }
-        // The pass key is an ASCII character whenever there is an escape key.
+        // Both are ASCII characters whenever there is an escape key.
         let pass = char::from(self.escape_pass_key as u8);
+        let key = if self.escape_key < 32 {
+            format!("Ctrl-{pass}")
+        } else {
+            format!("\"{pass}\"")
+        };
         let detach = if [self.escape_pass_key, self.escape_pass_key2].contains(&i32::from(b'd')) {
             ""
         } else {
             "\"d\" detaches, "
         };
-        format!("{detach}\".\" ends the session, Ctrl-Z suspends, \"{pass}\" sends the key itself")
+        // With "mosh: " in front this fits in 80 columns.
+        format!("Ctrl-Z suspends, {detach}\".\" ends the session, \"{pass}\" types {key}")
     }
 
     /// Whether the client left a session that goes on.
