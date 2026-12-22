@@ -51,15 +51,14 @@ class Mosh(Tool):
 class MoshRs(Tool):
     name = "mosh-rs"
     cmd = ["/opt/mosh-rs/mosh", "--client=/opt/mosh-rs/mosh-client", "--server=/opt/mosh-rs/mosh-server", "server"]
-    # v0.1 cannot reattach. When v0.2's syntax is known, set `killable` here
-    # to (cmd, [*cmd[:-1], "attach", ...]) and rerun.
-    why_not = "mosh-rs v0.1 has no way to attach to a running mosh-server"
+    killable = (cmd, [*cmd[:-1], "--attach", "server"])
     history = "draws on the alternate screen"
 
 
 class MoshRsScrollback(MoshRs):
     name = "mosh-rs --scrollback"
     cmd = [*MoshRs.cmd[:-1], "--scrollback", "server"]
+    killable = (cmd, [*cmd[:-1], "--attach", "server"])
     history = "keeps history in the terminal"
 
 
