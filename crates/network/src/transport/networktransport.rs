@@ -368,6 +368,21 @@ impl<MyState: State, RemoteState: State> Transport<MyState, RemoteState> {
         self.verbose = s_verbose;
     }
 
+    /// mosh-rs: smoothed round-trip time in ms.
+    pub fn get_srtt(&self) -> f64 {
+        self.connection.get_srtt()
+    }
+
+    /// mosh-rs: retransmission timeout in ms.
+    pub fn timeout(&self) -> u64 {
+        self.connection.timeout()
+    }
+
+    /// mosh-rs: the next `tick` sends the current state, or an empty ack.
+    pub fn send_now(&mut self) {
+        self.sender.send_now();
+    }
+
     /// mosh-rs: the user waits for the answer to a key (see `TransportSender::key_pressed`).
     pub fn key_pressed(&mut self) {
         self.sender.key_pressed();

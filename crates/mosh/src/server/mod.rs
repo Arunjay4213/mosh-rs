@@ -49,6 +49,8 @@
 
 #![cfg(unix)]
 
+mod history_window;
+
 use mosh_platform::{errln, errp, outln, outp};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
@@ -72,6 +74,7 @@ use mosh_platform::select::{Select, SIGHUP, SIGINT, SIGPIPE, SIGTERM, SIGUSR1};
 use mosh_platform::server as sys;
 use mosh_platform::socket::{getnameinfo_numerichost, strerror};
 
+use self::history_window::HistoryWindow;
 use crate::statesync::{Complete, UserAction, UserStream};
 
 type ServerConnection = Transport<Complete, UserStream>;
@@ -821,6 +824,7 @@ struct Serve<'a> {
     /* mosh-rs scrollback: acknowledged scrolled-line count, and when it last grew */
     acked_scrolled: u64,
     backlog_progress: u64,
+    history_window: HistoryWindow,
     connected_utmp: bool,
     force_connection_change_evt: bool,
     saved_addr: Option<SocketAddr>,
@@ -864,6 +868,7 @@ fn serve(
         host_eof: false,
         acked_scrolled: 0,
         backlog_progress: timestamp(),
+        history_window: HistoryWindow::new(timestamp()),
         connected_utmp: false,
         force_connection_change_evt: false,
         saved_addr: None,
@@ -955,6 +960,8 @@ impl Serve<'_> {
             if acked != self.acked_scrolled {
                 self.acked_scrolled = acked;
                 self.backlog_progress = now;
+                self.history_window.acknowledged(now, network.get_srtt());
+                terminal.set_scrollback_window(self.history_window.size());
             }
             if terminal.publish_scrollback(acked) && !network.shutdown_in_progress() {
                 network.set_current_state(terminal);
@@ -1017,6 +1024,8 @@ impl Serve<'_> {
                 if self.force_connection_change_evt || self.saved_addr != network.get_remote_addr()
                 {
                     self.saved_addr = network.get_remote_addr();
+                    /* another network, with round trips of its own */
+                    self.history_window = HistoryWindow::new(now);
 
                     /* a remote state arrived, so the address is set; upstream's
                     getnameinfo would fail on an empty one, as this does */
@@ -1153,6 +1162,13 @@ impl Serve<'_> {
                 TIMEOUT_IF_NO_CLIENT / 1000
             );
             return Ok(Next::Break);
+        }
+
+        if terminal.get_scrolled_total() > self.acked_scrolled {
+            self.history_window.outstanding(now, network.timeout());
+            terminal.set_scrollback_window(self.history_window.size());
+        } else {
+            self.history_window.idle(now);
         }
 
         network.tick()?;

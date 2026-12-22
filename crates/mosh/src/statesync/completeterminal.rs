@@ -40,7 +40,7 @@
 //! backlog of lines not yet delivered, shared by every copy of this state.
 //! The state itself only carries `scrolled_total`, the number of lines
 //! published so far. The server loop publishes (`publish_scrollback`) at
-//! most `ScrolledRing::WINDOW` bytes of lines beyond what the client has
+//! most a window (`ScrolledRing::WINDOW` or more) of bytes of lines beyond what the client has
 //! acknowledged, so every diff stays a few fragments long and history
 //! trickles behind the screen; the screen itself is never held back.
 //! `diff_from` sends the published lines numbered
@@ -120,6 +120,8 @@ pub struct ScrolledRing {
     bytes: usize,
     /// Cap on `bytes`.
     limit: usize,
+    /// Bytes that may be published beyond the acknowledged lines.
+    window: usize,
 }
 
 /// mosh-rs scrollback: the longest rendered line the server sends and the
@@ -138,7 +140,7 @@ const MAX_FIRST_INDEX: u64 = 1 << 63;
 
 impl ScrolledRing {
     /// Bytes of rendered lines published beyond the client's acknowledged
-    /// count: the payload of four fragments at upstream's IPv4 MTU
+    /// count, unless `Complete::set_scrollback_window` allows more: the payload of four fragments at upstream's IPv4 MTU
     /// (1280 - 28 IP/UDP - 12 nonce and timestamps - 16 OCB tag - 10
     /// fragment header = 1214 bytes each). Lines compress well (`seq` about
     /// 4:1), so a typical diff carries them in one or two fragments; even
@@ -153,6 +155,7 @@ impl ScrolledRing {
             published: 0,
             bytes: 0,
             limit,
+            window: Self::WINDOW,
         }
     }
 
@@ -203,7 +206,7 @@ impl ScrolledRing {
 
     /// Frees the lines up to `acked` (the client has them) and publishes
     /// lines until the bytes published beyond `acked` would exceed
-    /// `WINDOW`, always at least one line when none is outstanding, and
+    /// the window, always at least one line when none is outstanding, and
     /// dropped runs whole. Returns the new published count.
     fn publish(&mut self, acked: u64) -> u64 {
         while let Some(e) = self.entries.front_mut() {
@@ -231,7 +234,7 @@ impl ScrolledRing {
         while p < self.entries.len() {
             let e = &self.entries[p];
             if let Backlog::Line(l) = e {
-                if used > 0 && used + l.len() > Self::WINDOW {
+                if used > 0 && used + l.len() > self.window {
                     break;
                 }
                 used += l.len();
@@ -414,6 +417,13 @@ impl Complete {
         let changed = published != self.scrolled_total;
         self.scrolled_total = published;
         changed
+    }
+
+    /// mosh-rs scrollback, server: how many bytes of lines may be on the way.
+    pub fn set_scrollback_window(&mut self, bytes: usize) {
+        if let Some(ring) = &self.ring {
+            ring.borrow_mut().window = bytes;
+        }
     }
 
     /// mosh-rs scrollback, server: lines captured so far (published or not).
