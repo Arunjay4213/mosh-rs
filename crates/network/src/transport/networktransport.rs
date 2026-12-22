@@ -368,6 +368,11 @@ impl<MyState: State, RemoteState: State> Transport<MyState, RemoteState> {
         self.verbose = s_verbose;
     }
 
+    /// mosh-rs: the user waits for the answer to a key (see `TransportSender::key_pressed`).
+    pub fn key_pressed(&mut self) {
+        self.sender.key_pressed();
+    }
+
     /// Minimum ms to collect changes before sending.
     pub fn set_send_delay(&mut self, new_delay: u32) {
         self.sender.set_send_delay(new_delay);

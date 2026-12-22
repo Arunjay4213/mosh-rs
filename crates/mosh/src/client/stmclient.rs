@@ -845,6 +845,8 @@ impl STMClient {
             self.overlays.get_prediction_engine().reset();
         }
 
+        self.net().key_pressed();
+
         for &the_byte in &buf[..bytes_read] {
             if !paste {
                 self.overlays

@@ -1004,6 +1004,7 @@ impl Serve<'_> {
                 if !us.empty() {
                     /* register input frame number for future echo ack */
                     terminal.register_input_frame(self.last_remote_num, now);
+                    network.key_pressed();
                 }
 
                 /* update client with new state of terminal */
