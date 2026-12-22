@@ -268,6 +268,32 @@ gets a hangup signal, as when a terminal is closed.  If a client is
 attached to the session, \fBmosh\fP asks first.
 
 .TP
+.B \-\-notify=\fIMODE\fP
+How this terminal shows the desktop notifications that programs on the
+remote host send (mosh-rs only; needs the mosh-rs \fBmosh-server\fP
+there).  Notifications sent while the client was offline arrive when it
+is back.  \fBauto\fP, the default, chooses by the terminal's name;
+\fBosc9\fP, \fBosc777\fP and \fBosc99\fP name one sequence, \fBbell\fP
+only rings the bell, and \fBoff\fP shows nothing.  Inside tmux this needs
+\fBset \-g allow\-passthrough on\fP; without it tmux only shows its bell.
+
+.TP
+.B \-\-notify\-command=\fIPROGRAM\fP
+Run the local \fIPROGRAM\fP for each notification and each bell.  It gets
+no arguments and no shell is involved.  The environment holds
+\fBMOSH_NOTIFY_KIND\fP (\fBnotification\fP or \fBbell\fP),
+\fBMOSH_NOTIFY_TITLE\fP, \fBMOSH_NOTIFY_BODY\fP and
+\fBMOSH_NOTIFY_HOST\fP.  The text comes from the remote host: do not let
+the program run it.
+
+.TP
+.B \-\-keyboard=off
+Do not ask this terminal for its extended keyboard modes and colors
+(mosh-rs only).  By default, remote programs that use the kitty keyboard
+protocol or xterm's modifyOtherKeys get keys such as Shift+Enter, if this
+terminal has them.
+
+.TP
 .B \-\-local
 Invoke \fBmosh-server\fP locally, without using \fBssh\fP.  This
 option requires the \fBhost\fP argument to be a local, numeric

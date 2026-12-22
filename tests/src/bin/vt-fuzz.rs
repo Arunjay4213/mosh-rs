@@ -131,7 +131,7 @@ fn text(r: &mut Rng, out: &mut Vec<u8>, n: usize) {
 }
 
 fn piece(r: &mut Rng, out: &mut Vec<u8>) {
-    match r.below(30) {
+    match r.below(31) {
         // CSI with 0-6 params, optional private prefix and intermediate, any final byte.
         0..=4 => {
             if r.chance(1, 12) {
@@ -383,6 +383,39 @@ fn piece(r: &mut Rng, out: &mut Vec<u8>) {
             for i in 0..n {
                 out.extend_from_slice(format!("line {}\r\n", i).as_bytes());
             }
+        }
+        // The mosh-rs v0.2 extensions (PLAN.md 13.3), which are off here and
+        // must then do exactly what upstream does: nothing, or for a colon
+        // swallow the sequence.
+        29 => {
+            let s = match r.below(6) {
+                0 => format!("\x1b[{}{}u", r.pick(&[">", "<", "=", "?"]), params(r, 2)),
+                1 => format!("\x1b[>4;{}{}", param(r), r.pick(&["m", "n"])),
+                2 => format!("\x1b[{};4:{};{}m", param(r), r.below(7), param(r)),
+                3 => format!(
+                    "\x1b[{};{}:2::{}:{}:{}{}",
+                    param(r),
+                    r.pick(&["38", "48", "58"]),
+                    param(r),
+                    param(r),
+                    r.below(256),
+                    r.pick(&["m", "?m", " m", ":", ":H", "\n5m", "\x1b", "H", "u"])
+                ),
+                4 => format!("\x1b[{};58;5;{}m", param(r), param(r)),
+                _ => format!(
+                    "\x1b]{}{}",
+                    r.pick(&[
+                        "9;",
+                        "9;4;1;",
+                        "777;notify;a;",
+                        "99;i=1:d=0;",
+                        "10;?;",
+                        "11;?"
+                    ]),
+                    r.pick(&["text\x07", "\x1b\\", "?\x07", "\u{e9};\x07"])
+                ),
+            };
+            out.extend_from_slice(s.as_bytes());
         }
         // DCS / SOS / PM / APC strings, random raw bytes.
         _ => {

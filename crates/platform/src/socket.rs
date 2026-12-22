@@ -179,6 +179,10 @@ mod unix {
         if fd < 0 {
             return Err(SysError::new("socket", last_errno()));
         }
+        // mosh-rs (PLAN.md 13.3): not for the programs the client starts
+        // (`--notify-command`). A failure only leaves it open in them.
+        // SAFETY: plain fcntl(2) call on the descriptor just created.
+        unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
         // SAFETY: fd is a freshly created socket that nothing else owns;
         // the UdpSocket takes ownership and closes it on drop.
         let sock = unsafe { UdpSocket::from_raw_fd(fd) };

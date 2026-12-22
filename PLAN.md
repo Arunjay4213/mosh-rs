@@ -200,7 +200,7 @@ Design, all gated on negotiation so old peers see byte-identical behavior:
    Each window needs about one round trip plus the client's 100 ms delayed ack: the history of `seq 1 50000` (about 380 KiB rendered) is complete after 9 s on loopback and 17 s at 100 ms round trip, while the final screen arrives as fast as without scrollback (0.25 s and 0.35 s).
 4. Client rendering.
    Opt-in: `mosh --scrollback` starts the client with `MOSH_SCROLLBACK=1` (section 8); the client reads that variable, so `mosh-client` alone can be tested the same way.
-   Without it the client is upstream's, byte for byte, and sends no capability.
+   Without it the client is upstream's, byte for byte, and does not send this capability (since 0.2 it sends the others, 13.3).
    With it the client sends the capability as the first event and starts exactly as upstream, in the alternate screen, so the "Connecting..." and "Nothing received" messages never touch the host's main screen.
    It decides when the first frame from the server has been applied (`get_remote_state_num() != 0`): if the frame carried the announcement (6.3), it writes `close()` (which ends with rmcup: back to the main screen, cursor back where it was before mosh started), switches its `Display` to host-history mode (no smcup or rmcup from then on), and writes one CR LF per screen row, so the host's rows down to the cursor (the shell prompt that started mosh, and what was above it) scroll into the host's history before the first full repaint.
    Otherwise it stays in the alternate screen as upstream and shows "Server does not support scrollback; using the alternate screen." in the notification bar for 5 s (6.5).
@@ -354,6 +354,8 @@ The default client is `mosh-client` (`mosh-client.exe` on Windows) next to the l
     A client that got one leaves the session running when its window is closed, on SIGTERM and on `Ctrl-^ d` (`ClientBuffers::Instruction` field 5), where upstream ends it; without one it behaves as upstream.
     A client whose window is closed waits for the server's answer, where upstream exits at the SIGCONT that follows the SIGHUP.
     `--ls` makes the abbreviation `--l` of `--local` ambiguous.
+24. Notifications, the keyboard protocols, more text styles and colour queries (section 13.3), only between mosh-rs peers that negotiated them.
+    `mosh-client` asks its terminal a few questions at startup, where upstream sends nothing; `--keyboard=off` stops that.
 
 Anything else that differs from upstream is a bug.
 
@@ -557,3 +559,66 @@ Limits:
 - If somebody empties `/tmp`, sessions already running can no longer be listed.
 
 Tests: `tests/tests/attach.rs`.
+
+### 13.3 Notifications, keyboard protocol, text styles and colour queries
+
+Everything here is off until the client's capabilities ask for it, so a stock peer on either side sees upstream's bytes.
+The client asks by default; `--notify=off` and `--keyboard=off` leave the two larger parts out.
+
+**Numbers.**
+`ClientCapabilities`: 2 `notifications` (bool), 3 `keyboard` (uint32), 5 `text_styles` (bool), 6 `colors` (`HostColors { fg, bg }`).
+`HostBuffers.Instruction`: 12 `KeyboardMode`, 14 `Notifications`.
+11 was reserved for notifications, but 0.1.6 ships it as `SelectionRepeats` (9.22), so 14 is used.
+
+**Notifications.**
+- Server: the emulator reads OSC 9, OSC 777 `notify` and OSC 99 (title and body, chunks, base64; icons, buttons, sounds and close requests are ignored) and hands each finished notification to `Complete::act`, the way scrolled rows are handed over (6.2).
+  OSC 9 whose first field is a number from 1 to 12 is a ConEmu command (9;4 is progress, 9;9 the directory) and is not a notification; kitty applies the same rule.
+- Text is untrusted. Both ends cut the title to 128 and the body to 512 bytes, turn line breaks and tabs into spaces, and drop C0, DEL, C1, line separators and bidirectional control characters.
+- `NotificationBacklog` numbers them from 1 and keeps the newest 8 that the client has not acknowledged. It is shared by all copies of the server's state, as `ScrolledRing` is.
+  `Complete` carries `notified_total`, which is part of equality and stays 0 without the capability.
+- Wire: `Notifications { last = 1; item = 2 (title, body); delivered = 3 }`. The items are numbered `last - len + 1 ..= last`, so no per-item number is needed.
+  `delivered` is the highest number a client has acknowledged; the client counts a gap above it as "N more", so a client that attaches later does not report what an earlier one already showed.
+  A diff covers `(existing, self]`; the client drops numbers it has, so a repeated diff shows nothing twice.
+- Client: writes them after the frame, oldest first, after one line "N more notifications" if some were not kept.
+  No single form works everywhere, so the client picks by environment and `--notify=MODE` overrides it:
+  kitty OSC 99; iTerm2 OSC 9 (it has no 777); Ghostty, WezTerm and foot OSC 777; Windows Terminal and unknown terminals OSC 777 and a bell, because Windows Terminal ignores OSC 777 unless `compatibility.allowOSC777` is set and a terminal without notifications still shows a bell; the Linux console and GNU screen a bell.
+  Inside tmux the sequence is wrapped in tmux's passthrough, which needs `allow-passthrough on`, and a bell is added, which tmux forwards and flags without any setting.
+  WezTerm drops an OSC 9 that holds `;` and cuts OSC 777 there, so `;` becomes `,` in OSC 777; an OSC 9 text that starts with a digit gets a leading space.
+- `--notify-command=PROGRAM` runs PROGRAM, with no arguments and no shell, for each notification and bell. The text is only in the environment (`MOSH_NOTIFY_KIND`, `_TITLE`, `_BODY`, `_HOST`). At most 4 run at once and 9 wait; stdin, stdout and stderr are the null device.
+- `Complete::last_unacknowledged_notification()` gives kind, title, body and wall-clock time for `mosh ls`. States: `None`, `Raised`, `Delivered`.
+  A notification or bell raises it (a bell never replaces a text). It becomes `Delivered` when the client acknowledges a state that has it; for a client without the capability, a text counts as delivered at once.
+  It clears when user input arrives while it is `Delivered`: the user could see it and then typed. Input that was already on its way does not clear it.
+- `Complete::forget_client_extensions()` is for a server that gives the session to another client (13.1): the new client gets the undelivered notifications and the keyboard mode if it asks, and what waits becomes `Delivered`, so it clears with the first key typed there.
+
+**Keyboard.**
+- Server: `KeyboardState` holds the kitty flags with one stack of 8 for the main and one for the alternate screen, and the modifyOtherKeys level. RIS clears it. It is tracked always and compared never; `Complete` copies the resulting mode into a compared field only when the capability is on.
+- The capability's value is the set of kitty flags the client's terminal really has, 0 for none. The server answers `CSI ? u` only when it is not 0, and masks what programs ask for with it.
+  Claude Code sends `CSI ? u` and turns its keyboard mode on only after an answer (measured, 2.1.354), so without this Shift+Enter cannot work. modifyOtherKeys has no such question in use; it is mirrored as asked, and `CSI ? 4 m` stays unanswered as in upstream.
+- Detection, before the first packet, because the server starts the program when that arrives: `OSC 10;?`, `OSC 11;?`, `CSI ? u`, `CSI c`. Every terminal answers the last one, so its answer ends the wait; the limit is 250 ms.
+  If the kitty question was answered, a second round sets all flags, asks again and pops, which gives the flags the terminal really took.
+  An answer that comes later is still removed from the input, and sent as a new capabilities event.
+  TERM `linux`, `dumb` or unset is not asked.
+- Client: pushes one entry on the terminal's stack when a program first needs flags, changes it with `CSI = flags u`, and pops it when flags return to 0. It is popped before every switch of the terminal's screen, on exit, on suspend and from the panic hook, because the terminal keeps one stack per screen.
+- Input: while any of this has been on, or an answer is due, input goes through `HostKeys::scan`, which takes whole key sequences and works out the byte the old encoding would have sent. The escape key, `.`, Ctrl-Z and Ctrl-L are recognised by that byte, so they work in every encoding.
+  When the escape key is seen, the client turns the keyboard modes off until the next key, so the next key arrives plainly on every layout. Key releases and modifier keys do not end the escape sequence.
+  The client sets exactly the flags the program asked for. An earlier version added alternate keys (flag 4) for its own use and removed them from the keys again; but WezTerm then sends Shift+1 as `CSI 49:33;2u` instead of `!`, and Neovim read a `1`.
+  The price: where `^` is Shift and a key other than 6 (an Italian keyboard), Ctrl-^ is recognised only if the program asked for alternate keys. Ctrl-6 is the same byte in the old encoding and works on those keyboards too.
+  Prediction gets the plain byte for unmodified keys and no key releases.
+  An unfinished sequence at the end of a read is held for 50 ms at most; a lone ESC is held only while an answer is due, or while keys can arrive in the kitty encoding: in that mode and for one second after it.
+
+**Text styles.**
+Upstream 1.4 ignores SGR 2 and 9, drops a whole SGR that holds a colon (`4:3`), and reads `58;5;N` as blink plus something else.
+So with the capability off the server's emulator does not record any of them, and its frames never hold them.
+With it on, both emulators know dim, strikethrough, the five underline styles, the underline colour and the colon forms of 38 and 48.
+The style and colour of an underline are written as separate SGR sequences after the main one, so a terminal that does not know the colon form still shows a plain underline in the right colours.
+
+**Colour queries.**
+The server answers `OSC 10;?` and `OSC 11;?` with the client terminal's colours, which the client sends as numbers (three 16-bit values each), never as text. Without them it stays silent, as upstream. A theme change during the session is not noticed.
+
+**Attacks considered.**
+- A program or server puts escape sequences into notification text: stripped on both ends, base64 decoded before stripping, and OSC 99 is written as base64.
+- A server floods notifications: 8 are kept per state on the server, the client keeps 8 of whatever it is sent, and commands are capped.
+- A notification text reaches a shell: it never does; the program gets it in the environment.
+- A server claims huge or decreasing numbers: rejected as malformed (9.8).
+- A server sets a keyboard mode that locks the user in: only the 5 defined flags and levels 0-2 are accepted, and the escape key is recognised in every encoding.
+- A program's text makes the server type into the shell: replies hold only numbers, and an OSC 99 id cut to 64 characters of `[A-Za-z0-9_+.-]`.

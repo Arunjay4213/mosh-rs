@@ -280,7 +280,14 @@ fn csi_param_rule(ch: wchar_t) -> Transition {
         return Transition::act(Param);
     }
 
-    if (ch == 0x3A) || ((0x3C..=0x3F).contains(&ch)) {
+    // mosh-rs (PLAN.md 13.3): upstream swallows a sequence that holds a colon
+    // here (CSI_Ignore). The dispatcher does that now, so that it can read
+    // `4:3` and the like when text styles are on.
+    if ch == 0x3A {
+        return Transition::act(Param);
+    }
+
+    if (0x3C..=0x3F).contains(&ch) {
         return Transition::to(CSI_Ignore);
     }
 

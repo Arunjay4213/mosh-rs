@@ -33,6 +33,7 @@
 
 use std::rc::Rc;
 
+use crate::extensions;
 use crate::parseraction::{wchar_t, Action};
 use crate::terminaldispatcher::Function_Type::{CONTROL, CSI, ESCAPE};
 use crate::terminaldispatcher::{DispatchRegistry, Dispatcher, Function_Type};
@@ -40,7 +41,7 @@ use crate::terminaldispatcher::{MAXIMUM_CLIPBOARD_SIZE, OSC_52};
 use crate::terminalframebuffer::{title_type, Framebuffer, Hyperlink, Renditions};
 use crate::terminalframebuffer::{CursorShape, Selection};
 use crate::terminalframebuffer::{MouseEncodingMode, MouseReportingMode};
-use crate::terminalframebuffer::{MOUSE_ENCODING_DEFAULT, MOUSE_REPORTING_NONE};
+use crate::terminalframebuffer::{UnderlineStyle, MOUSE_ENCODING_DEFAULT, MOUSE_REPORTING_NONE};
 
 /* Terminal functions -- routines activated by CSI, escape or a control char */
 
@@ -450,6 +451,43 @@ fn Ctrl_BEL(fb: &mut Framebuffer, _dispatch: &mut Dispatcher) {
     fb.ring_bell();
 }
 
+/// Sets the colour an SGR 38, 48 or (mosh-rs) 58 names.
+fn set_sgr_color(fb: &mut Framebuffer, rendition: i32, color: i32) {
+    match rendition {
+        38 => fb.ds.set_foreground_color(color),
+        48 => fb.ds.set_background_color(color),
+        _ => fb.ds.set_underline_color(color),
+    }
+}
+
+/// mosh-rs (PLAN.md 13.3): an SGR parameter with colons: `4:0`-`4:5`,
+/// `38:5:N`, `38:2:R:G:B` and `38:2:SPACE:R:G:B`, also with 48 and 58.
+fn sgr_subparams(fb: &mut Framebuffer, rendition: i32, sub: &[i32]) {
+    let byte = |v: i32| (0..=255).contains(&v);
+    match (rendition, sub) {
+        (4, [style]) => {
+            let style = match style {
+                0 => None,
+                2 => Some(UnderlineStyle::Double),
+                3 => Some(UnderlineStyle::Curly),
+                4 => Some(UnderlineStyle::Dotted),
+                5 => Some(UnderlineStyle::Dashed),
+                _ => Some(UnderlineStyle::Single),
+            };
+            fb.ds.set_underline(style);
+        }
+        (38 | 48 | 58, [5, n]) if byte(*n) => set_sgr_color(fb, rendition, *n),
+        (38 | 48 | 58, [2, r, g, b] | [2, _, r, g, b, ..])
+            if [r, g, b].iter().all(|&&v| byte(v)) =>
+        {
+            // The three values are 0..=255, so the casts are lossless.
+            let color = Renditions::make_true_color(*r as u32, *g as u32, *b as u32);
+            set_sgr_color(fb, rendition, color as i32);
+        }
+        _ => {}
+    }
+}
+
 /* select graphics rendition -- e.g., bold, blinking, etc. */
 // Upstream name, kept so the port can be compared line by line.
 #[allow(non_snake_case)]
@@ -457,27 +495,31 @@ fn CSI_SGR(fb: &mut Framebuffer, dispatch: &mut Dispatcher) {
     let mut i: i32 = 0;
     while i < dispatch.param_count() {
         let rendition = dispatch.getparam(i as usize, 0);
+        // mosh-rs (PLAN.md 13.3): colons get here only with text styles on.
+        if let Some(sub) = dispatch.subparams(i as usize) {
+            sgr_subparams(fb, rendition, &sub);
+            i += 1;
+            continue;
+        }
+        let is_color =
+            rendition == 38 || rendition == 48 || (rendition == 58 && fb.ext.text_styles);
         /* We need to special-case the handling of [34]8 ; 5 ; Ps,
         because Ps of 0 in that case does not mean reset to default, even
         though it means that otherwise (as usually renditions are applied
         in order). */
-        if (rendition == 38 || rendition == 48)
+        if is_color
             && (dispatch.param_count() - i >= 3)
             && (dispatch.getparam((i + 1) as usize, -1) == 5)
         {
             let c = dispatch.getparam((i + 2) as usize, 0);
-            if rendition == 38 {
-                fb.ds.set_foreground_color(c);
-            } else {
-                fb.ds.set_background_color(c);
-            }
+            set_sgr_color(fb, rendition, c);
             i += 2;
             i += 1;
             continue;
         }
 
         /* True color support: ESC[ ... [34]8;2;<r>;<g>;<b> ... m */
-        if (rendition == 38 || rendition == 48)
+        if is_color
             && (dispatch.param_count() - i >= 5)
             && (dispatch.getparam((i + 1) as usize, -1) == 2)
         {
@@ -490,18 +532,18 @@ fn CSI_SGR(fb: &mut Framebuffer, dispatch: &mut Dispatcher) {
 
             // Upstream passes the unsigned color to an int parameter: values above
             // i32::MAX (red >= 32768) become negative, keeping the same bits.
-            if rendition == 38 {
-                fb.ds.set_foreground_color(color as i32);
-            } else {
-                fb.ds.set_background_color(color as i32);
-            }
+            set_sgr_color(fb, rendition, color as i32);
             i += 4;
             i += 1;
             continue;
         }
 
         // rendition is 0..=65535 (getparam default 0), so the cast is lossless.
-        fb.ds.add_rendition(rendition as u32);
+        if fb.ext.text_styles {
+            fb.ds.add_text_style(rendition as u32);
+        } else {
+            fb.ds.add_rendition(rendition as u32);
+        }
         i += 1;
     }
 }
@@ -721,6 +763,10 @@ impl Dispatcher {
         // Taken, not borrowed: a large clipboard must not stay in the
         // dispatcher, which is copied with every saved state.
         let s = &std::mem::take(&mut self.OSC_string);
+        // mosh-rs (PLAN.md 13.3): strings that upstream ignores.
+        if fb.ext.osc(s, &mut self.terminal_to_host) {
+            return;
+        }
         let c = |x: char| x as wchar_t;
         /* handle osc copy clipboard sequence 52 */
         if let Some(rest) = s.strip_prefix(&OSC_52) {
@@ -852,4 +898,12 @@ pub(crate) fn register_all(r: &mut DispatchRegistry) {
     f(CSI, b"T", CSI_SU, true);
     /* mosh-rs; clears the wrap state as upstream does for unknown sequences */
     f(CSI, b" q", CSI_DECSCUSR, true);
+    /* mosh-rs (PLAN.md 13.3); they clear the wrap state as upstream does for
+    unknown sequences */
+    f(CSI, b">u", extensions::kitty_push, true);
+    f(CSI, b"<u", extensions::kitty_pop, true);
+    f(CSI, b"=u", extensions::kitty_set, true);
+    f(CSI, b"?u", extensions::kitty_query, true);
+    f(CSI, b">m", extensions::modify_other_keys, true);
+    f(CSI, b">n", extensions::disable_modify_other_keys, true);
 }

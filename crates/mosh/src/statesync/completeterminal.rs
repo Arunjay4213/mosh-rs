@@ -65,14 +65,16 @@ use std::rc::Rc;
 
 use mosh_network::prost::Message;
 use mosh_network::proto::host_buffers::{
-    EchoAck, HostBytes, HostMessage, Instruction, ResizeMessage, ScreenMode, ScrolledLines,
+    self, EchoAck, HostBytes, HostMessage, Instruction, ResizeMessage, ScreenMode, ScrolledLines,
     SelectionRepeats, SessionInfo,
 };
 use mosh_network::transport::dos_detected;
 use mosh_network::{CryptoError, State};
+use mosh_terminal::keyboard::ALL_KITTY_FLAGS;
 use mosh_terminal::terminalframebuffer::Framebuffer;
-use mosh_terminal::{Actions, Display, Emulator, Resize, UTF8Parser};
+use mosh_terminal::{Actions, Display, Emulator, HostColors, KeyboardMode, Resize, UTF8Parser};
 
+use super::notifications::{NotificationBacklog, ReceivedNotifications, Unacknowledged};
 use super::user::UserAction;
 
 /// Upstream `std::list<std::pair<uint64_t, uint64_t>>`: (frame number, time).
@@ -129,9 +131,9 @@ pub struct ScrolledRing {
 
 /// mosh-rs scrollback: the longest rendered line the server sends and the
 /// client accepts (review G1). `render_scrolled_row` writes per cell at most
-/// a 50-byte SGR, a grapheme of up to 32 bytes plus a 4-byte character, and
-/// an OSC 8 link of up to 16 KiB (the parser's OSC limit); 256 KiB is a row
-/// of 1000 columns with truecolor and a new 200-byte link in every cell, far
+/// a 100-byte SGR (with the styles of PLAN.md 13.3), a grapheme of up to 32
+/// bytes plus a 4-byte character, and an OSC 8 link of up to 16 KiB (the
+/// parser's OSC limit); 256 KiB is a row of 1000 columns with truecolor and a new 200-byte link in every cell, far
 /// above what programs write. The server records a longer row as a dropped
 /// line, so a client can treat a longer line as malformed (PLAN.md 9.8).
 pub const MAX_SCROLLED_LINE: usize = 256 * 1024;
@@ -420,6 +422,23 @@ pub struct Complete {
     opened_elsewhere: bool,
     /// mosh-rs (PLAN.md 13.1): the session's number, if it can be attached to.
     session_id: Option<u32>,
+
+    /// mosh-rs notifications (PLAN.md 13.3), server: the ones the client has
+    /// not acknowledged, shared by every copy of this state.
+    notifications: Option<Rc<RefCell<NotificationBacklog>>>,
+    /// Server: the client asked for notifications.
+    notifications_on: bool,
+    /// Number of the newest notification in this state; 0 unless the client
+    /// asked for them.
+    notified_total: u64,
+    /// Client: where `apply_string` puts received notifications.
+    received_notifications: Option<Rc<RefCell<ReceivedNotifications>>>,
+    /// mosh-rs keyboard (PLAN.md 13.3), server: the client asked for the
+    /// keyboard mode.
+    keyboard_on: bool,
+    /// How the client's terminal should encode keys; the default unless the
+    /// client asked for it.
+    keyboard: KeyboardMode,
 }
 
 impl Complete {
@@ -442,6 +461,92 @@ impl Complete {
             scrollback_on: false,
             opened_elsewhere: false,
             session_id: None,
+            notifications: None,
+            notifications_on: false,
+            notified_total: 0,
+            received_notifications: None,
+            keyboard_on: false,
+            keyboard: KeyboardMode::default(),
+        }
+    }
+
+    /// mosh-rs notifications, server: collect what programs raise, whether or
+    /// not a client asks for it (PLAN.md 13.3).
+    pub fn collect_notifications(&mut self) {
+        self.terminal.get_fb_mut().ext.collect_notifications();
+        self.notifications = Some(Rc::default());
+    }
+
+    /// mosh-rs notifications, server: `acked` is the newest state the client
+    /// has acknowledged.
+    pub fn notifications_acknowledged(&self, acked: &Complete) {
+        if let Some(n) = &self.notifications {
+            n.borrow_mut()
+                .acknowledged(acked.notified_total, acked.get_fb().get_bell_count());
+        }
+    }
+
+    /// mosh-rs, server (PLAN.md 13.3): another client takes the session over
+    /// and says itself what it can do. What the program asked for stays.
+    pub fn forget_client_extensions(&mut self) {
+        let ext = &mut self.terminal.get_fb_mut().ext;
+        ext.supported_kitty_flags = 0;
+        ext.text_styles = false;
+        ext.notifications_shown = false;
+        ext.colors = HostColors::default();
+        self.keyboard_on = false;
+        self.keyboard = KeyboardMode::default();
+        self.notifications_on = false;
+        self.notified_total = 0;
+        if let Some(n) = &self.notifications {
+            n.borrow_mut().new_client();
+        }
+    }
+
+    /// mosh-rs notifications, server: the last notification or bell that the
+    /// user has not reacted to: no input came since the client showed it.
+    pub fn last_unacknowledged_notification(&self) -> Option<Unacknowledged> {
+        self.notifications.as_ref()?.borrow().unacknowledged()
+    }
+
+    /// mosh-rs notifications, client: from now on `apply_string` delivers
+    /// notifications to the returned queue, whichever copy it is called on.
+    pub fn enable_notifications_receive(&mut self) -> Rc<RefCell<ReceivedNotifications>> {
+        self.received_notifications
+            .get_or_insert_with(Rc::default)
+            .clone()
+    }
+
+    /// mosh-rs text styles, client: understand them in the server's frames.
+    /// Every state that arrives is a copy of this one.
+    pub fn enable_text_styles(&mut self) {
+        self.terminal.get_fb_mut().ext.text_styles = true;
+    }
+
+    /// mosh-rs keyboard: how the client's terminal should encode keys.
+    pub fn keyboard_mode(&self) -> KeyboardMode {
+        self.keyboard
+    }
+
+    /// mosh-rs, server: copies what the program's output changed in the
+    /// emulator's extensions into the state the client is sent.
+    fn update_extensions(&mut self, old_bell_count: u32) {
+        if let Some(backlog) = &self.notifications {
+            let mut backlog = backlog.borrow_mut();
+            for n in self.terminal.get_fb_mut().ext.take_notifications() {
+                backlog.raise(n, self.notifications_on);
+            }
+            let bell_count = self.terminal.get_fb().get_bell_count();
+            if bell_count != old_bell_count {
+                backlog.bell(bell_count);
+            }
+            if self.notifications_on {
+                self.notified_total = backlog.last();
+            }
+        }
+        if self.keyboard_on {
+            let fb = self.terminal.get_fb();
+            self.keyboard = fb.ext.keyboard_mode(fb.ds.alternate_screen);
         }
     }
 
@@ -541,7 +646,9 @@ impl Complete {
 
     /// Feeds host output bytes; returns the replies for the host.
     pub fn act(&mut self, s: &[u8]) -> Vec<u8> {
+        let old_bell_count = self.get_fb().get_bell_count();
         let terminal_to_host = self.act_octets(s);
+        self.update_extensions(old_bell_count);
         // mosh-rs scrollback: render the rows that scrolled off into the
         // backlog; publish_scrollback decides when they are sent.
         if let Some(ring) = &self.ring {
@@ -586,7 +693,12 @@ impl Complete {
     pub fn act_action(&mut self, act: UserAction<'_>) -> Vec<u8> {
         /* apply action to terminal */
         match act {
-            UserAction::UserByte(u) => u.act_on_terminal(&mut self.terminal),
+            UserAction::UserByte(u) => {
+                if let Some(n) = &self.notifications {
+                    n.borrow_mut().user_input();
+                }
+                u.act_on_terminal(&mut self.terminal)
+            }
             UserAction::Resize(r) => r.act_on_terminal(&mut self.terminal),
             UserAction::Capabilities(c) => {
                 // mosh-rs (PLAN.md 6.1): a client turns scrollback on once;
@@ -600,6 +712,16 @@ impl Complete {
                     }
                     self.scrollback_on = true;
                 }
+                // mosh-rs (PLAN.md 13.3)
+                let ext = &mut self.terminal.get_fb_mut().ext;
+                ext.supported_kitty_flags = c.keyboard.unwrap_or(0);
+                ext.text_styles = c.text_styles;
+                ext.notifications_shown = c.notifications;
+                ext.colors = c.colors;
+                self.notifications_on = c.notifications;
+                self.keyboard_on = c.keyboard.is_some();
+                let bell_count = self.get_fb().get_bell_count();
+                self.update_extensions(bell_count);
             }
             /* mosh-rs (PLAN.md 13.1): about the client, not the terminal */
             UserAction::Detach => {}
@@ -783,6 +905,33 @@ impl Complete {
             }
         }
 
+        // mosh-rs keyboard and notifications (PLAN.md 13.3): never present
+        // unless the client asked for them.
+        if self.keyboard != existing.keyboard {
+            output.instruction.push(Instruction {
+                keyboardmode: Some(host_buffers::KeyboardMode {
+                    kitty_flags: Some(self.keyboard.kitty_flags.into()),
+                    modify_other_keys: Some(self.keyboard.modify_other_keys.into()),
+                }),
+                ..Default::default()
+            });
+        }
+        if self.notified_total != existing.notified_total {
+            let notifications = match (&self.notifications, with_lines) {
+                (Some(backlog), true) => backlog
+                    .borrow()
+                    .message(existing.notified_total, self.notified_total),
+                _ => host_buffers::Notifications {
+                    last: Some(self.notified_total),
+                    ..Default::default()
+                },
+            };
+            output.instruction.push(Instruction {
+                notifications: Some(notifications),
+                ..Default::default()
+            });
+        }
+
         output.encode_to_vec()
     }
 }
@@ -805,6 +954,8 @@ impl PartialEq for Complete {
             && (self.opened_elsewhere == x.opened_elsewhere)
             && (self.session_id == x.session_id)
             && (!self.scrollback_on || self.alternate_screen() == x.alternate_screen())
+            && (self.notified_total == x.notified_total)
+            && (self.keyboard == x.keyboard)
     }
 }
 
@@ -913,6 +1064,28 @@ impl State for Complete {
                 // mosh-rs (PLAN.md 13.1)
                 self.opened_elsewhere = i.opened_elsewhere.unwrap_or(false);
                 self.session_id = i.id;
+            } else if let Some(k) = &inst.keyboardmode {
+                // mosh-rs keyboard (PLAN.md 13.3): only values that exist.
+                self.keyboard = KeyboardMode {
+                    kitty_flags: (k.kitty_flags.unwrap_or(0) & u32::from(ALL_KITTY_FLAGS)) as u8,
+                    modify_other_keys: k.modify_other_keys.unwrap_or(0).min(2) as u8,
+                };
+            } else if let Some(n) = &inst.notifications {
+                // mosh-rs notifications (PLAN.md 13.3).
+                let last = n.last.unwrap_or(0);
+                if last < self.notified_total
+                    || last > MAX_FIRST_INDEX
+                    || n.item.len() as u64 > last
+                {
+                    return Err(dos_detected(
+                        "notification numbers do not go backwards",
+                        "Complete::apply_string",
+                    ));
+                }
+                if let Some(received) = &self.received_notifications {
+                    received.borrow_mut().receive(n);
+                }
+                self.notified_total = last;
             }
         }
         Ok(())
@@ -979,6 +1152,16 @@ impl State for Complete {
                 "Scrollback mode mismatch: {} vs. {}.",
                 self.scrollback_on,
                 other.scrollback_on
+            );
+            ret = true;
+        }
+        if (self.notified_total, self.keyboard) != (other.notified_total, other.keyboard) {
+            errln!(
+                "Notification count or keyboard mode mismatch: {} {:?} vs. {} {:?}.",
+                self.notified_total,
+                self.keyboard,
+                other.notified_total,
+                other.keyboard
             );
             ret = true;
         }

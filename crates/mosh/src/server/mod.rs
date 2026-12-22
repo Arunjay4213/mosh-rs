@@ -606,6 +606,7 @@ fn run_server(
     let mut terminal = Complete::new(window_size.ws_col as usize, window_size.ws_row as usize);
     /* mosh-rs scrollback: used only if the client's capabilities ask for it */
     terminal.set_scrollback_limit(scrollback);
+    terminal.collect_notifications(); /* mosh-rs (PLAN.md 13.3) */
 
     /* open network */
     let blank = UserStream::new();
@@ -1023,7 +1024,9 @@ impl Serve<'_> {
 
             /* mosh-rs scrollback (PLAN.md 6.3): an ack frees delivered lines
             and opens the window for more */
-            let acked = network.get_sent_state_acked_state().get_scrolled_total();
+            let acked_state = network.get_sent_state_acked_state();
+            terminal.notifications_acknowledged(acked_state); /* PLAN.md 13.3 */
+            let acked = acked_state.get_scrolled_total();
             if acked != self.acked_scrolled {
                 self.acked_scrolled = acked;
                 self.backlog_progress = now;

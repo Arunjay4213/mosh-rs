@@ -511,7 +511,7 @@ fn options_and_messages_match_mosh_pl() {
         &["--no-pred", "host"],
         &["--noo", "host"],
         &["--no-a", "host"],
-        &["--no", "host"],
+        &["--no-", "host"],
         &["--o", "host"],
         &["--4", "host"],
         &["--4=1", "host"],
@@ -611,7 +611,9 @@ fn options_and_messages_match_mosh_pl() {
 
     // The usage text differs only where PLAN allows: `--bind-server` takes
     // ssh or any (PLAN 9.3), `--scrollback` (PLAN section 6), `--ls`,
-    // `--attach` and `--kill` (PLAN 13.1) exist, and bug reports go to this repository (PLAN 9.16).
+    // `--attach` and `--kill` (PLAN 13.1), and `--notify`, `--notify-command`
+    // and `--keyboard` (PLAN 13.3) exist, and bug reports go to this
+    // repository (PLAN 9.16).
     let help = |bin: &str| {
         let out = Command::new(bin).arg("--help").output().unwrap();
         String::from_utf8_lossy(&out.stdout).replace(bin, "$0")
@@ -624,7 +626,7 @@ fn options_and_messages_match_mosh_pl() {
         )
         .replace(
             "\n\n        --local ",
-            "\n\n        --scrollback         keep the session's output in this terminal's\n                                scrollback (needs a mosh-rs server)\n\n        --ls                 list your sessions on the host\n        --attach             go on with a session that is running on the host,\n                                instead of starting one: the one you typed\n                                into last, or \"mosh --attach host SESSION\"\n        --kill               end a session: \"mosh --kill host SESSION\"\n                                (these three need a mosh-rs server)\n\n        --local ",
+            "\n\n        --scrollback         keep the session's output in this terminal's\n                                scrollback (needs a mosh-rs server)\n\n        --ls                 list your sessions on the host\n        --attach             go on with a session that is running on the host,\n                                instead of starting one: the one you typed\n                                into last, or \"mosh --attach host SESSION\"\n        --kill               end a session: \"mosh --kill host SESSION\"\n                                (these three need a mosh-rs server)\n\n        --notify=MODE        how this terminal shows the notifications that\n                                remote programs send: auto, off, bell, osc9,\n                                osc777 or osc99 (default: auto)\n        --notify-command=PROGRAM  local program to run for each notification\n                                and bell\n        --keyboard=off       do not use this terminal's extended keyboard\n                                modes (Shift+Enter and the like)\n\n        --local ",
         );
     assert_eq!(
         help(&ours),
