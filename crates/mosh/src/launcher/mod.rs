@@ -1039,6 +1039,8 @@ pub fn main() -> ! {
         die(&usage(&argv0), DIE);
     }
     let mut userhost = positional.remove(0);
+    /* mosh-rs: for the client's "Last contact" message */
+    let server_name = userhost.rsplit('@').next().unwrap_or("").to_string();
     /* mosh-rs (PLAN.md 13.1): the word after the host is the session, and
     there is no command */
     let most_words = match (list_sessions, attach, kill) {
@@ -1240,6 +1242,7 @@ pub fn main() -> ! {
     client_cmd
         .env("MOSH_KEY", key)
         .env("MOSH_PREDICTION_DISPLAY", &predict)
+        .env("MOSH_SERVER_NAME", server_name)
         /* mosh-rs (PLAN.md 13.1): shown when the client leaves a session */
         .env(
             "MOSH_ATTACH_COMMAND",

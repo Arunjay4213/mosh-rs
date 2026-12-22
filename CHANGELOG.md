@@ -25,9 +25,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `mosh` keeps its first ssh connection open for up to 15 seconds after the session has started, in case the session needs it. `--relay=never` stops that.
 - `mosh-client` asks your terminal for its colors and keyboard modes when it starts, and waits at most a quarter of a second for the answer. `--keyboard=off` stops that.
 - `--l` (for `--local`), `--i` and `--in` (for `--init`) are no longer accepted as abbreviations, because new options begin with the same letters.
+- The answer to a key is sent at once, so typing feels faster when local echo cannot help.
+- The first screens after connecting do not wait for a measured round trip.
+- After an outage the session comes back sooner, because the client asks for the server more often.
+- History of `--scrollback` arrives faster on links that can carry it.
+- The server no longer sends half-drawn screens while a program is still writing.
+- The message about lost contact names the server.
 
 ### Fixed
 
+- Terminals with more than 256 colors get `TERM=xterm-256color` on the server instead of `xterm`.
 - `mosh` accepts only an IP address as the server's address from the host.
 - A signal that reaches `mosh-client` while it starts is no longer lost.
 

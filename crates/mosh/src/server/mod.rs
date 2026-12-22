@@ -49,6 +49,8 @@
 
 #![cfg(unix)]
 
+mod history_window;
+
 use mosh_platform::{errln, errp, outln, outp};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
@@ -72,6 +74,7 @@ use mosh_platform::select::{Select, SIGHUP, SIGINT, SIGPIPE, SIGTERM, SIGUSR1};
 use mosh_platform::server as sys;
 use mosh_platform::socket::{getnameinfo_numerichost, strerror};
 
+use self::history_window::HistoryWindow;
 use crate::statesync::{Complete, UserAction, UserStream};
 
 mod attach;
@@ -725,7 +728,7 @@ fn run_server(
 
             std::env::set_var(
                 "TERM",
-                if colors == 256 {
+                if colors >= 256 {
                     color_term
                 } else {
                     default_term
@@ -864,6 +867,7 @@ struct Serve<'a> {
     /* mosh-rs scrollback: acknowledged scrolled-line count, and when it last grew */
     acked_scrolled: u64,
     backlog_progress: u64,
+    history_window: HistoryWindow,
     connected_utmp: bool,
     force_connection_change_evt: bool,
     saved_addr: Option<SocketAddr>,
@@ -913,6 +917,7 @@ fn serve(
         host_eof: false,
         acked_scrolled: 0,
         backlog_progress: timestamp(),
+        history_window: HistoryWindow::new(timestamp()),
         connected_utmp: false,
         force_connection_change_evt: false,
         saved_addr: None,
@@ -1017,6 +1022,7 @@ impl Serve<'_> {
                 self.last_remote_num = 0;
                 self.acked_scrolled = 0;
                 self.backlog_progress = timestamp();
+                self.history_window = HistoryWindow::new(timestamp());
                 switched = true;
             }
         }
@@ -1044,6 +1050,8 @@ impl Serve<'_> {
             if acked != self.acked_scrolled {
                 self.acked_scrolled = acked;
                 self.backlog_progress = now;
+                self.history_window.acknowledged(now, network.get_srtt());
+                terminal.set_scrollback_window(self.history_window.size(now));
             }
             if terminal.publish_scrollback(acked) && !network.shutdown_in_progress() {
                 network.set_current_state(terminal);
@@ -1055,11 +1063,12 @@ impl Serve<'_> {
 
                 let mut us = UserStream::new();
                 us.apply_string(&network.get_remote_diff())?;
+                let mut typed = false;
                 /* apply userstream to terminal */
                 for i in 0..us.size() {
                     let action = us.get_action(i);
                     match action {
-                        UserAction::UserByte(_) => session.note_typed(),
+                        UserAction::UserByte(_) => typed = true,
                         UserAction::Detach => {
                             session.client_left();
                             /* the client prints the number it hears now */
@@ -1103,6 +1112,12 @@ impl Serve<'_> {
                     /* register input frame number for future echo ack */
                     terminal.register_input_frame(self.last_remote_num, now);
                 }
+                if typed {
+                    /* not for the resizes that ask whether UDP works (13.2) */
+                    session.note_typed();
+                    network.key_pressed();
+                    self.history_window.key_pressed(now);
+                }
 
                 /* update client with new state of terminal */
                 if !network.shutdown_in_progress() {
@@ -1114,6 +1129,8 @@ impl Serve<'_> {
                 if self.force_connection_change_evt || self.saved_addr != network.get_remote_addr()
                 {
                     self.saved_addr = network.get_remote_addr();
+                    /* another network, with round trips of its own */
+                    self.history_window = HistoryWindow::new(now);
 
                     /* a remote state arrived, so the address is set; upstream's
                     getnameinfo would fail on an empty one, as this does */
@@ -1144,11 +1161,12 @@ impl Serve<'_> {
 
         if !network.shutdown_in_progress() && !self.host_eof && sel.read(host_fd.as_raw_fd()) {
             /* input from the host needs to be fed to the terminal */
-            const BUF_SIZE: usize = 16384;
+            const BUF_SIZE: usize = 65536;
             let mut buf = [0u8; BUF_SIZE];
 
-            /* fill buffer if possible */
-            let bytes_read = sys::read(host_fd, &mut buf);
+            /* fill buffer if possible (mosh-rs, PLAN.md 13.5: with all that
+            is waiting, or the next frame could be half drawn) */
+            let bytes_read = sys::read_waiting(host_fd, &mut buf);
 
             /* If the pty slave is closed, reading from the master can fail with
             EIO (see #264).  So we treat errors on read() like EOF. */
@@ -1268,6 +1286,13 @@ impl Serve<'_> {
             );
             return Ok(Next::Break);
         }
+
+        if terminal.get_scrolled_total() > self.acked_scrolled {
+            self.history_window.outstanding(now, network.timeout());
+        } else {
+            self.history_window.idle(now);
+        }
+        terminal.set_scrollback_window(self.history_window.size(now));
 
         network.tick()?;
         Ok(Next::Continue)

@@ -367,8 +367,8 @@ fn windows_proxy_command_quoting() {
 /// both launchers can be run with the same arguments and compared without a
 /// network. The fake ssh records its argv and prints `FAKE_SSH_OUT`; the
 /// fake client answers `-c` with `FAKE_COLORS` and otherwise records its
-/// argv and `MOSH_*` environment, without `MOSH_ATTACH_COMMAND`, which only
-/// ours sets (PLAN 13.1; tested in attach.rs).
+/// argv and `MOSH_*` environment, without `MOSH_ATTACH_COMMAND` and
+/// `MOSH_SERVER_NAME`, which only ours sets (PLAN 13.1 and 9.29).
 fn fake_tools() -> PathBuf {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
@@ -381,7 +381,7 @@ exit "${FAKE_SSH_EXIT:-0}"
 "#;
         let client = r#"#!/bin/sh
 if [ "$1" = "-c" ]; then printf '%b' "${FAKE_COLORS-256\n}"; exit "${FAKE_COLORS_EXIT:-0}"; fi
-{ for a in "$@"; do printf 'arg %s\n' "$a"; done; env | grep '^MOSH_' | grep -v -e '^MOSH_CLIENT_PID=' -e '^MOSH_ATTACH_COMMAND=' | sort; } > "$FAKE_DIR/client.log"
+{ for a in "$@"; do printf 'arg %s\n' "$a"; done; env | grep '^MOSH_' | grep -v -e '^MOSH_CLIENT_PID=' -e '^MOSH_ATTACH_COMMAND=' -e '^MOSH_SERVER_NAME=' | sort; } > "$FAKE_DIR/client.log"
 "#;
         for (name, text) in [("fakessh", ssh), ("fakeclient", client)] {
             let path = dir.join(name);

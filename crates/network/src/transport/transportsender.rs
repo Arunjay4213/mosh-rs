@@ -57,6 +57,38 @@ pub const SHUTDOWN_RETRIES: i32 = 16; /* number of shutdown packets to send befo
 /// Ms to keep resending at frame rate after last hearing from the peer.
 pub const ACTIVE_RETRY_TIMEOUT: u64 = 10000; /* attempt to resend at frame rate */
 
+/// mosh-rs (PLAN.md 13.5): the peer sends something at least every
+/// `ACK_INTERVAL`; this much later (plus the retransmission timeout) contact is lost.
+const LATE: u64 = 500;
+/// mosh-rs: a client that has lost contact asks again after this many ms at
+/// first, and less often the longer the silence: once a second after a
+/// minute, and every `ACK_INTERVAL` as upstream after three minutes.
+const PROBE_INTERVAL_MIN: u64 = 500;
+const PROBE_BACKOFF: u64 = 60;
+
+/// mosh-rs: ms to collect the answer to a key press before it is sent. Most
+/// programs answer a key with one write.
+const ANSWER_DELAY: u64 = 1;
+/// mosh-rs: ms between a frame and one sent ahead of the pace.
+const AHEAD_INTERVAL: u64 = 8;
+/// mosh-rs: how many frames may go ahead of the pace in a row. After that,
+/// one per send interval, so a session never sends more than twice upstream's
+/// frame rate, and only while the user types.
+const AHEAD_BURST: u64 = 4;
+
+/// mosh-rs (PLAN.md 13.5): whether somebody waits for the next change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Waiting {
+    /// Nobody: upstream's timing.
+    Nobody,
+    /// The user pressed a key: the next change goes at once.
+    ForAnswer,
+    /// A first change went out after the key. If it was only a part of the
+    /// answer, the rest goes after the usual collecting time, not after a
+    /// whole send interval.
+    ForRest,
+}
+
 /// The sending half of SSP: state history, timers, and acks (`Network::TransportSender`).
 pub struct TransportSender<MyState: State> {
     /* state of sender */
@@ -93,6 +125,12 @@ pub struct TransportSender<MyState: State> {
     prng: Prng,
 
     mindelay_clock: u64, /* time of first pending change to current state */
+
+    /* mosh-rs (PLAN.md 13.5) */
+    last_diff_sent: u64, /* time of the last instruction that was not an empty ack */
+    started: u64,
+    waiting: Waiting,
+    ahead_until: u64, /* when the frames sent ahead of the pace are made up for */
 }
 
 impl<MyState: State> TransportSender<MyState> {
@@ -115,11 +153,20 @@ impl<MyState: State> TransportSender<MyState> {
             last_heard: 0,
             prng: Prng::new(),
             mindelay_clock: u64::MAX,
+            last_diff_sent: 0,
+            started: timestamp(),
+            waiting: Waiting::Nobody,
+            ahead_until: 0,
         }
     }
 
     /// Try to send roughly two frames per RTT, bounded by limits on frame rate
     pub fn send_interval(&self, connection: &Connection) -> u32 {
+        /* mosh-rs: upstream's initial SRTT of 1000 ms is a guess; do not hold
+        the first screens back for it */
+        if !connection.has_rtt() {
+            return SEND_INTERVAL_MIN as u32;
+        }
         /* f64 to i32 saturates; SRTT is a non-negative RTT under 5000 ms, as upstream's lrint() to int */
         let send_interval = (connection.get_srtt() / 2.0).ceil() as i32;
         /* clamped to 20..=250, so the u32 is exact */
@@ -140,15 +187,35 @@ impl<MyState: State> TransportSender<MyState> {
             self.next_ack_time = now + ACK_DELAY;
         }
 
+        if !connection.is_server() {
+            self.next_ack_time = self
+                .next_ack_time
+                .min(self.next_probe_time(connection, now));
+        }
+
         let back = self.sent_states.last().expect("sent_states not empty");
         if self.current_state != back.state {
             if self.mindelay_clock == u64::MAX {
                 self.mindelay_clock = now;
             }
 
+            /* mosh-rs: upstream counts from any packet, so an empty ack delays
+            the next change */
+            let interval = self.send_interval(connection) as u64;
+            let may_hurry = self.waiting != Waiting::Nobody
+                && self.ahead_until <= now + (AHEAD_BURST - 1) * interval;
+            let spacing = if may_hurry {
+                AHEAD_INTERVAL.min(interval)
+            } else {
+                interval
+            };
+            let collect = match self.waiting {
+                Waiting::ForAnswer => ANSWER_DELAY.min(self.send_mindelay as u64),
+                Waiting::Nobody | Waiting::ForRest => self.send_mindelay as u64,
+            };
             self.next_send_time = std::cmp::max(
-                self.mindelay_clock.wrapping_add(self.send_mindelay as u64),
-                back.timestamp + self.send_interval(connection) as u64,
+                self.mindelay_clock.wrapping_add(collect),
+                self.last_diff_sent + spacing,
             );
         } else if self.current_state != self.sent_states[self.assumed_receiver_state].state
             && self.last_heard + ACTIVE_RETRY_TIMEOUT > now
@@ -172,6 +239,25 @@ impl<MyState: State> TransportSender<MyState> {
         if self.shutdown_in_progress || (self.ack_num == u64::MAX) {
             self.next_ack_time = back.timestamp + self.send_interval(connection) as u64;
         }
+    }
+
+    /// mosh-rs: when a client asks whether the server is there. While the
+    /// server is heard from, this is later than the next empty ack.
+    fn next_probe_time(&self, connection: &Connection, now: u64) -> u64 {
+        let (heard, allowed) = if self.last_heard == 0 {
+            /* the server has not answered at all yet */
+            (self.started, connection.timeout())
+        } else {
+            (self.last_heard, ACK_INTERVAL + LATE + connection.timeout())
+        };
+        let silence = now.saturating_sub(heard);
+        let interval = (silence / PROBE_BACKOFF).clamp(PROBE_INTERVAL_MIN, ACK_INTERVAL);
+        let last_sent = self
+            .sent_states
+            .last()
+            .expect("sent_states not empty")
+            .timestamp;
+        (heard + allowed).max(last_sent + interval)
     }
 
     /// How many ms to wait until next event
@@ -315,6 +401,7 @@ impl<MyState: State> TransportSender<MyState> {
         } else {
             let state = self.current_state.clone();
             self.add_sent_state(timestamp(), new_num, state);
+            self.note_new_frame(connection);
         }
 
         self.send_in_fragments(connection, diff, new_num)?; // Can throw NetworkException
@@ -322,9 +409,36 @@ impl<MyState: State> TransportSender<MyState> {
         /* successfully sent, probably */
         /* ("probably" because the FIRST size-exceeded datagram doesn't get an error) */
         self.assumed_receiver_state = self.sent_states.len() - 1;
+        self.last_diff_sent = timestamp();
         self.next_ack_time = timestamp() + ACK_INTERVAL;
         self.next_send_time = u64::MAX;
         Ok(())
+    }
+
+    /// mosh-rs: a frame with a new state goes out now.
+    fn note_new_frame(&mut self, connection: &Connection) {
+        let now = timestamp();
+        let interval = self.send_interval(connection) as u64;
+        if now < self.last_diff_sent + interval {
+            self.ahead_until = self.ahead_until.max(now) + interval;
+        }
+        self.waiting = match self.waiting {
+            Waiting::ForAnswer => Waiting::ForRest,
+            Waiting::ForRest | Waiting::Nobody => Waiting::Nobody,
+        };
+    }
+
+    /// mosh-rs: the user pressed a key and waits for what it changes. Called
+    /// by the client when it is typed and by the server when it arrives.
+    pub fn key_pressed(&mut self) {
+        if self.mindelay_clock == u64::MAX {
+            self.waiting = Waiting::ForAnswer;
+        } else if self.waiting == Waiting::Nobody {
+            /* Other output is about to be sent. Collect a little longer, so
+            that the answer is in the same frame. */
+            self.mindelay_clock = timestamp();
+            self.waiting = Waiting::ForRest;
+        }
     }
 
     fn update_assumed_receiver_state(&mut self, connection: &Connection) {
@@ -420,12 +534,6 @@ impl<MyState: State> TransportSender<MyState> {
         Ok(())
     }
 
-    /// mosh-rs relay (PLAN.md 13.2): the network path changed, so do not wait
-    /// for the timers: the next `tick` sends.
-    pub fn send_now(&mut self) {
-        self.next_ack_time = timestamp();
-    }
-
     /// mosh-rs relay: whether the current state differs from the newest
     /// acknowledged one.
     pub fn has_unacked_data(&self) -> bool {
@@ -494,6 +602,11 @@ impl<MyState: State> TransportSender<MyState> {
         }
     }
 
+    /// mosh-rs: the next `tick` sends the current state, or an empty ack.
+    pub fn send_now(&mut self) {
+        self.next_ack_time = timestamp();
+    }
+
     /// Accelerate reply ack
     pub fn set_data_ack(&mut self) {
         self.pending_data_ack = true;
@@ -501,6 +614,11 @@ impl<MyState: State> TransportSender<MyState> {
 
     /// Received something
     pub fn remote_heard(&mut self, ts: u64) {
+        /* mosh-rs: contact is back; let the peer know without waiting for
+        the next empty ack */
+        if self.last_heard != 0 && ts > self.last_heard + ACK_INTERVAL + LATE {
+            self.send_now();
+        }
         self.last_heard = ts;
     }
 

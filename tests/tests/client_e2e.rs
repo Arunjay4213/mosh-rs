@@ -386,7 +386,11 @@ fn killed_server_shows_last_contact() {
             .lines()
             .next()
             .unwrap_or("")
-            .starts_with("mosh: Last contact"));
+            .starts_with(if name == "rust" {
+                "mosh: Last contact with localhost "
+            } else {
+                "mosh: Last contact"
+            }));
 
         tmux.tmux(&["send-keys", "C-^"]);
         tmux.tmux(&["send-keys", "."]);

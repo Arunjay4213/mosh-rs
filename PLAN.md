@@ -184,6 +184,7 @@ Design, all gated on negotiation so old peers see byte-identical behavior:
    The server loop publishes (`Complete::publish_scrollback`) after host output and after every received packet: `scrolled_total` advances while the rendered bytes of lines published beyond `acked.scrolled_total` stay within the window W, where `acked` is the newest state the client acknowledged (front of the sender's sent states, read with the read-only accessor `Transport::get_sent_state_acked_state` that mosh-rs adds to the transport).
    At least one line is published when none is outstanding, even if it alone exceeds W, so a huge line cannot stall the stream; a dropped run is published whole and costs no bytes.
    Publishing changes the state, so the transport sends it; an arriving ack frees delivered lines and re-runs the publish check.
+   Since v0.2 W follows the link, between this size and 8 times it (section 13.5); the numbers below are for the smallest W.
    W is 4 × 1214 = 4856 bytes: the payload of four fragments at upstream's IPv4 MTU (1280 - 28 IP and UDP - 12 nonce and timestamps - 16 OCB tag - 10 fragment header = 1214).
    With two bytes of protobuf framing per line, incompressible lines need at most six fragments plus one for the frame; `seq` lines compress about 4:1, and a live `seq 1 50000` never needed more than two fragments per instruction.
    `Complete::diff_from(existing)` sends the published lines numbered `(existing.scrolled_total, self.scrolled_total]`, one `ScrolledLines` instruction per run of held lines: `first_index` is the number of `line[0]` (one past the last number covered when the range ends in a gap and the instruction has no line), and `dropped` (absent when 0) counts the lines missing just before it.
@@ -363,6 +364,9 @@ The default client is `mosh-client` (`mosh-client.exe` on Windows) next to the l
 26. The ssh relay for networks that block UDP (section 13.2): `mosh --relay=auto|always|never` and `--relay-server`, `mosh-server relay -p PORT`, the client's path state, and, in the default address discovery, ssh options on the first connection so that the relay can reuse it.
     With `--relay=never` the launcher's ssh command and the client's packets are upstream's.
 27. The launcher accepts only an IP address after `MOSH IP` and as the server's address in `MOSH SSH_CONNECTION`; mosh.pl passes on whatever the host sent. Section 13.2 puts this address into a command line, where a hostile host's text would run on the user's computer.
+28. `mosh-server` sets `TERM=xterm-256color` for a client terminal with 256 colors or more. Upstream compares with exactly 256, so a direct-color terminal (`xterm-direct` has 16777216) got plain `xterm` with 8 colors (upstream issue #1333).
+29. The client names the server when contact is lost: `mosh: Last contact with devbox 12 seconds ago.` (upstream PR #1055), so a user with several windows knows which host is gone. The launcher passes the host as the user typed it, without the user name, in `MOSH_SERVER_NAME`; the client drops control characters and keeps 24 characters. Without the variable the text is upstream's.
+30. Timing of the sender, of probes after contact is lost and of history (section 13.5). The packets themselves are upstream's.
 
 Anything else that differs from upstream is a bug.
 
@@ -805,3 +809,26 @@ Attacks considered:
 - A hostile host can claim to have no server. It gets a question and a public file. The system name it sends is matched against the known list, and shown only with control characters removed and cut short. A second `MOSH NOSERVER` in the same run is an error, not another question.
 - Another user on the host: the temporary name is made by `mktemp` inside the user's own `~/.local/bin`.
 - An oversized or endless download, or an archive that expands without end: both are read up to a fixed limit.
+
+### 13.5 Speed: when packets are sent
+
+Only the times at which packets are sent differ from upstream. Their format, the retransmission rules and the send interval (half the smoothed round trip, 20 to 250 ms) do not, so a stock peer sees packets it could get from upstream on a network with other delays.
+
+- An empty ack does not delay the next change. Upstream counts the send interval from the last packet of any kind, so a key typed just after an ack waited up to half a round trip.
+- Before the first round trip is measured the interval is 20 ms. Upstream's initial guess of 1000 ms gives 250 ms, which held back the first screens.
+- The answer to a key goes ahead of the pace (`Waiting` in `transportsender.rs`).
+  - `Nobody`: upstream's timing: collect for 8 ms, one frame per send interval.
+  - `ForAnswer`, from `key_pressed` (the client when a key is typed, the server when it arrives): the next change goes after 1 ms.
+  - `ForRest`, after that first frame: if it was only a part of the answer, the rest goes after the usual 8 ms and does not wait for a send interval.
+  - If other output is already waiting when the key arrives, the server goes to `ForRest` at once and collects for 8 ms from then, so one frame carries both.
+  - The limit: four frames in a row may go ahead, at least 8 ms apart, and then one per send interval. So the frame rate is never more than twice upstream's, and only while the user types.
+- The server sends no frame while the program's output is only half read. A pty returns at most 4 KiB per read, so upstream can send a half drawn screen between two reads. The client's local echo compares its predictions with that screen, finds them wrong and stops showing them. The server now reads until nothing is waiting, at most 64 KiB, before it sends.
+- A client that has lost contact asks more often. The server speaks at least every 3 s, so after 3.5 s of silence plus the retransmission timeout the client sends every 500 ms, then less often: a sixtieth of the silence, so once a second after a minute and every 3 s, as upstream, after three minutes. Before the server's first answer it starts after one retransmission timeout. While the server is heard from nothing changes. Whoever hears the peer again after such a silence answers at once.
+- History (section 6) is sent in a window that follows the link (`server/history_window.rs`). It starts at the old fixed size of 4 datagrams and grows by 4 with every acknowledged part, up to 32. It is halved, never below 4, when round trips become more than 20 ms longer than the shortest one (a queue is growing, and every key would wait in it) or when an acknowledgement does not come in time (a large diff is many datagrams, and losing one loses the whole diff). While the user types, and for a second after, it is 4 datagrams, so an answer does not wait behind history. A new client address or a new client (13.1) starts it again. The client acknowledges history at once instead of after 100 ms.
+
+With the rest of v0.2:
+
+- A new client (13.1) has an endpoint of its own, so its send timing starts from nothing, and so does the history window. What the old client's link could carry says nothing about the new one.
+- Only typed keys hurry the sender and hold back history, not the resizes with which the client asks whether UDP works (13.2).
+- The probes above are empty acks, which the decision to use ssh does not look at: that still rests on unanswered data (7 s after the last word of the server in an idle session, 3 s with typing), so there are no additional ssh logins.
+- After a change from UDP to ssh the shortest round trip may still be UDP's. The history window then stays at its smallest size, which a slow link needs anyway.

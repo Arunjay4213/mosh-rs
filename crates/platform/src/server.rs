@@ -144,6 +144,31 @@ pub fn read(fd: &impl AsRawFd, buf: &mut [u8]) -> io::Result<usize> {
     Ok(n as usize)
 }
 
+/// `read`, and then again while more is waiting and there is room: a pty
+/// hands over at most 4 KiB per read. An end of file or error after some data
+/// is left for the next call, which meets it again.
+pub fn read_waiting(fd: &impl AsRawFd, buf: &mut [u8]) -> io::Result<usize> {
+    let mut n = read(fd, buf)?;
+    while n > 0 && n < buf.len() && readable_now(fd) {
+        match read(fd, &mut buf[n..]) {
+            Ok(0) | Err(_) => break,
+            Ok(more) => n += more,
+        }
+    }
+    Ok(n)
+}
+
+/// Whether `read` would return at once.
+fn readable_now(fd: &impl AsRawFd) -> bool {
+    let mut p = libc::pollfd {
+        fd: fd.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: p is one valid pollfd.
+    unsafe { libc::poll(&mut p, 1, 0) == 1 }
+}
+
 /// One `write( fd, buf, len )`: may write less than `buf`; EINTR is an error.
 pub fn write(fd: &impl AsRawFd, buf: &[u8]) -> io::Result<usize> {
     // SAFETY: buf is valid for buf.len() bytes.

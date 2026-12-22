@@ -1014,6 +1014,14 @@ impl STMClient {
     fn process_network_input(&mut self) -> Result<(), Error> {
         let network = self.network.as_mut().expect("network initialized");
         network.recv()?;
+        /* mosh-rs scrollback: the server waits for this ack to send more history */
+        if self
+            .received
+            .as_ref()
+            .is_some_and(|r| r.borrow().has_pending())
+        {
+            network.send_now();
+        }
 
         /* Now give hints to the overlays */
         let notifications = self.overlays.get_notification_engine();
@@ -1026,6 +1034,13 @@ impl STMClient {
         predictions
             .set_local_frame_late_acked(network.get_latest_remote_state().state.get_echo_ack());
         Ok(())
+    }
+
+    /// mosh-rs: the host to name when contact is lost.
+    pub fn set_server_name(&mut self, host: &str) {
+        self.overlays
+            .get_notification_engine()
+            .set_server_name(host);
     }
 
     fn net(&mut self) -> &mut NetworkType {
@@ -1076,6 +1091,9 @@ impl STMClient {
     }
 
     fn process_inputs(&mut self, inputs: &[Input], paste: bool) -> Step {
+        if !inputs.is_empty() {
+            self.net().key_pressed();
+        }
         for input in inputs {
             let step = self.process_input(input, paste);
             if step != Step::Continue {

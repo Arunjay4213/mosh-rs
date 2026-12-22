@@ -306,6 +306,8 @@ impl ConditionalCursorMove {
 pub struct NotificationEngine {
     last_word_from_server: u64,
     last_acked_state: u64,
+    /// mosh-rs: " with HOST", or empty when the launcher did not say.
+    server_name: String,
     escape_key_string: String,
     message: String,
     message_is_network_error: bool,
@@ -379,6 +381,15 @@ impl NotificationEngine {
         self.message_expiration = timestamp() + ms;
     }
 
+    /// mosh-rs: the host to name in the "Last contact" message, as the user
+    /// typed it. Short enough to leave room for the rest on 80 columns.
+    pub fn set_server_name(&mut self, host: &str) {
+        let host: String = host.chars().filter(|c| !c.is_control()).take(24).collect();
+        if !host.is_empty() {
+            self.server_name = format!(" with {host}");
+        }
+    }
+
     /// The quit hint, e.g. ` [To quit: Ctrl-^ .]`.
     pub fn set_escape_key_string(&mut self, s_name: &str) {
         self.escape_key_string = format!(" [To quit: {s_name} .]");
@@ -403,6 +414,7 @@ impl NotificationEngine {
         NotificationEngine {
             last_word_from_server: timestamp(),
             last_acked_state: timestamp(),
+            server_name: String::new(),
             escape_key_string: String::new(),
             message: String::new(),
             message_is_network_error: false,
@@ -490,8 +502,13 @@ impl NotificationEngine {
         }
         let tmp = if self.message.is_empty() && time_expired {
             format!(
-                "mosh: Last {} {} ago.{}",
+                "mosh: Last {}{} {} ago.{}",
                 explanation,
+                if explanation == server_message {
+                    self.server_name.as_str()
+                } else {
+                    ""
+                },
                 human_readable_duration(time_elapsed as i32, "seconds"),
                 keystroke_str
             )
