@@ -45,6 +45,8 @@ const LEAST: usize = ScrolledRing::WINDOW;
 const MOST: usize = 8 * LEAST;
 /// Round trips this much longer (ms) than the shortest mean a growing queue.
 const QUEUE: f64 = 20.0;
+/// For this long after a key (ms) only `LEAST` is allowed.
+const TYPING: u64 = 1000;
 
 /// Grows by `LEAST` with every acknowledged part, and is halved when round
 /// trips become longer or an acknowledgement does not come.
@@ -53,6 +55,7 @@ pub struct HistoryWindow {
     shortest_rtt: f64,
     /// When the window was last halved, or history last acknowledged.
     last_change: u64,
+    last_key: u64,
 }
 
 impl HistoryWindow {
@@ -61,11 +64,21 @@ impl HistoryWindow {
             size: LEAST,
             shortest_rtt: f64::MAX,
             last_change: now,
+            last_key: 0,
         }
     }
 
-    pub fn size(&self) -> usize {
-        self.size
+    /// The user typed: the answer goes before history.
+    pub fn key_pressed(&mut self, now: u64) {
+        self.last_key = now;
+    }
+
+    pub fn size(&self, now: u64) -> usize {
+        if now < self.last_key + TYPING {
+            LEAST
+        } else {
+            self.size
+        }
     }
 
     /// The client has more of the history.

@@ -961,7 +961,7 @@ impl Serve<'_> {
                 self.acked_scrolled = acked;
                 self.backlog_progress = now;
                 self.history_window.acknowledged(now, network.get_srtt());
-                terminal.set_scrollback_window(self.history_window.size());
+                terminal.set_scrollback_window(self.history_window.size(now));
             }
             if terminal.publish_scrollback(acked) && !network.shutdown_in_progress() {
                 network.set_current_state(terminal);
@@ -1012,6 +1012,7 @@ impl Serve<'_> {
                     /* register input frame number for future echo ack */
                     terminal.register_input_frame(self.last_remote_num, now);
                     network.key_pressed();
+                    self.history_window.key_pressed(now);
                 }
 
                 /* update client with new state of terminal */
@@ -1181,7 +1182,7 @@ impl Serve<'_> {
 
         if terminal.get_scrolled_total() > self.acked_scrolled {
             self.history_window.outstanding(now, network.timeout());
-            terminal.set_scrollback_window(self.history_window.size());
+            terminal.set_scrollback_window(self.history_window.size(now));
         } else {
             self.history_window.idle(now);
         }

@@ -353,6 +353,7 @@ Anything else that differs from upstream is a bug.
 
 26. `mosh-server` sets `TERM=xterm-256color` for a client terminal with 256 colors or more. Upstream compares with exactly 256, so a direct-color terminal (`xterm-direct` has 16777216) got plain `xterm` with 8 colors (upstream issue #1333).
 27. The client names the server when contact is lost: `mosh: Last contact with devbox 12 seconds ago.` (upstream PR #1055), so a user with several windows knows which host is gone. The launcher passes the host as the user typed it, without the user name, in `MOSH_SERVER_NAME`; the client drops control characters and keeps 24 characters. Without the variable the text is upstream's.
+28. Timing of the sender, of probes after contact is lost and of history (section 13.5). The packets themselves are upstream's.
 
 ## 10. Phases, agents, gates
 
@@ -427,3 +428,21 @@ Not yet done: public repo, tag v0.1.0.
 ## 12. Deferred
 
 X forwarding, port forwarding, SOCKS (mosh never had them), IPv6 beyond what the interop matrix exercises, `--bind-server=IP`, Windows server.
+
+## 13. v0.2
+
+### 13.5 Speed: when packets are sent
+
+Only the times at which packets are sent differ from upstream. Their format, the retransmission rules and the send interval (half the smoothed round trip, 20 to 250 ms) do not, so a stock peer sees packets it could get from upstream on a network with other delays.
+
+- An empty ack does not delay the next change. Upstream counts the send interval from the last packet of any kind, so a key typed just after an ack waited up to half a round trip.
+- Before the first round trip is measured the interval is 20 ms. Upstream's initial guess of 1000 ms gives 250 ms, which held back the first screens.
+- The answer to a key goes ahead of the pace (`Waiting` in `transportsender.rs`).
+  - `Nobody`: upstream's timing: collect for 8 ms, one frame per send interval.
+  - `ForAnswer`, from `key_pressed` (the client when a key is typed, the server when it arrives): the next change goes after 1 ms.
+  - `ForRest`, after that first frame: if it was only a part of the answer, the rest goes after the usual 8 ms and does not wait for a send interval.
+  - If other output is already waiting when the key arrives, the server goes to `ForRest` at once and collects for 8 ms from then, so one frame carries both.
+  - The limit: four frames in a row may go ahead, at least 8 ms apart, and then one per send interval. So the frame rate is never more than twice upstream's, and only while the user types.
+- The server sends no frame while the program's output is only half read. A pty returns at most 4 KiB per read, so upstream can send a half drawn screen between two reads. The client's local echo compares its predictions with that screen, finds them wrong and stops showing them. The server now reads until nothing is waiting, at most 16 times (64 KiB), before it sends.
+- A client that has lost contact asks more often. The server speaks at least every 3 s, so after 3.5 s of silence plus the retransmission timeout the client sends every 500 ms, then less often: a sixtieth of the silence, so once a second after a minute and every 3 s, as upstream, after three minutes. Before the server's first answer it starts after one retransmission timeout. While the server is heard from nothing changes. Whoever hears the peer again after such a silence answers at once.
+- History (section 6) is sent in a window that follows the link (`server/history_window.rs`). It starts at the old fixed size of 4 datagrams and grows by 4 with every acknowledged part, up to 32. It is halved, never below 4, when round trips become more than 20 ms longer than the shortest one (a queue is growing, and every key would wait in it) or when an acknowledgement does not come in time (a large diff is many datagrams, and losing one loses the whole diff). While the user types, and for a second after, it is 4 datagrams, so an answer does not wait behind history. A new client address starts it again. The client acknowledges history at once instead of after 100 ms.
