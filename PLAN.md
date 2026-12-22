@@ -495,7 +495,7 @@ So each end returns a receipt for every datagram, and each end's `Outbox` (`rela
 The window starts at 8 KB, grows by one datagram per receipt while it is full, and shrinks by an eighth when a receipt takes 100 ms longer than the shortest one (4 KB to 256 KB), so little waits in TCP even on a slow link.
 Datagrams that wait for the window are sent in order, until the next instruction has waited 1.1 s: that is when mosh gives a datagram up (its longest retransmission timeout, 1 s, and 100 ms) and makes new instructions from an acknowledged state, so then only the newest is sent.
 Whole instructions are skipped, never parts, because a part is useless; the datagrams of one instruction are recognized by arriving within 5 ms of each other.
-A fixed 32 KB window in front of the kernel's UDP buffer was tried first: with a screen full of changing colors on a 256 kbit/s link, a key took 4.5 s to show, against 0.4 s over UDP.
+A fixed 32 KB window in front of the kernel's UDP buffer was tried first: with a screen full of changing colors on a 256 kbit/s link, a key took 4.5 s to show; with the window above it took 1.0 to 1.9 s.
 
 **Dead peers.**
 The relay ends when its stdin ends, when the session's port is closed (ICMP port unreachable), or when it has heard nothing from the client for 60 s (a client on the relay sends every 3 s).
