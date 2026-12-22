@@ -93,6 +93,9 @@ pub struct TransportSender<MyState: State> {
     prng: Prng,
 
     mindelay_clock: u64, /* time of first pending change to current state */
+
+    /* mosh-rs (PLAN.md 13.5) */
+    last_diff_sent: u64, /* time of the last instruction that was not an empty ack */
 }
 
 impl<MyState: State> TransportSender<MyState> {
@@ -115,6 +118,7 @@ impl<MyState: State> TransportSender<MyState> {
             last_heard: 0,
             prng: Prng::new(),
             mindelay_clock: u64::MAX,
+            last_diff_sent: 0,
         }
     }
 
@@ -148,7 +152,9 @@ impl<MyState: State> TransportSender<MyState> {
 
             self.next_send_time = std::cmp::max(
                 self.mindelay_clock.wrapping_add(self.send_mindelay as u64),
-                back.timestamp + self.send_interval(connection) as u64,
+                /* mosh-rs: upstream counts from any packet, so an empty ack
+                delays the next change */
+                self.last_diff_sent + self.send_interval(connection) as u64,
             );
         } else if self.current_state != self.sent_states[self.assumed_receiver_state].state
             && self.last_heard + ACTIVE_RETRY_TIMEOUT > now
@@ -322,6 +328,7 @@ impl<MyState: State> TransportSender<MyState> {
         /* successfully sent, probably */
         /* ("probably" because the FIRST size-exceeded datagram doesn't get an error) */
         self.assumed_receiver_state = self.sent_states.len() - 1;
+        self.last_diff_sent = timestamp();
         self.next_ack_time = timestamp() + ACK_INTERVAL;
         self.next_send_time = u64::MAX;
         Ok(())
