@@ -74,8 +74,8 @@ fi
 # and SIGKILLs whatever is bound there; no cargo test binds in that range
 # (detached_warning.rs uses 61400-61409, scrollback_hostile.rs 61410-61419),
 # and keeping it after them also keeps its sessions off the cargo tests'
-# timing.
-AFTER_CARGO=" scrollback.sh "
+# timing. install-server.sh runs cargo build.
+AFTER_CARGO=" scrollback.sh install-server.sh "
 
 PASS_TAIL=15
 start_all=$(date +%s)

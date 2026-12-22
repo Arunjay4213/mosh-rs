@@ -126,7 +126,7 @@ jobs:
         run: |
           conformance="crypto_conformance terminal_conformance terminfo_table statesync_roundtrip transport_roundtrip transport_sync udp_impair platform_tty launcher"
           client="client_e2e prediction_e2e"
-          server="server_e2e attach detached_warning scrollback_server scrollback_hostile"
+          server="server_e2e attach terminal_extensions_e2e detached_warning scrollback_server scrollback_hostile"
           failed=()
           run() { echo "== $*"; "$@" || failed+=("$*"); }
           {
@@ -142,10 +142,12 @@ jobs:
                 for n in $conformance; do run cargo test --release -p mosh-tests --test "$n"; done ;;
               client) for n in $client; do run cargo test --release -p mosh-tests --test "$n"; done ;;
               server) for n in $server; do run cargo test --release -p mosh-tests --test "$n"; done ;;
-              # The same shell drivers tests/run-all.sh runs: every executable tests/*.sh but itself.
+              # The shell drivers tests/run-all.sh runs: every executable tests/*.sh but itself.
+              # Not install-server.sh: it needs containers and servers built for four CPU types.
               scrollback-sh)
                 for t in tests/*.sh; do
-                  if [ -x "$t" ] && [ "$(basename "$t")" != run-all.sh ]; then run "$t"; fi
+                  case "$t" in tests/run-all.sh | tests/install-server.sh) continue ;; esac
+                  if [ -x "$t" ]; then run "$t"; fi
                 done ;;
             esac
             echo

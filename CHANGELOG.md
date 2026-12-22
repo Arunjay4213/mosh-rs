@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Attach to a running session: `mosh --ls host` lists your sessions on a host, `mosh --attach host` goes on with the one you typed into last (`mosh --attach host 2` with number 2) from any computer, and `mosh --kill host 2` ends one. The screen, colors, title and modes come back as they were. It works after a crash, a dead battery or a lost laptop, needs no tmux or screen, and the client that had the session before is told and ends. Needs the mosh-rs server; a mosh 1.4.0 client can attach with `mosh --server='mosh-server attach 2' host` (PLAN.md 13.1).
+- `Ctrl-^ d` detaches: mosh ends here, the session goes on, and the command that comes back to it is printed. A new login says how many sessions are still running on the host.
+- Notifications: a desktop notification that a program on the server sends (OSC 9, OSC 777 or OSC 99, for example "build done") now reaches your terminal, also when it was sent while you were offline. `--notify=MODE` picks how it is shown, `--notify=off` turns it off, and `--notify-command=PROGRAM` runs a local program for each notification and bell. `mosh --ls` shows what still waits for you, below its session. Needs mosh-rs on both ends (PLAN.md 13.3).
+- Shift+Enter, Ctrl+Enter and other keys that plain terminals cannot tell apart now reach programs that ask for them (the kitty keyboard protocol and xterm's modifyOtherKeys), if your terminal has them. `--keyboard=off` turns this off. Needs mosh-rs on both ends.
+- Dim and struck-through text, and double, curly, dotted, dashed and colored underlines. Programs that ask for the terminal's foreground and background color get an answer, so they can choose a light or dark theme. Needs mosh-rs on both ends.
+- Connecting to a host that has no `mosh-server`: mosh offers to install its own version for your user (`~/.local/bin/mosh-server`, no root needed), checks the download and connects. It asks first; `--install-server` says yes in advance. Linux (x86_64, arm64, ARMv7, ARMv6) and macOS hosts (PLAN.md 13.4).
+
+### Changed
+
+- Closing the window, shutting the computer down or `kill` no longer ends the session when the server is mosh-rs of this version or later: the session goes on, and `mosh --attach` comes back to it. `Ctrl-^ .` still ends it. With a mosh 1.4.0 client or server nothing changes.
+- `mosh` finds `mosh-server` on the host in `~/.local/bin`, `/usr/local/bin` and `/opt/homebrew/bin` when it is not on ssh's PATH, so `--server` is not needed for these. `--server=mosh-server` sends the command that mosh 1.4.0 sends, for a key that is restricted to it in `authorized_keys`.
+- `mosh-client` asks your terminal for its colors and keyboard modes when it starts, and waits at most a quarter of a second for the answer. `--keyboard=off` stops that.
+- `--l` (for `--local`), `--i` and `--in` (for `--init`) are no longer accepted as abbreviations, because new options begin with the same letters.
+
 ## [0.1.6] - 2026-12-21
 
 ### Added

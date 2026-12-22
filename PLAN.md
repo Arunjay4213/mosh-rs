@@ -636,6 +636,7 @@ The code is `crates/mosh/src/launcher/bootstrap.rs`.
 Finding the server, in the one ssh login every connection makes:
 
 - The remote command is a one-line `sh` script that runs the first `mosh-server` it finds: PATH, `~/.local/bin`, `/usr/local/bin`, `/opt/homebrew/bin`.
+  `new`, `attach`, `ls` and `kill` (13.1) all use it, so they reach the same server.
   So a stock server on PATH always wins, an installed one is found next time from any client with no state on the client, no question and no extra round trip, and a Mac whose Homebrew folder is not on ssh's PATH works too.
 - If there is none it prints `mosh-server: command not found` and `MOSH NOSERVER <uname -s> <uname -m>`.
   The launcher acts only on that line, not on a shell's own wording.
@@ -643,6 +644,7 @@ Finding the server, in the one ssh login every connection makes:
 
 Installing, in a second login:
 
+- Only for a new session. `--ls`, `--attach` and `--kill` say that there is no server: one installed now could not know any session.
 - Consent: a question on the terminal with the host, path, version, source and kind of check, default no, or `--install-server` in advance.
   When stdin is not a terminal nothing is asked and the run fails as before (exit 10), with the command to run.
 - The client downloads the release archive (`curl`, else `wget`), takes `mosh-server` out of it, checks it, and sends it on the ssh session's stdin.
@@ -652,6 +654,7 @@ Installing, in a second login:
   So a partial file never gets the name, nothing is ever replaced, and of two installs at once one wins and both use it.
   Where hard links do not work it uses `mv -n`.
   It does not touch any shell startup file.
+- The command that comes back to this first session (13.1) names `--server=~/.local/bin/mosh-server`, so it still works if a stock mosh is installed on the host in the meantime.
 - The same login then starts the session, so a first connect is two logins (two passwords with password authentication) and every later one is one.
   One login for both would mean keeping stdin open to the host on every normal connection, and passing the binary through a terminal; that is a risk for every connection to save one password once per host.
 - Linux x86_64, aarch64, ARMv7 and ARMv6, and macOS arm64 and x86_64 have release builds; for others the launcher says so and does not ask.

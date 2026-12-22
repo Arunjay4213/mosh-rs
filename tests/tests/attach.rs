@@ -187,6 +187,8 @@ impl Pane {
             .arg(format!(
                 "export TERM=xterm-256color; {command}; echo MOSH_EXIT=$?; sleep 600"
             ))
+            // tmux keeps what the client copies, as a terminal does
+            .args([";", "set", "-s", "set-clipboard", "on"])
             .status()
             .expect("run tmux");
         assert!(status.success(), "tmux new-session failed");
@@ -754,4 +756,48 @@ fn forgotten_sessions_are_counted_and_ended() {
     );
     stock.keys(&["exit", "Enter"]);
     stock.wait_exit();
+}
+
+/// A notification raised while nobody is attached shows in the list and in
+/// the terminal that attaches, until the user types. What an earlier client
+/// copied does not reach the new one; the same text copied again does, and a
+/// second time too.
+#[test]
+fn what_waits_reaches_the_next_client() {
+    let Some(_) = mosh_tests::upstream::require() else {
+        return;
+    };
+    // One session at a time, so the ports of another test do.
+    let host = Host::new("waits", 62020);
+    let program = "sh -c 'echo ready; while read -r word; do case $word in \
+         copy) printf \"\\033]52;c;Y29waWVk\\007\";; \
+         notify) sleep 3; printf \"\\033]9;build done\\007\";; \
+         esac; echo did $word; done'";
+    let copies = |pane: &Pane| pane.tmux(&["list-buffers", "-F", "#{buffer_sample}"]);
+    let copy = |pane: &Pane, word: &str| {
+        pane.keys(&[word, "Enter"]);
+        wait_until("the copy", || copies(pane) == "copied\n");
+        pane.tmux(&["delete-buffer"]);
+    };
+    let first = host.start(Peer::Ours, (80, 24), program);
+    first.wait_for("ready");
+    copy(&first, "copy");
+    first.keys(&["notify", "Enter"]);
+    first.close_window();
+    let list = host.wait_ls("the notification", |s| s.contains("WAITING FOR YOU"));
+    println!("{list}");
+    assert!(list.contains("WAITING FOR YOU: build done"), "{list}");
+
+    let second = host.attach(Peer::Ours, "", (80, 24));
+    second.wait_for("did notify");
+    wait_until("the notification", || {
+        second.tmux(&["display", "-p", "#{window_bell_flag}"]) == "1\n"
+    });
+    assert_eq!(copies(&second), "", "an old copy came again");
+    host.wait_ls("it still waits", |s| s.contains("WAITING FOR YOU"));
+    copy(&second, "copy");
+    copy(&second, "copy");
+    host.wait_ls("nothing waits", |s| !s.contains("WAITING FOR YOU"));
+    second.keys(&["C-d"]);
+    second.wait_exit();
 }
