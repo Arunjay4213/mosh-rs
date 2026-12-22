@@ -464,7 +464,8 @@ States of a session (`SessionState`), each change being one named method:
 
 - The switch happens when the new client's first state arrives, not at the request. If its UDP is blocked, the old client keeps working.
 - The new client begins at state 0 on both sides: the echo ack and input history are cleared, and the server's state 0 is a blank 1x1 screen, so the first frame always carries the size and a full repaint.
-  The bell count and the clipboard are cleared too, or an attach would ring an old bell and overwrite the new device's clipboard with old text.
+  The bell count and all four clipboard selections with their repeat counts (9.22) are cleared too, or an attach would ring an old bell and overwrite the new device's clipboard with old text.
+  What the old client could do (13.3) is forgotten, and the new one says itself what it can do. Text already on the screen keeps its styles; a client that never asked for them ignores those sequences.
 - Two attaches at once: the newer request wins, and the client of the older one is told so.
 
 #### Leaving
@@ -585,10 +586,10 @@ The client asks by default; `--notify=off` and `--keyboard=off` leave the two la
   Inside tmux the sequence is wrapped in tmux's passthrough, which needs `allow-passthrough on`, and a bell is added, which tmux forwards and flags without any setting.
   WezTerm drops an OSC 9 that holds `;` and cuts OSC 777 there, so `;` becomes `,` in OSC 777; an OSC 9 text that starts with a digit gets a leading space.
 - `--notify-command=PROGRAM` runs PROGRAM, with no arguments and no shell, for each notification and bell. The text is only in the environment (`MOSH_NOTIFY_KIND`, `_TITLE`, `_BODY`, `_HOST`). At most 4 run at once and 9 wait; stdin, stdout and stderr are the null device.
-- `Complete::last_unacknowledged_notification()` gives kind, title, body and wall-clock time for `mosh ls`. States: `None`, `Raised`, `Delivered`.
+- `Complete::last_unacknowledged_notification()` gives kind, title, body and wall-clock time; `mosh --ls` shows the text as `WAITING FOR YOU` (13.1). States: `None`, `Raised`, `Delivered`.
   A notification or bell raises it (a bell never replaces a text). It becomes `Delivered` when the client acknowledges a state that has it; for a client without the capability, a text counts as delivered at once.
   It clears when user input arrives while it is `Delivered`: the user could see it and then typed. Input that was already on its way does not clear it.
-- `Complete::forget_client_extensions()` is for a server that gives the session to another client (13.1): the new client gets the undelivered notifications and the keyboard mode if it asks, and what waits becomes `Delivered`, so it clears with the first key typed there.
+- When the session goes to another client (13.1), `Complete::start_new_client()` forgets what the last one could do: the new client gets the undelivered notifications and the keyboard mode if it asks, and what waits becomes `Delivered`, so it clears with the first key typed there.
 
 **Keyboard.**
 - Server: `KeyboardState` holds the kitty flags with one stack of 8 for the main and one for the alternate screen, and the modifyOtherKeys level. RIS clears it. It is tracked always and compared never; `Complete` copies the resulting mode into a compared field only when the capability is on.

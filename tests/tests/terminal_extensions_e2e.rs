@@ -1001,7 +1001,7 @@ fn a_second_client_starts_afresh() {
     server.notifications_acknowledged(&server.clone());
     server.act(b"\x1b]9;missed\x07");
 
-    server.forget_client_extensions();
+    server.start_new_client();
     let blank = Complete::new(80, 24);
     assert_eq!(server.act(b"\x1b[?u"), b"");
     let stock = HostMessage::decode(server.diff_from(&blank).as_slice()).expect("decodes");

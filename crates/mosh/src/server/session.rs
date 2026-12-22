@@ -46,7 +46,7 @@ use std::io::{self, Write};
 
 use super::ServerConnection;
 use crate::printable;
-use crate::statesync::{Complete, UserStream};
+use crate::statesync::{Complete, UnacknowledgedKind, UserStream};
 
 /// How long a client must be silent to count as detached (upstream's limit
 /// for the "via mosh" utmp record).
@@ -554,10 +554,15 @@ impl Session {
     }
 }
 
-/// INTEGRATION POINT for notifications (worker TERM, PLAN.md 13.3): the text
-/// of the newest notification the user has not seen, for the `WAITING FOR
-/// YOU` line that `mosh-server ls` prints below a session. `ls` and the
-/// request already carry it; only this function has to be filled in.
-fn waiting_for_you(_terminal: &Complete) -> Option<String> {
-    None
+/// What the user has not reacted to yet, for the `WAITING FOR YOU` line that
+/// `mosh-server ls` prints below a session (PLAN.md 13.3). The text is a
+/// program's: the caller cleans and cuts it.
+fn waiting_for_you(terminal: &Complete) -> Option<String> {
+    let last = terminal.last_unacknowledged_notification()?;
+    Some(match last.kind {
+        UnacknowledgedKind::Bell => "the bell rang".to_string(),
+        UnacknowledgedKind::Notification if last.title.is_empty() => last.body,
+        UnacknowledgedKind::Notification if last.body.is_empty() => last.title,
+        UnacknowledgedKind::Notification => format!("{}: {}", last.title, last.body),
+    })
 }

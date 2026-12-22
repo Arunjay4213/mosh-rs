@@ -488,7 +488,7 @@ impl Complete {
 
     /// mosh-rs, server (PLAN.md 13.3): another client takes the session over
     /// and says itself what it can do. What the program asked for stays.
-    pub fn forget_client_extensions(&mut self) {
+    fn forget_client_extensions(&mut self) {
         let ext = &mut self.terminal.get_fb_mut().ext;
         ext.supported_kitty_flags = 0;
         ext.text_styles = false;
@@ -557,6 +557,7 @@ impl Complete {
         self.input_history.clear();
         self.echo_ack = 0;
         self.terminal.get_fb_mut().forget_delivered_events();
+        self.forget_client_extensions();
         self.scrollback_on = false;
         self.scrolled_total = 0;
         if let Some(ring) = &self.ring {
