@@ -43,18 +43,25 @@ use crate::statesync::ScrolledRing;
 /// Always allowed.
 const LEAST: usize = ScrolledRing::WINDOW;
 const MOST: usize = ScrolledRing::MAX_WINDOW;
-/// Round trips this much longer (ms) than the shortest mean a growing queue.
-const QUEUE: f64 = 20.0;
-/// For this long after a key (ms) only `LEAST` is allowed.
+/// How long (ms) history may wait in the link's queue: so long a key waits
+/// behind it when the user begins to type.
+const QUEUE: u64 = 50;
+/// For this long after a key (ms) the window does not grow.
 const TYPING: u64 = 1000;
 
-/// Grows by `LEAST` with every acknowledged part, and is halved when round
-/// trips become longer or an acknowledgement does not come.
+/// Grows by `LEAST` with every acknowledged part, shrinks when parts take
+/// longer to be acknowledged, and is halved when an acknowledgement does not
+/// come.
 pub struct HistoryWindow {
     size: usize,
-    shortest_rtt: f64,
+    /// The shortest round trip (ms), and the shortest time from sending a
+    /// part to its acknowledgement, which includes the time the link needs.
+    shortest_rtt: u64,
+    shortest: u64,
     /// When the window was last halved, or history last acknowledged.
     last_change: u64,
+    /// When a part last took too long.
+    last_cut: u64,
     last_key: u64,
 }
 
@@ -62,32 +69,41 @@ impl HistoryWindow {
     pub fn new(now: u64) -> HistoryWindow {
         HistoryWindow {
             size: LEAST,
-            shortest_rtt: f64::MAX,
+            shortest_rtt: u64::MAX,
+            shortest: u64::MAX,
             last_change: now,
+            last_cut: 0,
             last_key: 0,
         }
     }
 
-    /// The user typed: the answer goes before history.
+    /// The user typed: the answer goes before history. The window grows again
+    /// step by step, because what the link carries at once was not tried
+    /// meanwhile.
     pub fn key_pressed(&mut self, now: u64) {
         self.last_key = now;
+        self.size = LEAST;
     }
 
-    pub fn size(&self, now: u64) -> usize {
-        if now < self.last_key + TYPING {
-            LEAST
-        } else {
-            self.size
-        }
+    pub fn size(&self) -> usize {
+        self.size
     }
 
-    /// The client has more of the history.
-    pub fn acknowledged(&mut self, now: u64, srtt: f64) {
-        self.shortest_rtt = self.shortest_rtt.min(srtt);
-        if srtt > self.shortest_rtt + QUEUE {
-            self.halve();
-        } else {
-            self.size = (self.size + LEAST).min(MOST);
+    /// The client has more of the history, which was sent at `sent`.
+    pub fn acknowledged(&mut self, now: u64, sent: u64, srtt: f64) {
+        let took = now.saturating_sub(sent);
+        /* a part that was sent twice seems to take less than a round trip */
+        self.shortest_rtt = self.shortest_rtt.min(srtt as u64);
+        self.shortest = self.shortest.min(took).max(self.shortest_rtt);
+        if took <= self.shortest + QUEUE {
+            if now >= self.last_key + TYPING {
+                self.size = (self.size + LEAST).min(MOST);
+            }
+        } else if sent >= self.last_cut {
+            /* once for all that was sent before the window became smaller */
+            let fits = self.size as u64 * (self.shortest + QUEUE) / took;
+            self.size = (fits as usize).max(LEAST);
+            self.last_cut = now;
         }
         self.last_change = now;
     }

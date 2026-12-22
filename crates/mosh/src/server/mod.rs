@@ -1050,8 +1050,10 @@ impl Serve<'_> {
             if acked != self.acked_scrolled {
                 self.acked_scrolled = acked;
                 self.backlog_progress = now;
-                self.history_window.acknowledged(now, network.get_srtt());
-                terminal.set_scrollback_window(self.history_window.size(now));
+                let sent = network.get_sent_state_acked_timestamp();
+                self.history_window
+                    .acknowledged(now, sent, network.get_srtt());
+                terminal.set_scrollback_window(self.history_window.size());
             }
             if terminal.publish_scrollback(acked) && !network.shutdown_in_progress() {
                 network.set_current_state(terminal);
@@ -1292,7 +1294,7 @@ impl Serve<'_> {
         } else {
             self.history_window.idle(now);
         }
-        terminal.set_scrollback_window(self.history_window.size(now));
+        terminal.set_scrollback_window(self.history_window.size());
 
         network.tick()?;
         Ok(Next::Continue)

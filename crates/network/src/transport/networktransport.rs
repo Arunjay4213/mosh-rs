@@ -179,6 +179,12 @@ impl<MyState: State, RemoteState: State> Transport<MyState, RemoteState> {
 
             /* first, make sure we don't already have the new state */
             if self.received_states.iter().any(|i| inst.new_num() == i.num) {
+                /* mosh-rs (PLAN.md 13.5): the server sends it again because
+                our ack was lost. Upstream's client says nothing until its
+                next empty ack, up to 3 s later. */
+                if !self.connection.is_server() && !inst.diff().is_empty() {
+                    self.sender.send_now();
+                }
                 return Ok(());
             }
 

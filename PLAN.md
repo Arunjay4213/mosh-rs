@@ -478,13 +478,14 @@ States of an offer (`OfferStage`):
 | State | Meaning | Leaves by |
 |---|---|---|
 | `Waiting` | its client has not spoken | first words: `show_screen`; 60 s: `withdraw_offer` |
-| `Showing` | its client is sent the screen and has not acknowledged it | the acknowledgement: `take_over`; its shutdown, or 15 s of silence: `withdraw_offer` |
+| `Showing` | its client is sent the screen and has not acknowledged it | the acknowledgement: `take_over`; its shutdown, or 15 s of silence: `withdraw_offer`, and its endpoint is kept like a replaced client's |
 
 - The new client gets the session when it has acknowledged the screen, not at the request and not with its first packet.
   Until then it can be closed, or give up because no answer reaches it, and it says so with upstream's shutdown, which means "end the session" for any other client.
   From a client in `Showing` it means only that this client leaves, so the session and its old client go on untouched.
   The screen it is sent is a copy (`Complete::preview`), so nothing of the old client's state changes before `take_over`.
 - A shutdown that comes in the same packet as the first acknowledgement counts as leaving too. A stock client that is closed while the screen is on its way sends exactly that. Ours first sends the acknowledgement alone when it ends a session with `Ctrl-^ .`.
+- A client that fell silent in `Showing` may have the screen and take it for the session, because only its acknowledgement was lost. When it speaks again it hears that the session is open elsewhere, and ends.
 - Our client is told by the launcher that it attaches (`MOSH_ATTACHING`), and if it is ended before the first screen it goes without a shutdown. So a session on an older server survives that as well.
 - A session's first client (no attach) is not an offer: its shutdown ends the session, as upstream.
 - The new client begins at state 0 on both sides: the echo ack and input history are cleared, and the server's state 0 is a blank 1x1 screen, so the first frame always carries the size and a full repaint.
@@ -525,7 +526,9 @@ If UDP fails in the very seconds in which the user leaves, there is no time to s
 
 The client prints the command that comes back, with the options `mosh` was given (`MOSH_ATTACH_COMMAND`, set by the launcher).
 That command has to work with a fixed `-p PORT`, whose socket the session holds already: if a wanted port cannot be bound and one of the session's own endpoints has it, the new endpoint gets a duplicate of that socket and a key of its own.
-A datagram that arrives there is tried with the key of each endpoint on the port (at most 6), the current one first.
+A datagram that arrives there is tried with the key of each endpoint on that socket (at most 6), the current one first.
+Endpoints share a socket if their local address and port are both the same, and only then: a server can be reached by several addresses (home network, VPN, IPv6), and the same port number on another address is another socket, which is read by itself.
+A socket on the wildcard address (`--bind-server=any`) serves every address.
 So the replaced client is still answered with its own key; the sequence counter is one for the whole process, so no nonce is used twice.
 
 Forgotten sessions: a new login shell prints one line on its terminal if sessions without a client are running, where upstream prints its warning about detached sessions, so a stock client shows it too.
@@ -588,6 +591,7 @@ Attacks considered:
 Limits:
 - A stock client that saw the screen and is then closed ends the session, as it always did.
 - `Ctrl-^ .` in a stock client within the round trip after the first screen leaves instead of ending the session, because its acknowledgement and shutdown are one packet.
+- With a fixed `-p PORT`, a session that was started without `--bind-server=any` has the port on one address, so an attach with `--bind-server=any` and the same port is refused with the reason.
 - After somebody emptied `/tmp`, a session is missing in `--ls` for up to a minute, or until its client detaches.
 - `Ctrl-^ d` used to send both keys to the program. In vim, Ctrl-^ followed by `d` needs `Ctrl-^ ^ d`, as `Ctrl-^ .` always did.
 - If the escape key is set to the letter `d` itself, `d` twice types it and there is no detach key.
@@ -693,6 +697,7 @@ All 120,064 keys arrived once and in order and were echoed, through 901 path cha
 Reaching the relay needs an ssh login as the user; it opens no port.
 The relay takes a port and no address, and sends only to this host.
 On Linux it reads `/proc/net/udp`: the port must belong to a socket of the same user, held by a process with `mosh` in its name; the socket's own address is used, which also solves `--bind-server=ssh`, where loopback does not reach the session.
+If several of the user's sockets have the port, on different addresses, the one on the address that ssh came in on is taken.
 Elsewhere there is no such table; the relay finds the address by trying to bind the port on the ssh interface's address and on loopback, and cannot check the owner.
 Remaining risk: on those systems a user can reach any UDP service on the same host through the relay.
 A user with a shell can do that already; it matters only for an account whose ssh key is limited to running `mosh-server`, and `mosh-server new -- COMMAND` already gives such an account any command.
@@ -824,11 +829,12 @@ Only the times at which packets are sent differ from upstream. Their format, the
   - The limit: four frames in a row may go ahead, at least 8 ms apart, and then one per send interval. So the frame rate is never more than twice upstream's, and only while the user types.
 - The server sends no frame while the program's output is only half read. A pty returns at most 4 KiB per read, so upstream can send a half drawn screen between two reads. The client's local echo compares its predictions with that screen, finds them wrong and stops showing them. The server now reads until nothing is waiting, at most 64 KiB, before it sends.
 - A client that has lost contact asks more often. The server speaks at least every 3 s, so after 3.5 s of silence plus the retransmission timeout the client sends every 500 ms, then less often: a sixtieth of the silence, so once a second after a minute and every 3 s, as upstream, after three minutes. Before the server's first answer it starts after one retransmission timeout. While the server is heard from nothing changes. Whoever hears the peer again after such a silence answers at once.
-- History (section 6) is sent in a window that follows the link (`server/history_window.rs`). It starts at the old fixed size of 4 datagrams and grows by 4 with every acknowledged part, up to 32. It is halved, never below 4, when round trips become more than 20 ms longer than the shortest one (a queue is growing, and every key would wait in it) or when an acknowledgement does not come in time (a large diff is many datagrams, and losing one loses the whole diff). While the user types, and for a second after, it is 4 datagrams, so an answer does not wait behind history. A new client address or a new client (13.1) starts it again. The client acknowledges history at once instead of after 100 ms.
+- History (section 6) is sent in a window that follows the link (`server/history_window.rs`). It starts at the old fixed size of 4 datagrams and grows by 4 with every acknowledged part, up to 32. It becomes smaller, never below 4, when a part takes 50 ms longer to be acknowledged than the fastest one did (it waited in a queue, and every key would wait there too): in proportion, once per round trip. It is halved when an acknowledgement does not come in time (a large diff is many datagrams, and losing one loses the whole diff). A typed key sets it back to 4 datagrams, where it stays while the user types and for a second after, so an answer does not wait behind history; then it grows again from there. Growing while only 4 datagrams were in use was wrong: the first full window was then more than a slow link could carry before the retransmission timeout, and every frame sent all of it again. A new client address or a new client (13.1) starts it again. The client acknowledges history at once instead of after 100 ms.
+- A client that gets a state it already has acknowledges it again at once: the server sends it again because the acknowledgement was lost. Upstream's client says nothing until its next empty ack, up to 3 s later, and meanwhile the server repeats the state.
 
 With the rest of v0.2:
 
 - A new client (13.1) has an endpoint of its own, so its send timing starts from nothing, and so does the history window. What the old client's link could carry says nothing about the new one.
 - Only typed keys hurry the sender and hold back history, not the resizes with which the client asks whether UDP works (13.2).
 - The probes above are empty acks, which the decision to use ssh does not look at: that still rests on unanswered data (7 s after the last word of the server in an idle session, 3 s with typing), so there are no additional ssh logins.
-- After a change from UDP to ssh the shortest round trip may still be UDP's. The history window then stays at its smallest size, which a slow link needs anyway.
+- After a change between UDP and ssh the history window starts again, so what it learned about one way is not used for the other.
