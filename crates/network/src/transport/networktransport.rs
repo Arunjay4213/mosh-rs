@@ -78,6 +78,22 @@ impl<MyState: State, RemoteState: State> Transport<MyState, RemoteState> {
         ))
     }
 
+    /// mosh-rs: a server on the address `ip` (`None`: any), and on no other
+    /// if that fails.
+    pub fn new_server_at(
+        initial_state: &MyState,
+        initial_remote: &RemoteState,
+        ip: Option<&str>,
+        port: Option<&str>,
+    ) -> Result<Transport<MyState, RemoteState>, Error> {
+        let connection = Connection::new_server_at(ip, port)?;
+        Ok(Transport::with_connection(
+            connection,
+            initial_state,
+            initial_remote,
+        ))
+    }
+
     /// mosh-rs (PLAN.md 13.1): another server end, with its own key, on the
     /// port of `other`.
     pub fn new_server_on_port_of(

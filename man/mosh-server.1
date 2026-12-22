@@ -34,6 +34,7 @@ new
 .B mosh-server
 relay
 \-p \fIPORT\fP
+[\-i \fIADDRESS\fP]
 .br
 .SH DESCRIPTION
 \fBmosh-server\fP is a helper program for the 
@@ -70,7 +71,10 @@ without a client (see
 starts it; see \fB\-\-relay\fP there.  It copies encrypted datagrams
 between its standard input and output and the UDP port \fIPORT\fP of a
 running session of the same user on this host, opens no port, and exits
-with the \fBssh\fP connection or the session.  On systems other than
+with the \fBssh\fP connection or the session.  If several sessions of the
+user have the port, on different addresses, it uses the one on
+\fIADDRESS\fP; if none has that address, or it is not given, the one that
+answers the client.  On systems other than
 Linux it cannot check that the port belongs to a session of the user, so
 it can also reach other UDP services on this host.
 

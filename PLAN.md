@@ -361,7 +361,7 @@ The default client is `mosh-client` (`mosh-client.exe` on Windows) next to the l
     Unless `--server` is given, the remote command is `sh -c '<finder>' mosh-server new ...` where mosh.pl sends `mosh-server new ...`; the arguments after `mosh-server` are the same.
     `--server=mosh-server` sends mosh.pl's exact command, for a key restricted to it in `authorized_keys` or a shell alias.
     `--install-server` is a new option, which makes the abbreviations `--i` and `--in` of `--init` ambiguous.
-26. The ssh relay for networks that block UDP (section 13.2): `mosh --relay=auto|always|never` and `--relay-server`, `mosh-server relay -p PORT`, the client's path state, and, in the default address discovery, ssh options on the first connection so that the relay can reuse it.
+26. The ssh relay for networks that block UDP (section 13.2): `mosh --relay=auto|always|never` and `--relay-server`, `mosh-server relay -p PORT [-i ADDRESS]`, the client's path state, and, in the default address discovery, ssh options on the first connection so that the relay can reuse it.
     With `--relay=never` the launcher's ssh command and the client's packets are upstream's.
 27. The launcher accepts only an IP address after `MOSH IP` and as the server's address in `MOSH SSH_CONNECTION`; mosh.pl passes on whatever the host sent. Section 13.2 puts this address into a command line, where a hostile host's text would run on the user's computer.
 28. `mosh-server` sets `TERM=xterm-256color` for a client terminal with 256 colors or more. Upstream compares with exactly 256, so a direct-color terminal (`xterm-direct` has 16777216) got plain `xterm` with 8 colors (upstream issue #1333).
@@ -528,7 +528,8 @@ The client prints the command that comes back, with the options `mosh` was given
 That command has to work with a fixed `-p PORT`, whose socket the session holds already: if a wanted port cannot be bound and one of the session's own endpoints has it, the new endpoint gets a duplicate of that socket and a key of its own.
 A datagram that arrives there is tried with the key of each endpoint on that socket (at most 6), the current one first.
 Endpoints share a socket if their local address and port are both the same, and only then: a server can be reached by several addresses (home network, VPN, IPv6), and the same port number on another address is another socket, which is read by itself.
-A socket on the wildcard address (`--bind-server=any`) serves every address.
+A socket on the wildcard address (`--bind-server=any`) serves every IPv4 address, and no IPv6 address, as upstream: it is `0.0.0.0`.
+A session looks for a socket of its own before it tries the wildcard address in place of the one asked for: when its port is on an IPv6 address, `0.0.0.0` with the same port is free, but nothing for the IPv6 address arrives there.
 So the replaced client is still answered with its own key; the sequence counter is one for the whole process, so no nonce is used twice.
 
 Forgotten sessions: a new login shell prints one line on its terminal if sessions without a client are running, where upstream prints its warning about detached sessions, so a stock client shows it too.
@@ -605,12 +606,12 @@ Tests: `tests/tests/attach.rs`.
 Goal: mosh works on a network that blocks UDP, with no new open port and no new encryption.
 
 **Shape.**
-When UDP is not answered, the client starts an ssh child that runs `mosh-server relay -p PORT` on the host.
+When UDP is not answered, the client starts an ssh child that runs `mosh-server relay -p PORT -i ADDRESS` on the host.
 The relay copies datagrams between its stdin and stdout and the session's UDP port on that host.
 They are the same encrypted datagrams that would have gone over the network, so the relay and ssh see no more than a router does, and the session's end-to-end encryption is unchanged.
 To the session the relay is one more client address, so ordinary roaming does the switch, and the session process can be stock mosh 1.4 or any older mosh-rs.
 Only the relay program must be mosh-rs.
-`mosh-server relay PORT` was rejected as the syntax: a stock server reads two operands as `IP PORT` (its legacy form) and can start a stray session, while `relay -p PORT` makes it print its usage and exit 1 (checked with 1.4.0).
+`mosh-server relay PORT` was rejected as the syntax: a stock server reads two operands as `IP PORT` (its legacy form) and can start a stray session, while `relay -p PORT -i ADDRESS` makes it print its usage and exit 1 (checked with 1.4.0).
 
 **The byte stream.**
 The relay prints the line `MOSH RELAY 1`; the client ignores everything before it, so a login script that prints text does no harm.
@@ -697,7 +698,11 @@ All 120,064 keys arrived once and in order and were echoed, through 901 path cha
 Reaching the relay needs an ssh login as the user; it opens no port.
 The relay takes a port and no address, and sends only to this host.
 On Linux it reads `/proc/net/udp`: the port must belong to a socket of the same user, held by a process with `mosh` in its name; the socket's own address is used, which also solves `--bind-server=ssh`, where loopback does not reach the session.
-If several of the user's sockets have the port, on different addresses, the one on the address that ssh came in on is taken.
+Several of the user's sessions can have the port, on different addresses, and the address ssh came in on does not say which is meant (the host's name may have moved to its other address).
+So the client names the address it uses for the session (`-i ADDRESS`), and the relay takes the user's mosh socket on that address.
+The address only chooses among the sockets that the relay found itself; it cannot point the relay anywhere else.
+If none has it (NAT, `--bind-server=any`) or it is not given, the relay sends to all of the sockets until one answers, and from then on only to that one (`Search` in `server/relay.rs`).
+The answer proves that it is the right one: the others do not have the client's key, and drop what they cannot decrypt.
 Elsewhere there is no such table; the relay finds the address by trying to bind the port on the ssh interface's address and on loopback, and cannot check the owner.
 Remaining risk: on those systems a user can reach any UDP service on the same host through the relay.
 A user with a shell can do that already; it matters only for an account whose ssh key is limited to running `mosh-server`, and `mosh-server new -- COMMAND` already gives such an account any command.

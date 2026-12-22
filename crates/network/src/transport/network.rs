@@ -334,49 +334,42 @@ impl Connection {
         desired_ip: Option<&str>,
         desired_port: Option<&str>,
     ) -> Result<Connection, Error> {
-        let mut c = Connection::blank(true, Base64Key::new()?);
-        c.setup();
-
         /* The mosh wrapper always gives an IP request, in order
         to deal with multihomed servers. The port is optional. */
 
         /* If an IP request is given, we try to bind to that IP, but we also
         try INADDR_ANY. If a port request is given, we bind only to that port. */
 
-        /* convert port numbers */
-        let mut desired_port_low = -1;
-        let mut desired_port_high = -1;
-
-        if let Some(desired_port) = desired_port {
-            if !Connection::parse_portrange(
-                desired_port,
-                &mut desired_port_low,
-                &mut desired_port_high,
-            ) {
-                return Err(NetworkError::new("Invalid port range", 0).into());
-            }
-        }
-
         /* try to bind to desired IP first */
         if let Some(desired_ip) = desired_ip {
-            match c.try_bind(Some(desired_ip), desired_port_low, desired_port_high) {
-                Ok(true) => return Ok(c),
-                Ok(false) => {}
+            match Connection::new_server_at(Some(desired_ip), desired_port) {
+                Ok(c) => return Ok(c),
                 Err(e) => errln!("Error binding to IP {desired_ip}: {e}"),
             }
         }
 
         /* now try any local interface */
-        match c.try_bind(None, desired_port_low, desired_port_high) {
-            Ok(true) => return Ok(c),
-            Ok(false) => {}
-            Err(e) => {
-                errln!("Error binding to any interface: {e}");
-                return Err(e.into()); /* this time it's fatal */
+        Connection::new_server_at(None, desired_port).inspect_err(|e| {
+            errln!("Error binding to any interface: {e}"); /* this time it's fatal */
+        })
+    }
+
+    /// The server constructor without the second try: binds to `ip`, or to
+    /// any interface if it is `None`, and nowhere else.
+    pub fn new_server_at(ip: Option<&str>, port: Option<&str>) -> Result<Connection, Error> {
+        let mut c = Connection::blank(true, Base64Key::new()?);
+        c.setup();
+
+        /* convert port numbers */
+        let mut port_low = -1;
+        let mut port_high = -1;
+        if let Some(port) = port {
+            if !Connection::parse_portrange(port, &mut port_low, &mut port_high) {
+                return Err(NetworkError::new("Invalid port range", 0).into());
             }
         }
-
-        Err(NetworkError::new("Could not bind", last_errno()).into())
+        c.try_bind(ip, port_low, port_high)?;
+        Ok(c)
     }
 
     /// mosh-rs (PLAN.md 13.1): another server connection on the port of this
@@ -401,7 +394,7 @@ impl Connection {
         addr: Option<&str>,
         port_low: i32,
         port_high: i32,
-    ) -> Result<bool, NetworkError> {
+    ) -> Result<(), NetworkError> {
         let mut local_addr = sys::resolve(addr, "0", true)?;
 
         let mut search_low = Connection::PORT_RANGE_LOW;
@@ -427,7 +420,7 @@ impl Connection {
             match sys::bind(sock, &local_addr) {
                 Ok(()) => {
                     self.set_mtu(local_addr.is_ipv6());
-                    return Ok(true);
+                    return Ok(());
                 }
                 Err(e) => saved_errno = e,
             } // else fallthrough to below code, on last iteration.

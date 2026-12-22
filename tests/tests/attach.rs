@@ -120,6 +120,22 @@ impl Host {
         }
     }
 
+    /// Our mosh with the UDP port or range `ports` and the arguments `rest`,
+    /// for a host that is named by any address of this machine.
+    fn by_address(&self, ports: &str, rest: &str) -> Pane {
+        let mosh = release_dir().join("mosh");
+        let ssh = "ssh -oStrictHostKeyChecking=no -oUserKnownHostsFile=/dev/null \
+                   -oLogLevel=ERROR";
+        Pane::new(
+            (100, 24),
+            &format!(
+                "{} --ssh='{ssh}' --server='{}' -p {ports} {rest}",
+                mosh.display(),
+                self.server()
+            ),
+        )
+    }
+
     fn pane(&self, peer: Peer, server: &str, opts: &str, size: (u16, u16), rest: &str) -> Pane {
         let mosh = match peer {
             Peer::Stock => mosh_tests::upstream::get().mosh.clone(),
@@ -1148,19 +1164,7 @@ fn attach_through_another_address() {
     }
     for ports in ["62084", "62085:62088"] {
         let host = Host::new("addresses", 62084);
-        let mosh = |rest: &str| {
-            let mosh = release_dir().join("mosh");
-            let ssh = "ssh -oStrictHostKeyChecking=no -oUserKnownHostsFile=/dev/null \
-                       -oLogLevel=ERROR";
-            Pane::new(
-                (100, 24),
-                &format!(
-                    "{} --ssh='{ssh}' --server='{}' -p {ports} {rest}",
-                    mosh.display(),
-                    host.server()
-                ),
-            )
-        };
+        let mosh = |rest: &str| host.by_address(ports, rest);
         let mut current = mosh("--relay=never 127.0.0.1 -- sh -c 'echo ready; exec cat'");
         current.wait_line("ready");
 
@@ -1196,6 +1200,42 @@ fn attach_through_another_address() {
         }
         current.keys(&["C-d"]);
         current.wait_exit();
+    }
+}
+
+/// All ports of `-p` are the session's own on its IPv6 address, because the
+/// clients it had before are asleep. The next one shares a socket; one on the
+/// IPv4 wildcard address, which is free, would never hear from it.
+#[test]
+fn attach_through_ipv6_with_all_ports_in_use() {
+    let Some(_) = mosh_tests::upstream::require() else {
+        return;
+    };
+    if std::net::UdpSocket::bind("[::1]:0").is_err() {
+        eprintln!("skipped: no IPv6 here");
+        return;
+    }
+    for ports in ["62093", "62094:62095"] {
+        let host = Host::new("ipv6", 62093);
+        let mut clients =
+            vec![host.by_address(ports, "--relay=never ::1 -- sh -c 'echo ready; exec cat'")];
+        clients[0].wait_line("ready");
+        for _ in 0..3 {
+            clients[clients.len() - 1].signal_client(libc::SIGSTOP);
+            let next = host.by_address(ports, "--relay=never --attach ::1");
+            next.wait_line("ready");
+            clients.push(next);
+        }
+        let last = clients.pop().expect("the last client");
+        for asleep in &clients {
+            asleep.signal_client(libc::SIGCONT);
+            let end = asleep.wait_exit();
+            assert!(end.contains("now open in another terminal"), "{end}");
+        }
+        last.keys(&["still here", "Enter"]);
+        last.wait("the echo", |s| s.matches("still here").count() == 2);
+        last.keys(&["C-d"]);
+        last.wait_exit();
     }
 }
 

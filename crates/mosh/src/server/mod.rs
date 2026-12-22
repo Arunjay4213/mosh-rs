@@ -145,7 +145,7 @@ fn print_version(file: &mut dyn Write) {
 fn print_usage(stream: &mut dyn Write, argv0: &str) {
     let _ = writeln!(
         stream,
-        "Usage: {argv0} new [-s] [-v] [-i LOCALADDR] [-p PORT[:PORT2]] [-c COLORS] [-l NAME=VALUE] [--scrollback MIB] [-- COMMAND...]\n       {argv0} relay -p PORT"
+        "Usage: {argv0} new [-s] [-v] [-i LOCALADDR] [-p PORT[:PORT2]] [-c COLORS] [-l NAME=VALUE] [--scrollback MIB] [-- COMMAND...]\n       {argv0} relay -p PORT [-i ADDRESS]"
     );
     /* mosh-rs (PLAN.md 13.1) */
     let _ = writeln!(stream, "       {argv0} ls [--width COLUMNS]");

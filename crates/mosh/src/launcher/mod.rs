@@ -1272,7 +1272,8 @@ pub fn main() -> ! {
             },
             None => relay::Reach::Direct,
         };
-        let relay_args = ["relay", "-p", &port].map(str::to_string);
+        /* the address tells sessions of the user with the same port apart */
+        let relay_args = ["relay", "-p", &port, "-i", &ip].map(str::to_string);
         let relay = relay_server.as_deref().or(server.as_deref());
         let relay = server_command(relay, localhost, &relay_args);
         client_cmd.env("MOSH_RELAY", &relay_mode).env(

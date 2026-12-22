@@ -674,36 +674,28 @@ impl Session {
         current: &ServerConnection,
         verbose: u32,
     ) -> Result<ServerConnection, String> {
-        let make = |ip: Option<&str>, ports: Option<&str>| {
-            let mut endpoint =
-                ServerConnection::new_server(&Complete::new(1, 1), &UserStream::new(), ip, ports)
-                    .map_err(|e| match e {
-                    Error::Network(e) => e.to_string(),
-                    Error::Crypto(e) => e.to_string(),
-                })?;
-            endpoint.set_verbose(verbose);
-            Ok(endpoint)
-        };
-        make(ip, ports).or_else(|e: String| {
-            // With a fixed `-p PORT` the port is this session's already.
-            let mut own = std::iter::once(current).chain(self.endpoints().map(|e| &*e));
-            let holder = ports.and_then(|p| own.find(|e| e.listens_on(ip, p)));
-            let Some(holder) = holder else {
-                return Err(match ip {
-                    Some(_) => e,
-                    // The session may have it on one address.
-                    None => format!("{e} (without an address, the port must be free on all)"),
-                });
-            };
-            let mut endpoint = ServerConnection::new_server_on_port_of(
-                holder,
-                &Complete::new(1, 1),
-                &UserStream::new(),
+        let (blank, input) = (Complete::new(1, 1), UserStream::new());
+        let bind = |ip| ServerConnection::new_server_at(&blank, &input, ip, ports);
+        // With `-p`, all ports there may be the session's own already. That
+        // comes before upstream's second try, any address: IPv4's any address
+        // is free when the session has the port on an IPv6 one, but nothing
+        // sent to that one arrives there.
+        let mut own = std::iter::once(current).chain(self.endpoints().map(|e| &*e));
+        let mut endpoint = bind(ip)
+            .or_else(
+                |e| match ports.and_then(|p| own.find(|e| e.listens_on(ip, p))) {
+                    Some(holder) => ServerConnection::new_server_on_port_of(holder, &blank, &input),
+                    None if ip.is_some() => bind(None),
+                    None => Err(e),
+                },
             )
-            .map_err(|e| e.to_string())?;
-            endpoint.set_verbose(verbose);
-            Ok(endpoint)
-        })
+            .map_err(|e| match ip {
+                Some(_) => e.to_string(),
+                // The session may have it on one address.
+                None => format!("{e} (without an address, the port must be free on all)"),
+            })?;
+        endpoint.set_verbose(verbose);
+        Ok(endpoint)
     }
 
     /// The answer to `list`.

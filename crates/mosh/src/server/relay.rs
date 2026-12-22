@@ -30,18 +30,24 @@
 //
 // Ported from: (new; mosh-rs ssh relay, PLAN.md section 13.2)
 
-//! `mosh-server relay -p PORT` (PLAN.md 13.2), not in upstream: carries the
+//! `mosh-server relay -p PORT [-i ADDRESS]` (PLAN.md 13.2), not in upstream: carries the
 //! client's datagrams between ssh (stdin and stdout) and the UDP port of a
 //! mosh session on this host, for networks that block UDP. To the session it
 //! is one more client address. It sends only to this host, and on Linux only
-//! to a socket of a mosh process of the same user.
+//! to sockets of mosh processes of the same user.
+//!
+//! The port alone may not name the session: two sessions of a user can have
+//! the same port on two addresses. ADDRESS is where the client reaches the
+//! session, and decides if one of them has it. Otherwise (NAT, or a client
+//! that does not say) the relay sends to each until one answers: only the
+//! right one can read the client's datagrams.
 
 use mosh_platform::errln;
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, UdpSocket};
 use std::os::fd::AsFd;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::relay::{read_frame, Outbox, EXIT_NO_SESSION, GREETING, MAX_DATAGRAM};
@@ -53,17 +59,21 @@ const IDLE_LIMIT: Duration = Duration::from_secs(60);
 
 /// Runs the relay; `args` is what follows `relay`. Returns the exit status.
 pub fn main(argv0: &str, args: &[OsString]) -> i32 {
-    let port = match args {
-        [p, port] if p == "-p" => port.to_str().and_then(|p| p.parse::<u16>().ok()),
-        _ => None,
+    let (port, address) = match args {
+        [p, port] if p == "-p" => (port.to_str(), None),
+        [p, port, i, address] if p == "-p" && i == "-i" => (port.to_str(), address.to_str()),
+        _ => (None, None),
     };
+    let port = port.and_then(|p| p.parse::<u16>().ok());
     let Some(port) = port.filter(|&p| p != 0) else {
-        errln!("Usage: {argv0} relay -p PORT");
+        errln!("Usage: {argv0} relay -p PORT [-i ADDRESS]");
         return 2;
     };
-    let session = match connect_to_session(port) {
-        Ok(Some(session)) => session,
-        Ok(None) => {
+    /* only a preference: an address that is none is one that nothing has */
+    let address = address.and_then(|a| a.split('%').next()?.parse::<IpAddr>().ok());
+    let sockets = match connect_to_sessions(port, address) {
+        Ok(sockets) if !sockets.is_empty() => sockets,
+        Ok(_) => {
             errln!("{argv0}: you have no mosh session on UDP port {port}");
             return EXIT_NO_SESSION;
         }
@@ -72,7 +82,7 @@ pub fn main(argv0: &str, args: &[OsString]) -> i32 {
             return 1;
         }
     };
-    match copy(session) {
+    match copy(sockets) {
         Ok(status) => status,
         Err(e) => {
             errln!("{argv0}: relay: {e}");
@@ -81,105 +91,164 @@ pub fn main(argv0: &str, args: &[OsString]) -> i32 {
     }
 }
 
+/// Which of the sockets on the port is the client's session.
+enum Search {
+    /// None of these has answered yet: datagrams go to all of them.
+    Asking(Vec<Arc<UdpSocket>>),
+    /// This one has answered.
+    Found(Arc<UdpSocket>),
+}
+
+/// What the threads share.
+struct Shared {
+    search: Mutex<Search>,
+    to_client: Outbox,
+    /// When the client last sent something.
+    heard: Mutex<Instant>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Shared {
+    /// To the session, or to all that may be it. A full buffer drops the
+    /// datagram, as the network would; `from_session` hears of a closed port.
+    fn send(&self, datagram: &[u8]) {
+        match &*lock(&self.search) {
+            Search::Found(session) => drop(session.send(datagram)),
+            Search::Asking(sockets) => sockets.iter().for_each(|s| drop(s.send(datagram))),
+        }
+    }
+
+    /// Transition Asking -> Found: `socket` has answered. Returns whether it
+    /// is the session.
+    fn answered(&self, socket: &Arc<UdpSocket>) -> bool {
+        let mut search = lock(&self.search);
+        if let Search::Asking(_) = *search {
+            *search = Search::Found(socket.clone());
+        }
+        matches!(&*search, Search::Found(session) if Arc::ptr_eq(session, socket))
+    }
+
+    /// The port of `socket` was closed. Returns whether no other is left.
+    fn closed(&self, socket: &Arc<UdpSocket>) -> bool {
+        match &mut *lock(&self.search) {
+            Search::Found(session) => Arc::ptr_eq(session, socket),
+            Search::Asking(sockets) => {
+                sockets.retain(|s| !Arc::ptr_eq(s, socket));
+                sockets.is_empty()
+            }
+        }
+    }
+}
+
 /// Copies datagrams both ways until one side ends.
-fn copy(session: UdpSocket) -> io::Result<i32> {
+fn copy(sockets: Vec<UdpSocket>) -> io::Result<i32> {
     /* a File, because std's stdout buffers by line */
     let mut stdout = std::fs::File::from(io::stdout().as_fd().try_clone_to_owned()?);
     /* on a line of its own, whatever a login script printed */
     stdout.write_all(format!("\n{GREETING}\n").as_bytes())?;
 
-    let to_client = Arc::new(Outbox::default());
-    let heard = Arc::new(Mutex::new(Instant::now()));
+    let sockets: Vec<Arc<UdpSocket>> = sockets.into_iter().map(Arc::new).collect();
+    let shared = Arc::new(Shared {
+        search: Mutex::new(Search::Asking(sockets.clone())),
+        to_client: Outbox::default(),
+        heard: Mutex::new(Instant::now()),
+    });
     {
-        let (session, to_client, heard) = (session.try_clone()?, to_client.clone(), heard.clone());
+        let shared = shared.clone();
         std::thread::spawn(move || {
-            from_client(&session, &to_client, &heard);
+            from_client(&shared);
             /* ssh is gone, or sent something that is not a frame */
             std::process::exit(0);
         });
     }
     {
-        let to_client = to_client.clone();
+        let shared = shared.clone();
         std::thread::spawn(move || {
-            let _ = to_client.write_to(&mut stdout);
+            let _ = shared.to_client.write_to(&mut stdout);
             std::process::exit(0);
         });
     }
-
-    /* wake up now and then to look at the idle limit */
-    session.set_read_timeout(Some(Duration::from_secs(5)))?;
-    let mut buf = [0u8; MAX_DATAGRAM];
+    let (end, ended) = std::sync::mpsc::channel();
+    for socket in sockets {
+        let (shared, end) = (shared.clone(), end.clone());
+        std::thread::spawn(move || {
+            if let Some(result) = from_session(&socket, &shared) {
+                let _ = end.send(result);
+            }
+        });
+    }
     loop {
-        match session.recv(&mut buf) {
-            Ok(n) => to_client.push(&buf[..n]),
-            /* the session's port was closed */
-            Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => return Ok(EXIT_NO_SESSION),
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::WouldBlock
-                        | io::ErrorKind::TimedOut
-                        | io::ErrorKind::Interrupted
-                ) => {}
-            Err(e) => return Err(e),
+        /* wake up now and then to look at the idle limit */
+        if let Ok(result) = ended.recv_timeout(Duration::from_secs(5)) {
+            return result;
         }
-        let idle = heard.lock().map_or(Duration::ZERO, |h| h.elapsed());
-        if idle > IDLE_LIMIT {
+        if lock(&shared.heard).elapsed() > IDLE_LIMIT {
             return Ok(0);
         }
     }
 }
 
-/// The client's frames, until stdin ends.
-fn from_client(session: &UdpSocket, to_client: &Outbox, heard: &Mutex<Instant>) {
-    let mut stdin = io::stdin().lock();
+/// The datagrams of one socket. Returns how the relay ends, or `None` if it
+/// goes on with another socket.
+fn from_session(socket: &Arc<UdpSocket>, shared: &Shared) -> Option<io::Result<i32>> {
     let mut buf = [0u8; MAX_DATAGRAM];
-    while let Ok(n) = read_frame(&mut stdin, &mut buf) {
-        if let Ok(mut heard) = heard.lock() {
-            *heard = Instant::now();
-        }
-        if n == 0 {
-            to_client.receipt();
-        } else {
-            /* a full buffer drops the datagram, as the network would; a
-            closed port is reported to the other thread's recv too */
-            let _ = session.send(&buf[..n]);
-            to_client.owe_receipt();
+    loop {
+        match socket.recv(&mut buf) {
+            Ok(n) if shared.answered(socket) => shared.to_client.push(&buf[..n]),
+            Ok(_) => return None,
+            Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => {
+                return shared.closed(socket).then_some(Ok(EXIT_NO_SESSION));
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return shared.closed(socket).then_some(Err(e)),
         }
     }
 }
 
-/// A socket connected to the user's mosh session on UDP `port` of this
-/// host, or None when there is none. Being connected, it receives from the
-/// session only.
-fn connect_to_session(port: u16) -> io::Result<Option<UdpSocket>> {
+/// The client's frames, until stdin ends.
+fn from_client(shared: &Shared) {
+    let mut stdin = io::stdin().lock();
+    let mut buf = [0u8; MAX_DATAGRAM];
+    while let Ok(n) = read_frame(&mut stdin, &mut buf) {
+        *lock(&shared.heard) = Instant::now();
+        if n == 0 {
+            shared.to_client.receipt();
+        } else {
+            shared.send(&buf[..n]);
+            shared.to_client.owe_receipt();
+        }
+    }
+}
+
+/// Sockets connected to the user's mosh sessions on UDP `port` of this host:
+/// to the one on `preferred` if there is one, else to all; empty when there is
+/// none. Being connected, each receives from its session only.
+fn connect_to_sessions(port: u16, preferred: Option<IpAddr>) -> io::Result<Vec<UdpSocket>> {
+    let mut addresses = session_addresses(port)?;
+    let is_preferred = |a: &IpAddr| Some(a.to_canonical()) == preferred.map(|p| p.to_canonical());
+    if addresses.iter().any(is_preferred) {
+        addresses.retain(is_preferred);
+    }
+    let mut sockets = Vec::new();
     let mut failure = None;
-    let ssh = ssh_address();
-    let mut addresses = session_addresses(port, ssh)?;
-    /* sessions, or a session and the client it had before, can have the same
-    port on different addresses; the client uses one address for all */
-    addresses.sort_by_key(|a| Some(*a) != ssh);
     for address in addresses {
         let any: IpAddr = if address.is_ipv4() {
             Ipv4Addr::UNSPECIFIED.into()
         } else {
             Ipv6Addr::UNSPECIFIED.into()
         };
-        let connected =
-            UdpSocket::bind((any, 0)).and_then(|s| s.connect((address, port)).map(|()| s));
-        match connected {
-            Ok(socket) => return Ok(Some(socket)),
+        match UdpSocket::bind((any, 0)).and_then(|s| s.connect((address, port)).map(|()| s)) {
+            Ok(socket) => sockets.push(socket),
             Err(e) => failure = Some(e),
         }
     }
-    failure.map_or(Ok(None), Err)
-}
-
-/// This host's address that ssh came in on.
-fn ssh_address() -> Option<IpAddr> {
-    let connection = std::env::var("SSH_CONNECTION").ok()?;
-    let address = connection.split_ascii_whitespace().nth(2)?;
-    Some(address.parse::<IpAddr>().ok()?.to_canonical())
+    match failure {
+        Some(e) if sockets.is_empty() => Err(e),
+        _ => Ok(sockets),
+    }
 }
 
 /// Where a datagram for a socket bound to `bound` can be sent on this host.
@@ -198,7 +267,7 @@ fn reachable(bound: IpAddr) -> Vec<IpAddr> {
 /// The addresses to reach the session on `port`: from the kernel's table of
 /// UDP sockets, those of this user that a mosh process holds.
 #[cfg(target_os = "linux")]
-fn session_addresses(port: u16, _ssh: Option<IpAddr>) -> io::Result<Vec<IpAddr>> {
+fn session_addresses(port: u16) -> io::Result<Vec<IpAddr>> {
     use std::os::unix::fs::MetadataExt;
     let uid = std::fs::metadata("/proc/self")?.uid();
     let mut addresses = Vec::new();
@@ -275,7 +344,11 @@ fn held_by_mosh(inode: u64) -> bool {
 /// sockets: the address ssh came in on (`mosh-server new -s` binds it) and
 /// loopback, where the port is taken. The owner cannot be checked.
 #[cfg(not(target_os = "linux"))]
-fn session_addresses(port: u16, ssh: Option<IpAddr>) -> io::Result<Vec<IpAddr>> {
+fn session_addresses(port: u16) -> io::Result<Vec<IpAddr>> {
+    let ssh = std::env::var("SSH_CONNECTION")
+        .ok()
+        .and_then(|c| c.split_ascii_whitespace().nth(2)?.parse::<IpAddr>().ok())
+        .map(|a| a.to_canonical());
     let loopback = [Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into()];
     Ok(ssh
         .into_iter()

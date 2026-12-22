@@ -431,6 +431,76 @@ fn detach_and_attach_with_udp_blocked() {
     let _ = std::fs::remove_dir_all(&directory);
 }
 
+/// Two sessions of the user have the same port on two addresses, and ssh comes
+/// in on the address of the wrong one, as when the host's name has moved to
+/// its other address. The relay finds the right one: by the address that the
+/// client gives, and without it (an older client) because only that answers.
+#[test]
+#[cfg(target_os = "linux")]
+fn relay_finds_the_session_among_two_on_one_port() {
+    require_ssh();
+    let directory = std::env::temp_dir().join(format!("mosh-relay-two-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let ours = format!(
+        "env MOSH_SERVER_SOCKET_DIR={}/sessions {}/mosh-server",
+        directory.display(),
+        release_dir().display()
+    );
+    let server = directory.join("server");
+    let (one, two) = ("127.0.0.1", "127.0.0.2");
+    let (as_given, port_only) = ("\"$@\"", "relay -p 62113");
+    for (address, other, relay) in [
+        (one, two, as_given),
+        (two, one, as_given),
+        (one, two, port_only),
+        (two, one, port_only),
+    ] {
+        std::fs::write(
+            &server,
+            format!(
+                "#!/bin/sh\n\
+                 if [ \"$1\" = relay ]; then\n\
+                 export SSH_CONNECTION='192.0.2.1 1 {other} 22'\n\
+                 exec {ours} {relay}\n\
+                 fi\n\
+                 exec {ours} \"$@\"\n"
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let out = Command::new("sh")
+            .arg("-c")
+            .arg(format!("{ours} new -i {other} -p 62113 -- cat 2>&1"))
+            .output()
+            .unwrap();
+        let out = String::from_utf8_lossy(&out.stdout).into_owned();
+        let pid = out
+            .split("pid = ")
+            .nth(1)
+            .and_then(|rest| rest.split(']').next())
+            .unwrap_or_else(|| panic!("no server: {out}"));
+        let tmux = Tmux::start(
+            &directory,
+            &format!(
+                "TERM=xterm-256color LANG=C.UTF-8 {}/mosh --ssh='ssh -oStrictHostKeyChecking=no \
+                 -oUserKnownHostsFile=/dev/null' --relay=always --server={} -p 62113 {address} \
+                 -- env PS1='$ ' sh; echo EXIT=$?; sleep 60",
+                release_dir().display(),
+                server.display(),
+            ),
+        );
+        tmux.wait_for("$");
+        tmux.check_session(1);
+        tmux.run(&["send-keys", "exit", "Enter"]);
+        tmux.wait_for("EXIT=0");
+        Command::new("kill").arg(pid).status().unwrap();
+        wait("the other session to end", || {
+            !Path::new("/proc").join(pid).exists()
+        });
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
 /// Linux: the relay refuses a port that no mosh session of the user holds.
 #[test]
 #[cfg(target_os = "linux")]
