@@ -44,9 +44,10 @@ without waiting for a network round-trip.
 \fBmosh\fP uses \fBssh\fP to establish a connection to the remote host
 and authenticate with existing means (e.g., public-key authentication
 or a password). \fBmosh\fP executes the unprivileged \fBmosh-server\fP
-helper program on the server, then closes the SSH connection and
-starts the \fBmosh-client\fP, which establishes a long-lived datagram
-connection over UDP.
+helper program on the server, then starts the \fBmosh-client\fP, which
+establishes a long-lived datagram connection over UDP.  The SSH
+connection is not needed after that; it is normally closed within 15
+seconds (see \fB\-\-relay\fP).
 
 To improve responsiveness, \fBmosh\fP runs a predictive model of the
 server's behavior in the background, trying to guess the effect of
@@ -65,8 +66,10 @@ round-trip and do not cause lasting effect.
 
 \fBmosh\fP does not support X forwarding or the non-interactive uses
 of SSH, including port forwarding or sshfs. \fBmosh\fP works through
-typical client-side network address translators but requires UDP to
-pass between client and server. By default, \fBmosh\fP uses the ports
+typical client-side network address translators. It uses UDP between
+client and server; where the network blocks UDP, the session runs over
+\fBssh\fP if the remote host has the \fBmosh-server\fP of mosh-rs 0.2
+or later (see \fB\-\-relay\fP). By default, \fBmosh\fP uses the ports
 between 60000 and 61000, but allows the user to request a particular
 UDP port instead.
 
@@ -102,7 +105,8 @@ path to client helper on local machine (default: "mosh-client")
 
 .TP
 .B \-\-server=\fICOMMAND\fP
-command to run server helper on remote machine (default: "mosh-server")
+command to run server helper on remote machine (default:
+"mosh-server", found as described under \fB\-\-install\-server\fP)
 
 The server helper is unprivileged and can be installed in the user's
 home directory.
@@ -211,7 +215,7 @@ available UDP port. Otherwise, \fBmosh\fP will choose a port between 60000 and
 port used by SSH.
 
 .TP
-.B \-\-bind\-server={ssh|any|\fIIP\fP}
+.B \-\-bind\-server={ssh|any}
 Control the IP address that the \fBmosh-server\fP binds to.
 
 The default is `ssh', in which case the server will reply from the IP
@@ -224,8 +228,7 @@ and will not bind to a particular IP address. This can be useful if
 the connection is made through \fBsslh\fP or another tool that makes
 the SSH connection appear to come from localhost.
 
-With \-\-bind\-server=\fIIP\fP, the server will attempt to bind to the
-specified IP address.
+Unlike upstream \fBmosh\fP, mosh-rs does not accept an IP address here.
 
 .TP
 .B \-\-no\-init
@@ -249,7 +252,9 @@ notice and falls back to the alternate screen.  Without
 
 .TP
 .B \-\-ls
-List your running sessions on the host (mosh-rs only).  \fBWAITING FOR
+List your running sessions on the host (mosh-rs only).  This,
+\fB\-\-attach\fP and \fB\-\-kill\fP work only for sessions that the
+\fBmosh-server\fP of mosh-rs 0.2 or later started.  \fBWAITING FOR
 YOU\fP below a session shows the last notification or bell of its
 programs that you have not answered with a key.
 
@@ -259,7 +264,7 @@ Go on with a session that is already running on the host, instead of
 starting one (mosh-rs only).  Without a number it is the session you
 typed into last; \fBmosh \-\-attach host 2\fP takes number 2 from
 \fBmosh \-\-ls host\fP.  The client that had the session before ends.
-A session runs until its program ends, or until \fBEsc .\fP or
+A session runs until its program ends, the host shuts down, or \fBEsc .\fP or
 \fB\-\-kill\fP ends it.  It is still there after \fBEsc d\fP (see
 ESCAPE SEQUENCES), after its window was closed, and after its computer
 was shut down or ran out of battery.
@@ -273,9 +278,9 @@ attached to the session, \fBmosh\fP asks first.
 .TP
 .B \-\-notify=\fIMODE\fP
 How this terminal shows the desktop notifications that programs on the
-remote host send (mosh-rs only; needs the mosh-rs \fBmosh-server\fP
-there).  Notifications sent while the client was offline arrive when it
-is back.  \fBauto\fP, the default, chooses by the terminal's name;
+remote host send (mosh-rs only; needs the \fBmosh-server\fP of mosh-rs
+0.2 or later there).  The newest eight that were sent while the client
+was offline arrive when it is back.  \fBauto\fP, the default, chooses by the terminal's name;
 \fBosc9\fP, \fBosc777\fP and \fBosc99\fP name one sequence, \fBbell\fP
 only rings the bell, and \fBoff\fP shows nothing.  Inside tmux this needs
 \fBset \-g allow\-passthrough on\fP; without it tmux only shows its bell.
@@ -294,7 +299,8 @@ the program run it.
 Do not ask this terminal for its extended keyboard modes and colors
 (mosh-rs only).  By default, remote programs that use the kitty keyboard
 protocol or xterm's modifyOtherKeys get keys such as Shift+Enter, if this
-terminal has them.
+terminal has them and the remote host has the \fBmosh-server\fP of
+mosh-rs 0.2 or later.
 
 .TP
 .B \-\-install\-server
@@ -304,6 +310,9 @@ Without this option \fBmosh\fP asks first, and when its input is not a
 terminal it only prints the command to run.
 No root access is needed, an existing file is never replaced, and
 \fBssh\fP logs in a second time to do it.
+This computer downloads the server from the mosh-rs releases on GitHub
+with \fBcurl\fP or \fBwget\fP; the remote host can be Linux (x86_64,
+arm64, ARMv7, ARMv6) or macOS.
 \fBmosh\fP looks for the server on the PATH, then in \fI~/.local/bin\fP,
 \fI/usr/local/bin\fP and \fI/opt/homebrew/bin\fP; with \fB\-\-server\fP it
 does neither.
@@ -321,14 +330,19 @@ While a session runs over \fBssh\fP, the window title starts with
 `[mosh over ssh]'.  The first \fBssh\fP connection is kept open for 15
 seconds, so a network that blocks UDP from the start costs no second
 login.  Later connections cannot ask for a password: they need a key or
-an agent.
+an agent.  On Windows the first connection cannot be kept open, and with
+\fB\-\-experimental\-remote\-ip\fP=\fBlocal\fP or \fBremote\fP your
+\fBssh\fP configuration decides whether connections are shared.
 
-The MOSH_RELAY environment variable sets the default.
+`always' and `auto' over \fBssh\fP need the \fBmosh-server\fP of mosh-rs
+0.2 or later on the remote host.  The MOSH_RELAY environment variable
+sets the default.
 
 .TP
 .B \-\-relay\-server=\fICOMMAND\fP
 The command that runs the relay on the remote host (default: the one of
-\fB\-\-server\fP).  It must be the \fBmosh-server\fP of mosh-rs 0.2 or
+\fB\-\-server\fP, or without that option the server that \fBmosh\fP finds
+there).  It must be the \fBmosh-server\fP of mosh-rs 0.2 or
 later.  Use this when the sessions themselves run an upstream
 \fBmosh-server\fP.
 
@@ -401,11 +415,11 @@ in the same way.  With a server that has no way back, both end the
 session, as they do in upstream Mosh; so does a SIGINT everywhere.
 
 .SH ENVIRONMENT VARIABLES
-These variables are not actually interpreted by
 .BR mosh (1)
-itself, but are passed through to
-.BR mosh-server (1).
-They are described here for ease of use.
+itself reads \fBMOSH_RELAY\fP, \fBMOSH_PREDICTION_DISPLAY\fP and
+\fBMOSH_RS_RELEASES_URL\fP.  The other variables are read by
+.BR mosh-client (1)
+and are described here for ease of use.
 
 .TP
 .B MOSH_ESCAPE_KEY
@@ -423,10 +437,17 @@ overrides this variable.
 .TP
 .B MOSH_RELAY
 The default of \fB\-\-relay\fP (mosh-rs only): auto, always or never.
+The command-line option overrides this variable.
+
+.TP
+.B MOSH_RS_RELEASES_URL
+Where \fB\-\-install\-server\fP and the question before it download the
+server from, instead of
+\fIhttps://github.com/Arunjay4213/mosh-rs/releases\fP (mosh-rs only).
 
 .TP
 .B MOSH_TITLE_NOPREFIX
-When set, inhibits prepending "[mosh]" to window title.
+When set, inhibits prepending "[mosh]" or "[mosh over ssh]" to window title.
 
 .SH SEE ALSO
 .BR mosh-client (1),

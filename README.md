@@ -21,7 +21,7 @@
 </div>
 
 > mosh-rs is an independent project.
-> It is not affiliated with MIT, Keith Winstein, or the mosh maintainers.
+> It is not affiliated with or endorsed by MIT, Keith Winstein, or the mosh maintainers.
 > It is built on their work (see [License and attribution](#license-and-attribution)).
 
 ## Quick start
@@ -37,10 +37,8 @@ Install mosh-rs on the computer you type on (details and checksums in [Install](
 | Windows | `winget install Arunjay4213.mosh-rs`, or `scoop bucket add mosh-rs https://github.com/Arunjay4213/scoop-mosh-rs` then `scoop install mosh-rs`, see [winget and Scoop](#winget-and-scoop-windows) |
 | Anywhere with Rust 1.89 or later and a C compiler | `cargo install --locked mosh` |
 
-The install script downloads the release archive for your system, checks its SHA-256, and installs `mosh`, `mosh-client` and `mosh-server` into `/usr/local/bin` (or `~/.local/bin` without sudo); [read the script](scripts/install.sh) before you run it.
-
 The server needs a `mosh-server`, from upstream mosh 1.4 or from mosh-rs.
-If the host has none, mosh-rs offers to install its own for your user.
+If a Linux or macOS host has none, mosh-rs offers to install its own for your user.
 Some features need mosh-rs on the host too (see [What needs mosh-rs on the server](#what-needs-mosh-rs-on-the-server)).
 Then connect as you would with ssh:
 
@@ -60,87 +58,85 @@ It also echoes your keystrokes locally before the server answers.
 
 mosh-rs is a Rust port of mosh master (decd9b7, March 2026).
 It is wire-compatible with mosh 1.4.0, so it works with the `mosh-server` already installed on your hosts.
-With mosh-rs on the server too, you also get this:
+With mosh-rs 0.2 on your computer and on the server, you also get this:
 
-- **Sessions stay.** Close the window, shut the computer down or lose it, and the session goes on.
-  `mosh --attach host` comes back to it from any computer, without tmux or screen.
+- **Sessions stay.** Close the window, shut your computer down or lose it, and the session keeps running on the server.
+  `mosh --attach host` comes back to it, also from another computer, without tmux or screen.
   `mosh --ls` lists your sessions, `mosh --kill` ends one, and Ctrl-^ `d` leaves one running ([Sessions](#sessions)).
 - **Blocked UDP.** When the server does not answer over UDP, the session runs over ssh by itself and returns to UDP when it can.
   No port has to be opened ([Networks that block UDP](#networks-that-block-udp)).
-- **No server setup.** On a host without `mosh-server`, mosh offers to install it for your user ([Installing the server](#installing-the-server-on-first-connect)).
-- **Notifications** from programs on the server reach your desktop.
-- **Terminal features:** Shift+Enter and Ctrl+Enter, dim, strikethrough and underline styles, and colors that programs can ask for.
+- **Notifications** from programs on the server reach your terminal.
+- **Terminal features:** Shift+Enter and Ctrl+Enter, dim, strikethrough and more underline styles, and an answer for programs that ask for your terminal's colors.
 - **Scrollback** in your local terminal's history, if you run `mosh --scrollback` ([Scrollback](#scrollback)).
 
+On a host without `mosh-server`, mosh offers to install it for your user ([Installing the server](#installing-the-server-on-first-connect)).
 There is also a native Windows client.
 On Linux, each release program is a single static binary.
 
-mosh-rs is a young project: the current release is v0.2.0, which you can download from the [Releases page](https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.2.0) (see [Install](#install)).
-[How correctness is checked](#how-correctness-is-checked) describes how it is tested against upstream mosh.
-[Known limitations](#known-limitations) lists what is missing or untested.
+mosh-rs is a young project: the current release is [v0.2.0](https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.2.0).
+[How correctness is checked](#how-correctness-is-checked) describes how it is tested against upstream mosh, and [Known limitations](#known-limitations) lists what is missing or untested.
 
 Found a bug or something that behaves differently from mosh?
 Please [open an issue](https://github.com/Arunjay4213/mosh-rs/issues).
-For security problems, follow [SECURITY.md](SECURITY.md) instead.
 mosh-rs collects nothing and sends nothing to its publisher; see the [privacy policy](PRIVACY.md).
 
 ## mosh-rs or mosh 1.4?
 
-Both speak the same protocol, so you can mix them: a mosh-rs client works with the `mosh-server` already on your hosts, and the other way round.
+Both speak the same protocol, so a client of one works with a server of the other.
 The mosh-rs column assumes mosh-rs 0.2 on both ends unless it says otherwise.
 
 | | mosh 1.4.0 | mosh-rs |
 | --- | --- | --- |
 | Protocol | mosh 1.4 | the same, plus optional fields that 1.4 peers ignore |
-| You close the window or lose the computer | the session ends or cannot be reached again | it goes on; `mosh --attach` comes back to it |
+| You close the window or lose the computer | the session ends, or runs on with no way back to it | it goes on; `mosh --attach` comes back to it |
 | A network that blocks UDP | no connection | runs over ssh |
-| A host without `mosh-server` | you install it | mosh offers to install it for your user |
-| Notifications from programs on the server | not forwarded | shown on your computer |
-| Shift+Enter, Ctrl+Enter, dim and underline styles | not forwarded | forwarded |
+| A host without `mosh-server` | you install it | mosh offers to install it for your user (Linux and macOS hosts) |
+| Notifications from programs on the server | not forwarded | passed to your terminal; one that does not support them gets a bell |
+| Shift+Enter, Ctrl+Enter, dim, strikethrough, curly and colored underlines | not forwarded | forwarded, if your terminal has them |
 | Native Windows client | no (WSL, Cygwin or a browser extension) | yes, `mosh.exe` in Windows Terminal |
 | Scrollback in your terminal's history | no ([mosh#122](https://github.com/mobile-shell/mosh/issues/122), open since 2012) | yes, with `mosh --scrollback` and a mosh-rs server |
 | Cursor shape (vim's insert-mode bar) | not forwarded ([mosh#352](https://github.com/mobile-shell/mosh/issues/352)) | forwarded, with mosh-rs 0.1.6 or later on both ends |
 | Copy to your clipboard from tmux on the server | no ([mosh#637](https://github.com/mobile-shell/mosh/issues/637)) | yes, with a mosh-rs 0.1.6 or later server and any client |
 | Install | distribution packages almost everywhere | static binaries, .deb and .rpm, Homebrew tap, Scoop, AUR, crates.io; no distribution packages yet |
-| Keystroke latency, output speed, recovery after an outage | baseline | the same within measurement noise ([BENCHMARKS](docs/BENCHMARKS.md)) |
-| Memory after a 1-hour session, client / server | 14.3 / 9.9 MiB | 4.1 / 2.5 MiB |
-| Bytes sent for continuously scrolling output | baseline | 3-4% more (OSC 8 hyperlink support from mosh master, which C++ master sends too; v0.1.4 sent 4-5%) |
+| Keystroke latency, output speed, recovery after an outage | baseline | v0.1.4: the same within measurement noise ([BENCHMARKS](docs/BENCHMARKS.md)) |
+| Memory after a 1-hour session, client / server | 14.3 / 9.9 MiB | 4.1 / 2.5 MiB, measured shortly before v0.1.0 |
+| Bytes sent for continuously scrolling output | baseline | 3-4% more, measured shortly before v0.1.5 (OSC 8 hyperlink support from mosh master, which C++ master sends too) |
 | Track record | 14 years, widely deployed | v0.2, young, no independent security audit |
 
-Stay with mosh 1.4 if it does what you need on Linux and macOS and you want the version your distribution ships and maintains.
+Stay with mosh 1.4 if it does what you need and you want the version your distribution ships and maintains.
 Try mosh-rs if you want to pick a session up from another computer, if your network blocks UDP, if you connect from Windows, if you miss scrollback, or if you want a single static binary for a host where installing mosh's dependencies is a chore.
-Every number above comes from a recorded run in this repository ([Performance](#performance), [docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
+The measurements above come from recorded runs in this repository ([Performance](#performance), [docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
+None of them was made with 0.2.0.
 
 ### What needs mosh-rs on the server
 
 With a stock mosh 1.4 `mosh-server`, a mosh-rs client connects as usual, with these limits:
 
-- **Sessions** need mosh-rs 0.2 on the server.
-  `--ls`, `--attach` and `--kill` say so and stop.
+- **Sessions** need mosh-rs 0.2 on the server; a session that an older server started cannot be listed or attached to.
+  With such a server, `--ls`, `--attach` and `--kill` say so and stop.
   Closing the window ends the session, as in mosh, and Ctrl-^ `d` only shows a notice.
-- **Running over ssh** needs mosh-rs 0.2 on your computer, and a mosh-rs 0.2 `mosh-server` on the host to run `mosh-server relay`.
+- **Running over ssh** needs mosh-rs 0.2 on your computer and, on the host, the `mosh-server` of mosh-rs 0.2 to carry the packets.
   The session itself may run a stock or older server if `--relay-server` names the mosh-rs 0.2 one.
-  With no such program on the host, the client reports that ssh failed and keeps trying UDP.
+  Without that program, a network that blocks UDP still gives no session, and mosh says why.
 - **Notifications, the extended keys, the text styles and color queries** need mosh-rs 0.2 on both ends.
-  With a stock server they do not arrive, as in mosh.
 - **Scrollback** needs a mosh-rs server.
   With a stock one, mosh shows a notice and keeps no history.
-- **Installing the server** happens only when the host has no `mosh-server` at all.
+- **Installing the server** happens only when mosh finds no `mosh-server` on the host.
   A stock server on the host's `PATH` is used instead of a mosh-rs one in `~/.local/bin`, so name the mosh-rs one with `--server`.
 
-A mosh 1.4.0 client with a mosh-rs 0.2 server can attach with `mosh --server='mosh-server attach 2' host`.
+A mosh 1.4.0 client can attach to a session of a mosh-rs 0.2 server with `mosh --server='mosh-server attach 2' host`.
 Closing that client ends the session.
 
 ## Known limitations
 
-- Young project (v0.2) with no independent security audit yet; please report anything that behaves differently from mosh in the issue tracker.
-- A session you left runs until its program ends or you end it with `mosh --kill`, unless the server sets `MOSH_SERVER_NETWORK_TMOUT`.
+- Young project (v0.2) with no independent security audit yet.
+- A session you left has no time limit, unless the server sets `MOSH_SERVER_NETWORK_TMOUT`.
   Where logind has `KillUserProcesses=yes`, it ends when you log out of the host; [`man mosh-server`](man/mosh-server.1) shows how to keep it.
-- Running over ssh: you can type a password only for the first ssh connection, which stays open for a few seconds after the start.
-  Later connections need a key or an agent, and on Windows the relay always opens a new one.
+- Running over ssh: only the ssh login that starts the session can ask for a password.
+  On Linux and macOS, that connection normally stays open for 15 seconds, so a network that blocks UDP from the start needs no second login.
+  A connection that mosh opens later needs a key or an agent, and on Windows mosh always opens a new one.
   On a server that is not Linux, `mosh-server relay` cannot check who owns the port, so it can reach other UDP services on that host.
 - Windows: there is no job control, so Ctrl-^ Ctrl-Z does not suspend the client; the Ctrl-Z goes to the remote shell (use `fg` there to resume a stopped program).
-  Sleep and wake, network loss, and idle CPU were tested on Windows 11 (see [Windows](#windows)).
   Leaving a session running by closing the window has not been run on Windows.
 - `mosh-server` is Unix-only, as in upstream.
 - `--bind-server` takes only `ssh` or `any`; the IP address form (`--bind-server=192.0.2.1`) is not supported and stops with "is not supported (use ssh or any)".
@@ -157,19 +153,15 @@ Closing that client ends the session.
 
 mosh is excellent software, and this project exists because of its protocol design.
 But its last release, 1.4.0, shipped in October 2022, and as of October 2026 the upstream repository has 170 open issues and 62 open pull requests.
-There has never been a native Windows client, so Windows users run mosh inside WSL, Cygwin, or a browser extension.
-Scrollback has been missing from the start: [mobile-shell/mosh#122](https://github.com/mobile-shell/mosh/issues/122), "mosh prevents the use of scrollback", has been open since April 2012.
+There has never been a native Windows client, and scrollback has been missing from the start.
 
 A port can keep the parts that work (the protocol, the emulator semantics and the prediction behavior) and still add what is missing without forking the protocol.
 New features go in additive protobuf fields that existing peers ignore, which is why mixed old and new installs keep working.
 
 ## Install
 
-Pre-built binaries and packages are attached to the [v0.2.0 release](https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.2.0), each archive with a `.sha256` file next to it for checking the download.
+Binaries and packages are attached to the [v0.2.0 release](https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.2.0), each archive with a `.sha256` file next to it for checking the download.
 From v0.1.5 on, every file also has two OpenPGP signatures (`.sig` and `.v6.sig`) made with keys that GitHub never holds; [docs/SIGNING.md](docs/SIGNING.md) has the fingerprints and the commands to verify a download.
-
-Since mosh-rs works with the `mosh-server` already on your hosts (mosh 1.4), you can install only the client side.
-For the features that [need mosh-rs on the server](#what-needs-mosh-rs-on-the-server), install it on the remote host too, or let mosh [install the server](#installing-the-server-on-first-connect) on a host that has none.
 
 ### Homebrew (macOS, Linux)
 
@@ -177,9 +169,8 @@ For the features that [need mosh-rs on the server](#what-needs-mosh-rs-on-the-se
 brew install Arunjay4213/mosh-rs/mosh-rs
 ```
 
-The [tap](https://github.com/Arunjay4213/homebrew-mosh-rs) installs the pre-built `mosh`, `mosh-client`, and `mosh-server` from the release archives.
-It has builds for Apple silicon and Intel Macs and for Linux.
-Both it and the `mosh` formula install the same three programs, so they conflict; if you have the formula installed, run `brew unlink mosh` first.
+The [tap](https://github.com/Arunjay4213/homebrew-mosh-rs) installs the programs from the release archives.
+It conflicts with the `mosh` formula, which installs the same three programs; if you have that, run `brew unlink mosh` first.
 
 ### winget and Scoop (Windows)
 
@@ -209,8 +200,7 @@ mosh --version   # first line: mosh-rs 0.2.0 [build 0.2.0]
 man mosh
 ```
 
-The `armhf` package is for 32-bit ARM systems: 32-bit Raspberry Pi OS on any Raspberry Pi, and Debian or Ubuntu armhf.
-It holds ARMv6 binaries, so it also runs on a Raspberry Pi 1, Zero and Zero W (the v0.1.5 package did not).
+The `armhf` package is for Debian or Ubuntu armhf and for 32-bit Raspberry Pi OS on any Raspberry Pi, also the 1, Zero and Zero W (the v0.1.5 package did not run on those three).
 
 The package is named `mosh-rs` and conflicts with the distribution's `mosh` package, because both install `/usr/bin/mosh`, `mosh-client`, `mosh-server` and their man pages.
 If `mosh` is installed, apt asks before it removes it, and `dpkg -i` refuses with "conflicting packages".
@@ -238,20 +228,19 @@ Remove mosh-rs with `sudo dnf remove mosh-rs`.
 ### Arch Linux (AUR)
 
 Velocifyer maintains the community package [`mosh-rs`](https://aur.archlinux.org/packages/mosh-rs) in the AUR, which builds mosh-rs from the release source.
-Install it with your AUR helper, for example `paru -S mosh-rs`, or with `git clone https://aur.archlinux.org/mosh-rs.git && cd mosh-rs && makepkg -si`.
+Install it with your AUR helper, or with `git clone https://aur.archlinux.org/mosh-rs.git && cd mosh-rs && makepkg -si`.
 It is maintained outside this project, so it can lag behind the latest release.
 
 ### Install script (Linux and macOS)
 
-[`scripts/install.sh`](scripts/install.sh) installs the static release archive for your OS and CPU:
+[`scripts/install.sh`](scripts/install.sh) installs the static release archive for your OS and CPU; read it before you run it:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Arunjay4213/mosh-rs/main/scripts/install.sh | sh
 ```
 
-It prints what it will do, then downloads the latest release's archive and its `.sha256`, and stops before installing anything if a download or the checksum check fails.
-It installs `mosh`, `mosh-client` and `mosh-server` into `/usr/local/bin`, using sudo when that is needed and available, and otherwise into `~/.local/bin`.
-It also installs the man pages and the bash completion under the same prefix.
+It downloads the latest release's archive and its `.sha256`, and stops before installing anything if a download or the checksum check fails.
+It installs the three programs into `/usr/local/bin`, using sudo when that is needed and available, and otherwise into `~/.local/bin`, with the man pages and the bash completion under the same prefix.
 It never asks questions, so it works through the pipe, and it leaves a distribution's `mosh` in `/usr/bin` alone (`/usr/local/bin` comes first on `PATH`).
 It needs `curl` or `wget`, `tar`, and `sha256sum` or `shasum`.
 It has been tested on Ubuntu, Debian, Fedora and Alpine Linux (x86_64, arm64 and 32-bit ARM); the macOS path has not been tested yet.
@@ -264,15 +253,14 @@ curl -fsSL https://raw.githubusercontent.com/Arunjay4213/mosh-rs/main/scripts/in
 ```
 
 `--version` installs a given release (the `MOSH_RS_VERSION` environment variable works too), `--uninstall` removes what the script installed, and `--help` lists the options.
-On a server, see [where mosh looks for `mosh-server`](#linux-archives) at the end of the next section.
 
 ### Linux archives
 
-The archives hold static binaries for `mosh`, `mosh-client`, and `mosh-server`.
-There are Linux builds for x86_64, for 64-bit ARM (aarch64, arm64), for 32-bit ARMv7 (`armv7-unknown-linux-musleabihf`: ARMv7 or later, such as 32-bit Raspberry Pi OS on a Raspberry Pi 2 or newer), and for 32-bit ARMv6 (`arm-unknown-linux-musleabihf`: Raspberry Pi 1, Zero and Zero W; it runs on every later 32-bit ARM CPU too).
+The archives hold static binaries of the three programs.
+There are builds for x86_64, for 64-bit ARM (aarch64, arm64), for 32-bit ARMv7 (`armv7-unknown-linux-musleabihf`: ARMv7 or later, such as 32-bit Raspberry Pi OS on a Raspberry Pi 2 or newer), and for 32-bit ARMv6 (`arm-unknown-linux-musleabihf`: Raspberry Pi 1, Zero and Zero W, from v0.1.6 on).
 On other CPUs, build from source [with cargo](#with-cargo).
 
-The commands below pick the archive from `uname -m` and stop at the first step that fails, so nothing is installed if the download or the checksum check fails:
+The commands below pick the archive from `uname -m` and stop at the first step that fails:
 
 ```sh
 v=v0.2.0; m=$(uname -m)
@@ -286,18 +274,15 @@ sudo install mosh-rs-$v-$t/mosh mosh-rs-$v-$t/mosh-client mosh-rs-$v-$t/mosh-ser
 mosh --version   # first line: mosh-rs 0.2.0 [build 0.2.0]
 ```
 
-The ARMv6 archive (`armv6l`) first shipped with v0.1.6.
 The archives also hold the man pages in `man/` and the bash completion in `bash-completion/mosh`.
 Install them with `sudo install -m 644 mosh-rs-$v-$t/man/*.1 /usr/local/share/man/man1/` and `sudo install -m 644 mosh-rs-$v-$t/bash-completion/mosh /usr/local/share/bash-completion/completions/`.
 
 If you don't have sudo, install the programs into a directory you own that is on your `PATH`, such as `~/.local/bin`.
 On a remote host, a mosh-rs 0.2 client finds `mosh-server` in `~/.local/bin`, `/usr/local/bin` and `/opt/homebrew/bin` even when ssh's `PATH` does not include them (it does not include `~/.local/bin`, and on macOS not `/usr/local/bin`).
 A mosh 1.4.0 client does not, and fails with "mosh-server: command not found"; give it the path: `mosh --server=~/.local/bin/mosh-server host`.
-The remote shell expands the `~`, so it works with or without quotes around the path.
 
 ### macOS (Apple silicon and Intel)
 
-There are builds for Apple silicon (`aarch64-apple-darwin`) and Intel Macs (`x86_64-apple-darwin`).
 The commands stop at the first step that fails:
 
 ```sh
@@ -310,17 +295,14 @@ sudo install mosh-rs-$v-$t/mosh mosh-rs-$v-$t/mosh-client mosh-rs-$v-$t/mosh-ser
 mosh --version   # first line: mosh-rs 0.2.0 [build 0.2.0]
 ```
 
-The v0.1.0 macOS `mosh` launcher could not connect ("Did not find remote IP address"), because it read the address family at the Linux position of a C socket address.
-v0.1.1 fixes this, and the v0.1.1 release archive was used for a real session from an Apple silicon Mac to a Linux server ([INTERVENTIONS.md](INTERVENTIONS.md)).
-The v0.1.0 `mosh-server` was verified on macOS separately, with a Linux client running a full session against it.
+The v0.1.0 `mosh` cannot connect from macOS; v0.1.1 fixed that and was used for a real session from an Apple silicon Mac to a Linux server ([INTERVENTIONS.md](INTERVENTIONS.md)).
 
 ### Windows (x86_64 and ARM64)
 
-There are builds for x86_64 and for Windows on Arm (`aarch64-pc-windows-msvc`), which install the same way.
-The hand tests below were run with the x86_64 build under the x64 emulation of Windows 11 on an ARM64 laptop; the native ARM64 build has passed the release workflow's build and import checks but has not been tested by hand.
+The hand tests in [Windows](#windows) were run with the x86_64 build; the native ARM64 build has passed the release workflow's build and import checks but has not been tested by hand.
 
 In PowerShell, download the zip and its checksum, compare the hashes, and unzip.
-`$ErrorActionPreference = "Stop"` makes a failed download stop the commands, and a wrong hash stops them before the zip is unpacked:
+A failed download or a wrong hash stops the commands before the zip is unpacked:
 
 ```powershell
 $ErrorActionPreference = "Stop"
@@ -333,19 +315,15 @@ cd $f
 .\mosh.exe --version   # first line: mosh-rs 0.2.0 [build 0.2.0]
 ```
 
-The zip unpacks into a folder named `mosh-rs-v0.2.0-x86_64-pc-windows-msvc` that holds `mosh.exe` and `mosh-client.exe`.
-Keep the two in the same folder, because `mosh.exe` starts the `mosh-client.exe` next to it.
+The zip unpacks into a folder that holds `mosh.exe` and `mosh-client.exe`.
+Keep the two together, because `mosh.exe` starts the `mosh-client.exe` next to it.
 In Windows Terminal, run `.\mosh.exe user@host` from that folder, or add the folder to your `PATH` and run `mosh user@host`.
-
-The launcher uses the OpenSSH client that ships with Windows 10 and later.
-There is no Windows server, so the remote host needs `mosh-server` from mosh-rs or mosh 1.4.
-The escape key is Ctrl-^, which you type as Ctrl+6 in Windows Terminal (Ctrl+6 then `.` quits a session).
-[Windows](#windows) describes what has been tested.
+Type the escape key Ctrl-^ as Ctrl+6.
 
 ### With cargo
 
 The package is on crates.io as [`mosh`](https://crates.io/crates/mosh).
-With Rust 1.89 or later, this builds it and installs `mosh`, `mosh-client`, and `mosh-server` into `~/.cargo/bin`.
+With Rust 1.89 or later, this builds it and installs the three programs into `~/.cargo/bin`.
 Rust links through the system C toolchain, and the build compiles zlib from C source, so you also need a C compiler: `cc` from `build-essential` on Debian and Ubuntu, `gcc` on Fedora, the Xcode Command Line Tools on macOS, or the Visual Studio C++ build tools on Windows.
 
 ```sh
@@ -363,7 +341,7 @@ On Windows the installed `mosh-server.exe` only prints that the server is not su
 cargo binstall mosh
 ```
 
-It downloads the release archive for your platform from this repository's releases page and installs `mosh`, `mosh-client`, and `mosh-server` (on Windows, `mosh.exe` and `mosh-client.exe`) into `~/.cargo/bin`.
+It downloads the release archive for your platform from this repository's releases page and installs its programs into `~/.cargo/bin`.
 
 ### Android (Termux)
 
@@ -376,8 +354,7 @@ cargo install --locked mosh
 ```
 
 Termux's `rust` package brings the toolchain cargo links with, and the build uses Termux's zlib instead of compiling one.
-Put `~/.cargo/bin` first on `PATH` (for example `export PATH=$HOME/.cargo/bin:$PATH` in `~/.bashrc`), then connect with `mosh user@host` as on Linux.
-Termux's own `mosh` package installs programs with the same names, so the one first on `PATH` runs.
+Put `~/.cargo/bin` first on `PATH`, before Termux's own `mosh` package (for example `export PATH=$HOME/.cargo/bin:$PATH` in `~/.bashrc`), then connect with `mosh user@host` as on Linux.
 `mosh-server` also runs in Termux, but Android keeps no login records, so it never shows mosh's "detached Mosh session" warning.
 
 ### From source
@@ -395,8 +372,8 @@ To build the Windows client, see [Building for Windows](docs/ARCHITECTURE.md#bui
 
 ## Usage
 
-mosh-rs builds the same three programs as mosh with the same names and flags, and adds some of its own.
-Existing scripts still work, apart from the few differences listed in [Known limitations](#known-limitations) (for example `--bind-server=IP`).
+mosh-rs has the three programs of mosh with the same names and flags, and adds some flags of its own.
+Existing scripts still work, apart from the differences listed in [Known limitations](#known-limitations).
 
 ```sh
 mosh user@host                      # connect; type Ctrl-^ then . to quit
@@ -424,29 +401,27 @@ mosh --kill host 2        # end number 2; asks first if a client is attached
 
 A session stays when you close the window, shut the computer down, stop the client with plain `kill`, or type Ctrl-^ `d`.
 It also stays when the computer crashes, runs out of battery or is lost.
-Ctrl-^ `.` ends it.
-`--attach` works from any computer that can ssh to the host, and brings back the screen, colors, title and modes.
+It ends with its program, with Ctrl-^ `.`, with `--kill`, and when the server restarts.
+`--attach` works from any computer that can log in to the host with ssh as the same user, and brings back the screen, colors, title and modes.
 The client that had the session before is told and ends.
 
 After Ctrl-^ `d`, mosh prints the command that comes back.
-A new login on the host says how many sessions are still running without a client.
+When you start a new session with a login shell, mosh says how many others are still running there without a client.
 If you started a session with `--server`, give the same `--server` to `--ls`, `--attach` and `--kill`.
 
 ### Networks that block UDP
 
 ```sh
 mosh host                   # UDP, and ssh if the server does not answer
-mosh --relay=always host    # ssh from the start
+mosh --relay=always host    # ssh from the start, never UDP
 mosh --relay=never host     # UDP only, as in mosh 1.4
-mosh --relay-server=~/.local/bin/mosh-server host   # sessions run a stock server
+mosh --relay-server=~/.local/bin/mosh-server host   # if the sessions there run a stock server
 ```
 
-No port has to be opened.
-The same encrypted datagrams travel through ssh to `mosh-server relay` on the host, and the session returns to UDP when that works again.
+The same encrypted packets travel through ssh to `mosh-server relay` on the host.
+In the default mode, mosh keeps trying UDP and returns to it when it works again.
 The window title starts with `[mosh over ssh]` meanwhile.
-The first ssh connection is used when it is still open, so there is no second password then.
-`MOSH_RELAY` sets the default for `--relay`.
-[Known limitations](#known-limitations) says when a key or agent is needed.
+[Known limitations](#known-limitations) says when a key or an agent is needed.
 
 ### Installing the server on first connect
 
@@ -455,33 +430,34 @@ mosh user@host                    # on a host without mosh-server: asks first
 mosh --install-server user@host   # says yes in advance
 ```
 
-mosh installs its own version as `~/.local/bin/mosh-server`, without root, and connects.
-Your computer downloads it and sends it through a second ssh login, so the host needs no internet access.
-An existing file is never replaced.
+mosh installs the server of its own version as `~/.local/bin/mosh-server`, without root, and connects.
+Your computer downloads it with `curl` or `wget` and sends it through a second ssh login, so the host needs no internet access.
+An existing file is never replaced, so mosh does not update the server later; delete the file and connect again for that.
 It works for Linux (x86_64, arm64, ARMv7, ARMv6) and macOS hosts.
 If mosh's input is not a terminal, it asks nothing and prints the command to run.
-With `--server`, mosh does not offer this.
+With `--server`, `--ls`, `--attach` or `--kill`, mosh does not offer this.
 
 A release build of `mosh` checks the server against a SHA-256 built into it.
-A `mosh` built from source (cargo, AUR) checks the `.sha256` file next to the download, which finds a damaged file but not a replaced release.
+A `mosh` built from source (cargo, AUR, COPR) checks the `.sha256` file next to the download, which finds a damaged file but not a replaced release.
 
 ### Notifications, keys and colors
 
-A notification from a program on the server (OSC 9, 777 or 99, for example "build done") is shown on your computer, also when it was sent while you were offline.
+A notification from a program on the server (OSC 9, 777 or 99, for example "build done") is passed to your terminal.
+The newest eight that were sent while you were offline arrive when you are back.
 `--notify=MODE` picks how (`auto`, `off`, `bell`, `osc9`, `osc777`, `osc99`), and `--notify-command=PROGRAM` runs a local program for each notification and bell.
 Inside tmux, the notification itself needs `set -g allow-passthrough on`.
-`mosh --ls` shows what still waits for you, below its session.
+`mosh --ls` shows the last one that you have not answered with a key, below its session.
 
 Programs that use the kitty keyboard protocol or xterm's modifyOtherKeys get keys such as Shift+Enter, if your terminal has them.
 `--keyboard=off` stops mosh asking your terminal for these modes and its colors.
 
 ### Flags
 
-These are the most used launcher flags from mosh ([PLAN.md](PLAN.md) section 8), and `mosh --help` lists every option:
+These are the most used flags, and `mosh --help` lists every option:
 
 | Flag | Meaning |
 | --- | --- |
-| `--server=COMMAND` | mosh-server command on the remote host (default `mosh-server`) |
+| `--server=COMMAND` | mosh-server command on the remote host (default: the first `mosh-server` on the `PATH` or in the [three folders](#linux-archives) mosh looks in) |
 | `--ssh=COMMAND` | ssh command used to start the server (default `ssh`) |
 | `-p`, `--port=PORT[:PORT2]` | server-side UDP port or range |
 | `--predict=adaptive\|always\|never\|experimental` | local echo mode (`-a` is `always`, `-n` is `never`) |
@@ -495,8 +471,8 @@ On the server, `mosh-server new --scrollback MIB` caps how much undelivered hist
 ### ssh ControlMaster
 
 In the default mode the launcher learns the server's address through a fake `ProxyCommand`.
-That needs a fresh ssh connection, so it runs ssh with its own `-S` option, your open ControlMaster socket goes unused (upstream [mobile-shell/mosh#24](https://github.com/mobile-shell/mosh/issues/24)), and every session authenticates again.
-With `--experimental-remote-ip=remote` the launcher asks the server for the address instead (`$SSH_CONNECTION`), ssh runs without `-S none`, and a ControlMaster socket from `~/.ssh/config` is reused, so later sessions open without logging in:
+That needs a fresh ssh connection, so your open ControlMaster socket goes unused (upstream [mobile-shell/mosh#24](https://github.com/mobile-shell/mosh/issues/24)) and every session authenticates again.
+With `--experimental-remote-ip=remote` the launcher asks the server for the address instead (`$SSH_CONNECTION`) and reuses a ControlMaster socket from `~/.ssh/config`, so later sessions open without logging in:
 
 ```
 Host myhost
@@ -509,25 +485,24 @@ Host myhost
 mosh --experimental-remote-ip=remote myhost
 ```
 
-This was measured against devbox with a master socket open and `ssh -v -E log`.
-The default mode made a full new connection and authenticated, `remote` mode reused the socket (`mux_client_request_session`), and both sessions worked.
 One catch is that `remote` reports the address the server sees, which is wrong behind port-forwarding NAT.
-`--experimental-remote-ip=local` resolves the name on your side and also runs ssh without `-S none`.
-If a master socket is open and you use the default mode, mosh-rs prints a one-line hint naming the option, where upstream prints nothing; `tests/tests/launcher.rs` checks both modes.
+`--experimental-remote-ip=local` resolves the name on your side and can also reuse the socket.
+If a master socket is open and you use the default mode, mosh-rs prints a one-line hint naming the option.
 
-Environment variables, as in upstream:
+### Environment variables
 
 | Variable | Meaning |
 | --- | --- |
 | `MOSH_KEY` | session key passed from the launcher to `mosh-client`; removed from the environment once read |
 | `MOSH_PREDICTION_DISPLAY` | default prediction mode (`adaptive`, `always`, `never`, `experimental`) |
 | `MOSH_ESCAPE_KEY` | the client's escape key (default Ctrl-^) |
+| `MOSH_RELAY` | default for `--relay` (`auto`, `always`, `never`; only in mosh-rs) |
 
 ## Compatibility
 
 Each cell is the interop test ([PLAN.md](PLAN.md) section 3, oracle 4) run once per screen scenario.
 A run is a scripted session over loopback through the `udp-impair` proxy, and its final screen is compared against a direct run of the same script.
-The mosh 1.4 binaries are the Ubuntu 24.04 apt package.
+The mosh 1.4 binaries are the Ubuntu 24.04 package.
 
 | Client / server | Clean | 5% loss | 30% loss, 200 ms, reorder | 2 min blackout | Client roams |
 | --- | :---: | :---: | :---: | :---: | :---: |
@@ -538,16 +513,17 @@ The mosh 1.4 binaries are the Ubuntu 24.04 apt package.
 | mosh-rs client with `--scrollback` / mosh-rs server | ✅ | ✅ | ✅ | ✅ | ✅ |
 | mosh-rs client with `--scrollback` / mosh 1.4 server | ✅ | ✅ | ✅ | ✅ | ✅ |
 
-✅ verified by the interop test (`INTEROP_FULL=1 tests/interop.sh`), with the screen scenarios seq, colors, vim, wide characters, resize and typing, on an 8-core arm64 Linux VM at commit 728e468 (results in [STATUS.md](STATUS.md)).
+✅ verified by the interop test (`INTEROP_FULL=1 tests/interop.sh`), with the screen scenarios seq, colors, vim, wide characters, resize and typing, on an 8-core arm64 Linux VM at commit 728e468, shortly before v0.1.0 (results in [STATUS.md](STATUS.md)).
 These runs cover screen synchronization, not the features added in 0.2.0.
 In the loss columns, loss starts once the session is up; session setup with 30% loss from the first packet is checked separately by `tests/interop-setup-loss.sh`.
-Upstream's own test suite (`make check`, from the decd9b7 tree) also passes with mosh-rs binaries in every client/server combination (mosh-rs server, mosh-rs client, both): it passes, with the same expected failures as upstream.
+Upstream's own test suite (`make check`, from the decd9b7 tree) also passes with a mosh-rs server, a mosh-rs client and both, with the same expected failures as upstream.
 
 ## Performance
 
 The targets come from [PLAN.md](PLAN.md) section 5.
-`tools/bench` measured mosh-rs commit 7cab26f against C++ mosh 1.4.0 (Ubuntu 24.04 package) on the same machine, an 8-core arm64 Linux VM (Neoverse-V1), with `target/release/bench --hour`.
-Both implementations run the same scripted workload, taking turns run by run, and [tools/bench/README.md](tools/bench/README.md) describes it.
+These numbers are from commit 7cab26f, shortly before v0.1.0; 0.2.0 has not been measured.
+`tools/bench` compared it with C++ mosh 1.4.0 (Ubuntu 24.04 package) on the same machine, an 8-core arm64 Linux VM (Neoverse-V1), with `target/release/bench --hour`.
+[tools/bench/README.md](tools/bench/README.md) describes the workload.
 
 | Metric | Target | mosh-rs | mosh 1.4.0 |
 | --- | --- | --- | --- |
@@ -562,13 +538,13 @@ Both implementations run the same scripted workload, taking turns run by run, an
 
 Notes:
 
-- The first frame takes about 250 ms in both implementations because upstream's round-trip estimate starts at 1 second, which sets the first send interval to its 250 ms maximum; the measured mosh-rs commit keeps upstream's timing, which 0.2.0 changes ([PLAN.md](PLAN.md) section 13.5).
-- Part of the memory difference is shared-library pages, since the C++ binaries load several shared libraries and the static mosh-rs binaries load none.
+- The first frame takes about 250 ms in both because upstream's round-trip estimate starts at 1 second, which sets the first send interval to its 250 ms maximum; the measured commit keeps upstream's timing, which 0.2.0 changes ([PLAN.md](PLAN.md) section 13.5).
+- Part of the memory difference is shared-library pages: the static mosh-rs binaries load no shared libraries.
 - Where several runs were taken, the number is the median.
-  `tools/bench` prints the full output, including p90 values and per-run times.
 
-[docs/BENCHMARKS.md](docs/BENCHMARKS.md) compares the two over networks shaped by the kernel (tc netem: 50-300 ms round trips, jitter, 5% and 15% loss, 1 Mbit/s), with the method, every table and the raw data.
-In short: keystroke latency, burst and blackout recovery times are the same; mosh-rs uses less CPU (mosh-server 19-30% less on streaming output up to 100 ms RTT) and its launcher saves about 66 ms per connection; it sends 3-4% more bytes when the screen scrolls continuously, because of the OSC 8 hyperlink support of mosh master, which mosh-rs ports (v0.1.4 sent 4-5%; the extra 1.3% was its zlib-rs compressor, replaced by the C zlib since).
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md) compares v0.1.4 with mosh 1.4.0 over networks shaped by the kernel (tc netem: 50-300 ms round trips, jitter, 5% and 15% loss, 1 Mbit/s), with the method, every table and the raw data.
+In short: keystroke latency, burst and blackout recovery times were the same; mosh-rs used less CPU (mosh-server 19-30% less on streaming output up to 100 ms RTT) and its launcher saved about 66 ms per connection.
+It sent 4-5% more bytes when the screen scrolls continuously, and 3-4% more after its compressor was replaced by the C zlib shortly before v0.1.5.
 
 ## How it works
 
@@ -602,27 +578,26 @@ It sends them in a new protobuf field that upstream peers ignore, and the client
 Full-screen programs like vim and less run in your terminal's own alternate screen.
 Nothing they draw enters history, and the screen from before them comes back when they exit.
 
-The screen is always current, but on a large burst history can lag a few seconds behind (the history of `seq 1 50000` arrives in about 9 seconds on loopback).
-That is because the server sends at most a few packets of history per round trip, so that history survives packet loss.
+The screen is always current, but on a large burst history can lag behind.
+Before v0.1.0, the history of `seq 1 50000` arrived in about 9 seconds on loopback; 0.2.0 sends more at a time when the link can carry it, which has not been measured here.
+The server limits how much history is on the way, so that it survives packet loss and does not hold up your typing.
 The remote program is never paused to wait for history.
 If more than 32 MiB of history is waiting (say your laptop sleeps during a long build), the oldest undelivered lines are dropped and a dim line in your history says how many.
 There is one known limit: changing the window height can lose or repeat a few rows, because terminals keep the bottom of the screen on resize while mosh's emulator keeps the top.
+If you come back to such a session with `--attach --scrollback`, up to 1 MiB of its earlier history is sent again.
 Against an upstream server, `--scrollback` falls back to normal mosh behavior and shows the notice "mosh: Server does not support scrollback; using the alternate screen."
-Without `--scrollback`, the session keeps no local history, even with a mosh-rs server.
 
-To use it, install the mosh-rs `mosh-server` on the remote host with the same Linux or macOS steps.
-`ssh host mosh-server --version` should then print `mosh-server (mosh-rs ...)`.
-If the mosh-rs server is not the first `mosh-server` on that host's `PATH`, point the launcher at it: `mosh --scrollback --server=/path/to/mosh-server host`.
+`ssh host mosh-server --version` prints `mosh-server (mosh-rs ...)` if the server is from mosh-rs.
+If another one comes first there, name the mosh-rs one: `mosh --scrollback --server=/path/to/mosh-server host`.
 
 ## Windows
 
 The Windows client puts the console into VT mode.
-Keys then arrive as the same escape-sequence bytes a Unix terminal produces, and output is plain VT bytes, so there is no key translation layer.
+Keys then arrive as the same bytes a Unix terminal sends, so there is no key translation layer.
 It starts the server with the `ssh.exe` that ships with Windows 10 and later, and assumes `TERM=xterm-256color` when TERM is unset, which it normally is on Windows.
-`mosh.exe` and `mosh-client.exe` link the C runtime statically and import only DLLs that ship with Windows, so they run on a clean install without the Visual C++ redistributable (0.1.3 and earlier needed `VCRUNTIME140.dll`).
-`mosh-server` stays Unix-only, as in upstream.
+`mosh.exe` and `mosh-client.exe` link the C runtime statically and import only DLLs that ship with Windows, so they run on a clean install without the Visual C++ redistributable.
 
-The client was tested by hand in Windows Terminal on an ARM64 Windows 11 laptop (the x86_64 build under emulation) against a Linux server ([INTERVENTIONS.md](INTERVENTIONS.md)).
+The client was tested by hand with 0.1 versions in Windows Terminal on an ARM64 Windows 11 laptop (the x86_64 build under emulation) against a Linux server ([INTERVENTIONS.md](INTERVENTIONS.md)).
 Connecting, typing, `ls --color`, vim, UTF-8 output, Ctrl-C, resizing and quitting all worked.
 The session stayed live when Wi-Fi was turned off and back on.
 Sleep and wake was tested on 2026-10-13 with `top` running, and after a minute asleep the session was live and `top` kept updating.
@@ -630,36 +605,33 @@ While `top` redrew, `mosh-client.exe` used 0.1% of one core and 14.7 MB of memor
 
 ## How correctness is checked
 
-The correctness checks compare mosh-rs with upstream's own C++ code instead of relying on unit tests.
-Each check is a program you can run; the commands are in `tests/` and the results in [STATUS.md](STATUS.md).
+The checks compare mosh-rs with upstream's own C++ code.
+The commands are in `tests/` and the results in [STATUS.md](STATUS.md).
 
 - Reference oracles: small C++ harnesses linked against the upstream build dump the emulator's screen, `new_frame` output, and encrypted packets, and the Rust versions must produce byte-identical output.
 - Crypto: every packet is encrypted with AES-128-OCB3 from the RustCrypto [`aes`](https://crates.io/crates/aes) and [`ocb3`](https://crates.io/crates/ocb3) crates, and the key schedule is wiped on drop as in upstream.
   `tests/tests/crypto_conformance.rs` encrypts and decrypts random packets with both implementations; the output is byte-identical, both reject tampered packets and malformed keys, and the RFC 7253 test vectors pass.
 - Differential fuzzing runs generated escape-sequence inputs and random screen pairs through both emulators, and any mismatch is minimized and fixed.
 - Recorded sessions (bash, vim, less, htop, tmux, the Claude Code TUI, `seq`, a resize, 256-color and truecolor, wide characters and emoji) and inputs from upstream's own emulation tests are replayed through both emulators.
-- The interop matrix runs Rust and C++ clients and servers in every combination, under loss, delay, reordering, blackouts, and roaming.
-- Upstream's `make check` runs with mosh-rs binaries swapped in.
+- The interop matrix and upstream's `make check` run with mosh-rs and C++ programs in every combination (see [Compatibility](#compatibility)).
 - End-to-end tests drive the real binaries, mostly in tmux, and most cases also run the C++ program for comparison.
   They cover the client, the server, prediction timing at 300 ms round trip, the launcher's options and messages compared with `/usr/bin/mosh`, terminfo answers for every terminal type, and a hostile scrollback server.
 - The scrollback oracle requires `seq 1 50000` run through mosh-rs inside tmux to appear in history exactly, with no gaps, duplicates, or blank lines.
   That includes runs under 30% loss, around vim, less and `clear`, across a width resize, and against an upstream server (height resizes have the known limit in [Scrollback](#scrollback)).
-- Benchmarks run side by side with C++ mosh 1.4.0 in the same harness.
 
 The main recorded results, from v0.1.2: the interop matrix passed, differential fuzzing found no mismatches, recorded sessions were cell-exact at two sizes, terminfo answers were identical, and `make check` failed only where upstream expects it.
 
 The terminal, network, and mosh crates use `#![forbid(unsafe_code)]`.
 `unsafe` appears only in the platform crate, and each block has a stated invariant.
-A hostile server that sends a 1,000,000-line-feed history line is rejected while the client peaks at 6.2 MB of memory.
+In a test with a v0.1 version, a hostile server that sends a 1,000,000-line-feed history line was rejected while the client peaked at 6.2 MB of memory.
 
-There has been no independent security audit.
-The crypto and transport code is a line-by-line port of upstream's.
+The transport is a line-by-line port of upstream's, apart from the differences that [PLAN.md](PLAN.md) sections 9 and 13 list.
 
 ## How this was built
 
 AI coding agents wrote the port, working from the upstream mosh source under a written plan, [PLAN.md](PLAN.md).
-Every module was checked against upstream's own code by differential testing (see [How correctness is checked](#how-correctness-is-checked)) and reviewed line by line against the upstream code it came from.
-The full record of the work is in this repository:
+Every module that has an upstream counterpart was [checked against it](#how-correctness-is-checked) and reviewed line by line.
+The record of the work is in this repository:
 
 - [PLAN.md](PLAN.md): the plan the port follows, including the allowed differences from upstream.
 - [STATUS.md](STATUS.md): the status log, with the commands run and their measured results.
@@ -682,13 +654,12 @@ The full record of the work is in this repository:
 ## Contributing
 
 Contributions are welcome.
-The one firm rule is that behavior must match upstream mosh master (decd9b7, March 2026) exactly, apart from the deviations in [PLAN.md](PLAN.md) section 9 and the additions in section 13.
+The one firm rule is that behavior must match upstream mosh master (decd9b7) exactly, apart from the deviations in [PLAN.md](PLAN.md) section 9 and the additions in section 13.
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request, and the [Code of Conduct](CODE_OF_CONDUCT.md) before joining a discussion.
 
 ## Security
 
-Please do not report vulnerabilities in public issues.
-See [SECURITY.md](SECURITY.md) for private reporting.
+Please report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes, not in public issues.
 
 ## License and attribution
 
@@ -698,5 +669,4 @@ mosh was created by **Keith Winstein** and the mosh authors.
 The protocol, the emulator design, the prediction overlay, and the test suite that mosh-rs is checked against are their work.
 See [mosh.org](https://mosh.org), the upstream repository [mobile-shell/mosh](https://github.com/mobile-shell/mosh), and the paper ["Mosh: An Interactive Remote Shell for Mobile Clients"](https://mosh.org/mosh-paper.pdf) (Winstein and Balakrishnan, USENIX ATC 2012).
 
-mosh-rs is an independent project and is not affiliated with or endorsed by MIT, Keith Winstein, or the mosh maintainers.
 Please report mosh-rs bugs here, not upstream.

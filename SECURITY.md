@@ -2,10 +2,11 @@
 
 ## Supported versions
 
-mosh-rs is a young project (v0.1, first released as v0.1.0) and has had no independent security audit.
+mosh-rs is a young project (v0.2) and has had no independent security audit.
 
 | Version | Supported |
 | --- | --- |
+| 0.2.x | yes |
 | 0.1.x | yes |
 
 ## Reporting a vulnerability
@@ -31,10 +32,12 @@ The fingerprints, the public keys and the commands to verify a download are in [
 ## Cryptography
 
 mosh-rs uses AES-128 in OCB3 mode (RFC 7253), ported from mosh master (decd9b7, March 2026) and wire-compatible with mosh 1.4.0, so that it interoperates with existing `mosh-server` and `mosh-client` installs.
-The key, nonce layout, and packet format must match upstream exactly, and this is checked byte for byte against upstream's own code by the `ref-crypto` oracle.
+The key format, nonce layout, and packet format must match upstream exactly, and this is checked byte for byte against upstream's own code by the `ref-crypto` oracle.
 Any difference between mosh-rs and upstream in key handling, nonce construction, encryption, authentication, or replay handling is treated as a vulnerability by definition, even if it looks harmless.
+The exceptions are the ones that [PLAN.md](PLAN.md) describes: a session that is attached to gets a new key for each client (section 13.1), and the same encrypted packets can travel through ssh (section 13.2).
 
 ## Scope
 
 In scope: the `mosh`, `mosh-client`, and `mosh-server` programs built from this repository.
+That includes the session sockets on the server, `mosh-server relay`, and the download and installation of `mosh-server` on a host.
 Vulnerabilities in upstream mosh's protocol design itself affect upstream too; please also report those to the mosh maintainers through [mosh.org](https://mosh.org).

@@ -174,7 +174,8 @@ The result links Fedora's glibc instead of being static, and is built for every 
 The spec has the same package name, files, `Provides` and `Conflicts` as the release `.rpm`.
 Source0 is GitHub's tarball of the tag (`archive/refs/tags/v<ver>/mosh-rs-<ver>.tar.gz`), which unpacks into `mosh-rs-<ver>/`, the folder `%autosetup -n` expects.
 Both paths of the job's source RPM step (tag and manual run) were run against v0.1.5 in a `fedora:latest` (Fedora 45) container, and each source RPM rebuilt into binary packages there (STATUS.md, 2026-12-14).
-The release workflow's `copr` job is in place, but the COPR project and the secret do not exist yet, so nothing is submitted and the repository is not live.
+The repository is live, and the release workflow's `copr` job submits each tag to it.
+These builds are from source, so their `mosh` has no built-in SHA-256 of the `mosh-server` binaries: `--install-server` checks the release's `.sha256` file instead (PLAN.md 13.4).
 
 What the `copr` job in `.github/workflows/release.yml` does:
 
@@ -189,7 +190,7 @@ What the `copr` job in `.github/workflows/release.yml` does:
 No other job needs `copr`, so a COPR failure or outage never stops the other jobs or the release notes.
 It shows as a red job on the release run, and re-running that job submits again.
 
-What Arunjay does once:
+What Arunjay did once, on 2026-12-14:
 
 1. Log in at <https://copr.fedorainfracloud.org> with a Fedora account (create one at <https://accounts.fedoraproject.org> if needed).
    The workflow submits to `arunjay4213/mosh-rs`, so the account name must be `arunjay4213`; with another name, change the `copr-cli build` line in the workflow.
@@ -206,7 +207,7 @@ What Arunjay does once:
 The COPR API token expires (the API page shows the date).
 After that the job fails at `copr-cli build`; renew the token on the same page and run the `gh secret set` command again.
 
-What users will run once it is live:
+What users run:
 
 ```sh
 sudo dnf copr enable arunjay4213/mosh-rs

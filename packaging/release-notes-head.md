@@ -1,4 +1,4 @@
-mosh-rs is a Rust port of mosh, wire-compatible with mosh 1.4, with sessions that stay when you close the window (`mosh --attach`), a fallback over ssh where UDP is blocked, a native Windows client and opt-in scrollback (`mosh --scrollback`).
+mosh-rs is a Rust port of mosh, wire-compatible with mosh 1.4, with a native Windows client. With mosh-rs on the server too, sessions stay when you close the window (`mosh --attach` comes back), run over ssh where UDP is blocked, and can keep scrollback (`mosh --scrollback`).
 
 ## Install
 

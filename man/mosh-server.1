@@ -59,7 +59,10 @@ links the \fButempter\fP library; the mosh-rs \fBmosh-server\fP runs
 the library's helper program directly, with the same result.  Without
 the helper no entry is written.
 
-\fBmosh-server\fP exits when the client terminates the connection.
+\fBmosh-server\fP exits when its program ends or when the client ends the
+session.  A mosh-rs client can also leave: then the session goes on
+without a client (see
+.BR mosh (1)).
 
 \fBmosh-server relay\fP (mosh-rs only) carries a session over
 \fBssh\fP when the network blocks UDP.
@@ -91,20 +94,21 @@ reads the answer from standard input.
 .TP
 .B mosh-server attach \fR[\fISESSION\fR] [\fB\-s\fR] [\fB\-i \fIIP\fR] [\fB\-p \fIPORT\fR[:\fIPORT2\fR]]
 Print a new port and key for a running session, by default the one typed
-into last.  When a client connects there, the client the session had
-before is ended and its key stops working.  Other options of "new" are
+into last.  When a client connects there and has received the screen, the
+client the session had before is ended.  Other options of "new" are
 accepted and ignored, so a mosh without \fB\-\-attach\fP can use
 .nf
 $ mosh \-\-server='mosh-server attach 2' host
 .fi
 
 .PP
-A new login shell prints a line if sessions without a client are
-running.  As for the message of the day, a file \fI.hushlogin\fP in the
+A new session that runs a login shell first prints a line if other
+sessions without a client are running.  As for the message of the day, a file \fI.hushlogin\fP in the
 home directory turns it off.
 
 A session is found through a socket in \fI/tmp/mosh-rs-UID\fP, a
-directory only its user can use.
+directory only its user can use.  The directory and the file \fIlast\fP in
+it, which holds the number given out last, stay after a session ends.
 
 On a system where logind has \fBKillUserProcesses=yes\fP, every session
 ends when its user logs out.  To keep them, run \fBloginctl
@@ -155,7 +159,9 @@ Most history to hold for a client that asked for scrollback (see
 .BR mosh (1)),
 in MiB (default 32).  When more undelivered history than this is
 waiting, for example while the client is asleep, the oldest lines are
-dropped and the client's history shows a line saying how many.
+dropped and the client's history shows a line saying how many.  The
+newest 1 MiB of delivered history is also held, for a client that
+attaches later.
 (mosh-rs only.)
 
 .SH ENVIRONMENT VARIABLES

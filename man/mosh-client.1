@@ -108,6 +108,12 @@ that is ended before it has shown the session leaves it running (mosh-rs
 only).  \fBmosh \-\-attach\fP sets it.
 
 .TP
+.B MOSH_RELAY\fR, \fPMOSH_RELAY_SSH
+Whether to use \fBssh\fP when UDP does not work, and the \fBssh\fP
+commands for it, one on each line (mosh-rs only).  \fBmosh\fP sets them;
+without MOSH_RELAY_SSH the client uses UDP only.
+
+.TP
 .B MOSH_NOTIFY\fR, \fPMOSH_NOTIFY_COMMAND\fR, \fPMOSH_KEYBOARD
 What \fBmosh \-\-notify\fP, \fB\-\-notify\-command\fP and
 \fB\-\-keyboard\fP set (mosh-rs only); see
