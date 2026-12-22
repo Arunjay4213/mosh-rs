@@ -1,6 +1,7 @@
 .\"                                      Hey, EMACS: -*- nroff -*-
 .\" mosh-rs: adapted from upstream mosh man/mosh.1 (master decd9b7).
-.\" Changes: the name mosh-rs, the --scrollback and --install-server options, and the bug address.
+.\" Changes: the name mosh-rs, the options that only mosh-rs has, and the
+.\" bug address.
 .\" First parameter, NAME, should be all caps
 .\" Second parameter, SECTION, should be 1-8, maybe w/ subsection
 .\" other parameters are allowed: see man(7), man(1)
@@ -308,6 +309,30 @@ No root access is needed, an existing file is never replaced, and
 does neither.
 
 .TP
+.B \-\-relay=\fIWHEN\fP
+What to do on a network that blocks UDP (mosh-rs only).  With `auto',
+the default, a session that gets no answer over UDP runs over
+\fBssh\fP until UDP works again: \fBmosh\fP starts \fBmosh-server
+relay\fP on the remote host, which carries the same encrypted
+datagrams.  `always' uses \fBssh\fP from the start, and `never' uses
+UDP only.
+
+While a session runs over \fBssh\fP, the window title starts with
+`[mosh over ssh]'.  The first \fBssh\fP connection is kept open for 15
+seconds, so a network that blocks UDP from the start costs no second
+login.  Later connections cannot ask for a password: they need a key or
+an agent.
+
+The MOSH_RELAY environment variable sets the default.
+
+.TP
+.B \-\-relay\-server=\fICOMMAND\fP
+The command that runs the relay on the remote host (default: the one of
+\fB\-\-server\fP).  It must be the \fBmosh-server\fP of mosh-rs 0.2 or
+later.  Use this when the sessions themselves run an upstream
+\fBmosh-server\fP.
+
+.TP
 .B \-\-local
 Invoke \fBmosh-server\fP locally, without using \fBssh\fP.  This
 option requires the \fBhost\fP argument to be a local, numeric
@@ -394,6 +419,10 @@ control character, not with a printable representation such as "^B".
 .B MOSH_PREDICTION_DISPLAY
 Controls local echo as described above.  The command-line flag
 overrides this variable.
+
+.TP
+.B MOSH_RELAY
+The default of \fB\-\-relay\fP (mosh-rs only): auto, always or never.
 
 .TP
 .B MOSH_TITLE_NOPREFIX

@@ -56,5 +56,6 @@ pub fn printable(s: &str) -> String {
 
 pub mod client;
 pub mod launcher;
+pub mod relay;
 pub mod server;
 pub mod statesync;

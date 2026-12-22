@@ -434,6 +434,9 @@ fn observe(bin: &str, args: &[&str], env: &[(&str, &str)], tag: &str) -> String 
         .env("LANG", "C.UTF-8")
         .env("FAKE_DIR", &out_dir)
         .env_remove("MOSH_PREDICTION_DISPLAY")
+        /* mosh.pl has no ssh relay: without it (PLAN.md 13.2), the ssh and
+        client command lines are the same */
+        .env("MOSH_RELAY", "never")
         .stdin(Stdio::null());
     for name in ["LANGUAGE", "LC_ALL", "LC_CTYPE", "LC_MESSAGES"] {
         cmd.env_remove(name);
@@ -618,7 +621,8 @@ fn options_and_messages_match_mosh_pl() {
     // The usage text differs only where PLAN allows: `--bind-server` takes
     // ssh or any (PLAN 9.3), `--scrollback` (PLAN section 6), `--ls`,
     // `--attach` and `--kill` (PLAN 13.1), `--notify`, `--notify-command` and
-    // `--keyboard` (PLAN 13.3), and `--install-server` (PLAN 13.4) exist, and
+    // `--keyboard` (PLAN 13.3), `--install-server` (PLAN 13.4), and `--relay`
+    // and `--relay-server` (PLAN 13.2) exist, and
     // bug reports go to this repository (PLAN 9.16).
     let help = |bin: &str| {
         let out = Command::new(bin).arg("--help").output().unwrap();
@@ -632,7 +636,7 @@ fn options_and_messages_match_mosh_pl() {
         )
         .replace(
             "\n\n        --local ",
-            "\n\n        --scrollback         keep the session's output in this terminal's\n                                scrollback (needs a mosh-rs server)\n\n        --ls                 list your sessions on the host\n        --attach             go on with a session that is running on the host,\n                                instead of starting one: the one you typed\n                                into last, or \"mosh --attach host SESSION\"\n        --kill               end a session: \"mosh --kill host SESSION\"\n                                (these three need a mosh-rs server)\n\n        --notify=MODE        how this terminal shows the notifications that\n                                remote programs send: auto, off, bell, osc9,\n                                osc777 or osc99 (default: auto)\n        --notify-command=PROGRAM  local program to run for each notification\n                                and bell\n        --keyboard=off       do not use this terminal's extended keyboard\n                                modes (Shift+Enter and the like)\n\n        --install-server     if the host has no mosh-server, install mosh-rs's\n                                for your user there without asking\n\n        --local ",
+            "\n\n        --scrollback         keep the session's output in this terminal's\n                                scrollback (needs a mosh-rs server)\n\n        --ls                 list your sessions on the host\n        --attach             go on with a session that is running on the host,\n                                instead of starting one: the one you typed\n                                into last, or \"mosh --attach host SESSION\"\n        --kill               end a session: \"mosh --kill host SESSION\"\n                                (these three need a mosh-rs server)\n\n        --notify=MODE        how this terminal shows the notifications that\n                                remote programs send: auto, off, bell, osc9,\n                                osc777 or osc99 (default: auto)\n        --notify-command=PROGRAM  local program to run for each notification\n                                and bell\n        --keyboard=off       do not use this terminal's extended keyboard\n                                modes (Shift+Enter and the like)\n\n        --install-server     if the host has no mosh-server, install mosh-rs's\n                                for your user there without asking\n\n        --relay=auto         run over ssh when the network blocks UDP [default]\n        --relay=always       run over ssh, without UDP\n        --relay=never        use UDP only\n        --relay-server=COMMAND  mosh-rs server on remote machine that carries\n                                the session over ssh (default: --server's)\n\n        --local ",
         );
     assert_eq!(
         help(&ours),
@@ -742,7 +746,8 @@ fn numeric_addresses_resolve_the_same_in_both_paths() {
 
 /// With an ssh ControlMaster socket open for localhost, the default mode
 /// prints the mosh-rs hint and still connects (through a new ssh connection,
-/// `-S none`), and `--experimental-remote-ip=remote` reuses the master
+/// `-S none`; `--relay=never`, because the relay's own shared connection
+/// would write the same debug lines), and `--experimental-remote-ip=remote` reuses the master
 /// socket (ssh's debug log shows `mux_client_request_session`) with no hint.
 #[test]
 fn control_master_hint_and_remote_mode_reuses_socket() {
@@ -791,7 +796,7 @@ fn control_master_hint_and_remote_mode_reuses_socket() {
     let tmux = Tmux::start(
         "cm-default",
         &session(&format!(
-            "{} {ssh_opt} -p 60520 localhost -- sh -c 'echo CM_DEFAULT_OK; sleep 1'",
+            "{} {ssh_opt} --relay=never -p 60520 localhost -- sh -c 'echo CM_DEFAULT_OK; sleep 1'",
             real_client_server()
         )),
     );

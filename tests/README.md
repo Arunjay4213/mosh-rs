@@ -60,6 +60,15 @@ Every test has its own socket directory, so they run in parallel and next to rea
 First connects to hosts without a `mosh-server` (PLAN.md 13.4), and listing, attaching to and ending sessions there, in Docker containers.
 What it needs is at the top of the file; CI does not run it.
 
+### `tests/tests/relay.rs`
+
+```sh
+cargo test --release -p mosh-tests --test relay
+```
+
+Sessions on a network that blocks UDP (PLAN.md 13.2), over `ssh 127.0.0.1`, with `udp-impair` as the network, on UDP ports 62110-62119.
+Also leaving such a session and coming back to it.
+
 ### `tests/tests/terminal_extensions_e2e.rs`
 
 ```sh

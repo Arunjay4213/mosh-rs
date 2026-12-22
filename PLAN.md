@@ -360,6 +360,8 @@ The default client is `mosh-client` (`mosh-client.exe` on Windows) next to the l
     Unless `--server` is given, the remote command is `sh -c '<finder>' mosh-server new ...` where mosh.pl sends `mosh-server new ...`; the arguments after `mosh-server` are the same.
     `--server=mosh-server` sends mosh.pl's exact command, for a key restricted to it in `authorized_keys` or a shell alias.
     `--install-server` is a new option, which makes the abbreviations `--i` and `--in` of `--init` ambiguous.
+26. The ssh relay for networks that block UDP (section 13.2): `mosh --relay=auto|always|never` and `--relay-server`, `mosh-server relay -p PORT`, the client's path state, and, in the default address discovery, ssh options on the first connection so that the relay can reuse it.
+    With `--relay=never` the launcher's ssh command and the client's packets are upstream's.
 
 Anything else that differs from upstream is a bug.
 
@@ -500,6 +502,9 @@ When a window closes the kernel sends SIGHUP and then SIGCONT.
 Upstream takes the SIGCONT for a return from Ctrl-Z, fails to set up the terminal and exits before the server has answered.
 Here a terminal that cannot be set up counts as closed.
 
+When the session runs over ssh (13.2), the event and its acknowledgement go that way, and the client then ends its ssh.
+If UDP fails in the very seconds in which the user leaves, there is no time to start ssh; then the message above is all there is.
+
 The client prints the command that comes back, with the options `mosh` was given (`MOSH_ATTACH_COMMAND`, set by the launcher).
 That command has to work with a fixed `-p PORT`, whose socket the session still holds for the client that left: if a wanted port cannot be bound and the current client is `Gone` or `Detached`, its endpoint is exchanged for an idle one and the port is bound again.
 
@@ -564,6 +569,114 @@ Limits:
 - If somebody empties `/tmp`, sessions already running can no longer be listed.
 
 Tests: `tests/tests/attach.rs`.
+
+### 13.2 Running over ssh when UDP is blocked
+
+Goal: mosh works on a network that blocks UDP, with no new open port and no new encryption.
+
+**Shape.**
+When UDP is not answered, the client starts an ssh child that runs `mosh-server relay -p PORT` on the host.
+The relay copies datagrams between its stdin and stdout and the session's UDP port on that host.
+They are the same encrypted datagrams that would have gone over the network, so the relay and ssh see no more than a router does, and the session's end-to-end encryption is unchanged.
+To the session the relay is one more client address, so ordinary roaming does the switch, and the session process can be stock mosh 1.4 or any older mosh-rs.
+Only the relay program must be mosh-rs.
+`mosh-server relay PORT` was rejected as the syntax: a stock server reads two operands as `IP PORT` (its legacy form) and can start a stray session, while `relay -p PORT` makes it print its usage and exit 1 (checked with 1.4.0).
+
+**The byte stream.**
+The relay prints the line `MOSH RELAY 1`; the client ignores everything before it, so a login script that prints text does no harm.
+After it, both directions are frames: a 2-byte big-endian length and that many bytes, at most 2048 (mosh's own receive limit).
+An empty frame is a receipt for the oldest datagram that has none yet; see "Queueing".
+A longer frame ends the relay.
+
+**In the client.**
+`Connection` treats the relay as another server address: a UDP socket connected over loopback to a bridge inside the client, whose two threads copy to and from the ssh child's pipes.
+Both ends are connected sockets, so the kernel drops datagrams from any other sender.
+Loopback sockets are used because the select loop can only wait on sockets on Windows, and one mechanism then serves every system.
+An empty datagram on that socket is never mosh data: from the bridge it means "look at the relay's state", to the bridge it means "close ssh's stdin".
+
+**Path state** (`client/path.rs`), an enum; every transition is one named method.
+
+| State | Sends by | Leaves when |
+|---|---|---|
+| `ProbingUdp` | UDP | UDP answers: `Udp`. 600 ms without an answer: `StartingRelay` |
+| `Udp` | UDP | data unanswered for 3 s: `StartingRelay` |
+| `StartingRelay` | UDP | UDP answers: `Udp`, and ssh is stopped. The relay's line arrives: `Relay`. ssh fails: `RelayDown` or `NoRelay` |
+| `Relay` | relay | a UDP probe is answered: `TryingUdp`. ssh ends, or nothing is answered for 10 s: `RelayDown` |
+| `TryingUdp` | UDP, relay kept open | 10 s of answers: `Udp`, and ssh is stopped. Data unanswered for 1.5 s plus two round trips: back to `Relay` |
+| `RelayDown` | UDP | UDP answers: `Udp`. The retry time comes (at once, then 1, 2, 4 ... 60 s): `StartingRelay` |
+| `NoRelay` | UDP | UDP answers: `Udp`. No more ssh attempts in this outage |
+| `Disabled` | UDP | never |
+
+"Answered" means that the server acknowledged a newer client state and the datagram that said so came that way.
+Hearing the server alone is not enough, because a network may block one direction only.
+When nothing was heard for 4 s in `Udp`, the client asks: it sends a resize to the size the terminal already has.
+Every server acknowledges it within about 60 ms, and it changes nothing there (the kernel sends SIGWINCH only for a new size).
+So an idle session is found dead after about 7 s, and a session with typing after 3 s.
+A gap of more than 5 s between two passes of the client's loop means the computer slept; the clocks above then start again, so waking up on a good network does not start ssh.
+
+Where the numbers come from (devbox, two network namespaces, 2026-12-21): the first UDP answer takes one round trip plus at most 100 ms, so 600 ms covers networks up to 500 ms away.
+A new ssh login takes about 12 round trips (264 ms at 0 ms, 1.4 s at 100 ms, 3.8 s at 300 ms); a session over an ssh connection that is already open takes about 2 (46, 253 and 623 ms).
+
+**Reusing the first ssh connection.**
+With `--relay=auto` or `always`, the launcher's ssh keeps its connection open for 15 s after `mosh-server new` ends (`ControlMaster=yes`, `ControlPersist=15`, a socket with a random name).
+If UDP works, nothing else happens and ssh closes the connection by itself; no second connection is opened.
+If UDP is blocked, the relay starts over it: about 2 round trips, and no second password, touch or one-time code.
+The socket is only put in a directory that the user owns and others cannot write to (`$XDG_RUNTIME_DIR`, else `~/.ssh`), because in `/tmp` another user could put their own socket there once ssh has removed it.
+With `ControlPersist`, ssh sends its ProxyCommand's stderr, which carries `MOSH IP`, to `/dev/null`; so the ProxyCommand's stderr goes to a private file next to the socket, which the launcher reads along with ssh's lines and removes.
+The launcher first binds a test socket there, because ssh exits when it cannot create its own (for example on NFS); if that fails, the relay opens a new connection.
+Windows OpenSSH has no ControlMaster, so there the relay always opens a new connection.
+With `--experimental-remote-ip=remote` or `local` the user's own ssh configuration decides about connection sharing, as before.
+
+**Later ssh connections** never ask anything: `BatchMode=yes`, no controlling terminal (`setsid`; on Windows no console), stdin, stdout and stderr all pipes.
+So ssh cannot write on the mosh screen or read the user's keys.
+A user who logs in by password is covered while the first connection is open; if UDP dies later, the client shows why ssh could not log in and keeps trying UDP.
+Failed logins are not repeated within one outage, because servers ban addresses for that (fail2ban).
+The first attempt goes to the address the session was started with, which is the right machine when a name has several; the next one goes to the name again, which can work on another network when the old address does not; they alternate.
+
+**Two paths at once.**
+Every datagram takes a new sequence number from the one process-wide counter, whichever way it goes, so a nonce is never used for two plaintexts.
+During a UDP probe every datagram goes both ways, as the same ciphertext; not only the first, because mosh repeats unacknowledged data every half round trip, and a repeat by the relay alone would make the server answer there.
+If the UDP copy arrives, it arrives first (the relay crosses the same network and then ssh); the server answers to UDP, and ignores the second copy for addressing, because its number is not new.
+Late datagrams from an old path have old numbers and cannot move the server's or the client's idea of the path.
+If the UDP copy is lost, the relay copy does the work and nothing is delayed.
+The one harmful case is a network that passes UDP to the server but not back: the server then answers into nothing until the next relay datagram.
+So a probe is short: 0.4 s plus two round trips, after which the client sends through the relay alone, and it probes such a network four times less often each time (10 s up to 300 s).
+A probe uses a new local port, as mosh's port hopping does.
+If UDP fails again within 60 s of coming back, the time between probes doubles, so a network that comes and goes does not make the session switch all the time.
+
+**Queueing.**
+mosh paces itself by its round-trip estimate and expects old datagrams to be dropped, but TCP queues them: sshd's socket buffer alone grows to 4 MB.
+So each end returns a receipt for every datagram, and each end's `Outbox` (`relay.rs`) gives ssh only a window of bytes without a receipt.
+The window starts at 8 KB, grows by one datagram per receipt while it is full, and shrinks by an eighth when a receipt takes 100 ms longer than the shortest one (4 KB to 256 KB), so little waits in TCP even on a slow link.
+Datagrams that wait for the window are sent in order, until the next instruction has waited 1.1 s: that is when mosh gives a datagram up (its longest retransmission timeout, 1 s, and 100 ms) and makes new instructions from an acknowledged state, so then only the newest is sent.
+Whole instructions are skipped, never parts, because a part is useless; the datagrams of one instruction are recognized by arriving within 5 ms of each other.
+A fixed 32 KB window in front of the kernel's UDP buffer was tried first: with a screen full of changing colors on a 256 kbit/s link, a key took 4.5 s to show; with the window above it takes 0.9 to 1.7 s.
+Over UDP the same load on the same link is worse, for stock mosh 1.4 too: most keys did not show within 12 s, because an instruction is lost when any of its datagrams is.
+
+**Dead peers.**
+The relay ends when its stdin ends, when the session's port is closed (ICMP port unreachable), or when it has heard nothing from the client for 60 s (a client on the relay sends every 3 s).
+The client ends the ssh child on every way out, also when it detaches (13.1), and if the client is killed, ssh's stdin ends and the relay and ssh follow.
+
+**No key is lost.**
+Keys are part of the synchronized state, so they are sent until the server acknowledges them, whichever way they go.
+Checked with 60 sessions of 5 minutes (0, 5 and 10% loss) while UDP was blocked and opened at random and ssh was killed: a program on the server logged every byte.
+All 120,064 keys arrived once and in order and were echoed, through 901 path changes; the slowest echo took 6.2 s.
+`tests/tests/relay.rs` checks the same on a small scale.
+
+**Security.**
+Reaching the relay needs an ssh login as the user; it opens no port.
+The relay takes a port and no address, and sends only to this host.
+On Linux it reads `/proc/net/udp`: the port must belong to a socket of the same user, held by a process with `mosh` in its name; the socket's own address is used, which also solves `--bind-server=ssh`, where loopback does not reach the session.
+Elsewhere there is no such table; the relay finds the address by trying to bind the port on the ssh interface's address and on loopback, and cannot check the owner.
+Remaining risk: on those systems a user can reach any UDP service on the same host through the relay.
+A user with a shell can do that already; it matters only for an account whose ssh key is limited to running `mosh-server`, and `mosh-server new -- COMMAND` already gives such an account any command.
+Attacks considered: a network that blocks UDP to force ssh gains nothing (the same encryption, inside ssh); a replayed or delayed datagram cannot move the path (old number); a hostile server's frames, text before the relay's line and ssh's error text are bounded, and control characters are removed before anything is shown; another local user can neither read nor inject on the loopback pair (connected sockets, and injected data would fail authentication).
+
+**Controls.**
+`--relay=auto` (default), `always` (ssh from the start, UDP never used), `never` (upstream behavior); the environment variable `MOSH_RELAY` sets the default, as `MOSH_PREDICTION_DISPLAY` does for `--predict`.
+`--relay-server=COMMAND` names the program that runs the relay (default: the `--server` command, or without one the server that 13.4 finds or has just installed), for hosts whose sessions run stock mosh-server.
+The launcher passes the mode in `MOSH_RELAY` and the ssh command lines in `MOSH_RELAY_SSH` (one per line, shell-quoted).
+While ssh is in use the window title starts with `[mosh over ssh]` instead of `[mosh]`, and the blue bar says so for 4 s after the switch, but not while the cursor is on the top row, which the bar would cover (a first prompt).
 
 ### 13.3 Notifications, keyboard protocol, text styles and colour queries
 
@@ -654,7 +767,7 @@ Installing, in a second login:
   So a partial file never gets the name, nothing is ever replaced, and of two installs at once one wins and both use it.
   Where hard links do not work it uses `mv -n`.
   It does not touch any shell startup file.
-- The command that comes back to this first session (13.1) names `--server=~/.local/bin/mosh-server`, so it still works if a stock mosh is installed on the host in the meantime.
+- The command that comes back to this first session (13.1) names `--server=~/.local/bin/mosh-server`, and so does the relay's (13.2), so they still work if a stock mosh is installed on the host in the meantime.
 - The same login then starts the session, so a first connect is two logins (two passwords with password authentication) and every later one is one.
   One login for both would mean keeping stdin open to the host on every normal connection, and passing the binary through a terminal; that is a risk for every connection to save one password once per host.
 - Linux x86_64, aarch64, ARMv7 and ARMv6, and macOS arm64 and x86_64 have release builds; for others the launcher says so and does not ask.

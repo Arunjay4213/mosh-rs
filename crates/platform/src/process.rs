@@ -203,6 +203,51 @@ pub fn ignore_sighup() {
     }
 }
 
+/// mosh-rs relay (PLAN.md 13.2): spawn `cmd` so that it cannot reach the
+/// terminal, whatever it does with its own stdio: in a session of its own on
+/// unix, so there is no `/dev/tty`, and without a console on Windows. What
+/// it starts belongs to its process group.
+pub fn spawn_off_terminal(cmd: &mut Command) -> io::Result<Child> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: setsid is async-signal-safe, and the closure touches no
+        // memory of the parent.
+        unsafe {
+            cmd.pre_exec(|| {
+                if libc::setsid() < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd.spawn()
+}
+
+/// mosh-rs relay: kill a child of `spawn_off_terminal` that still runs, with
+/// its process group (ssh's ProxyCommand), and reap it. On Windows only the
+/// child itself; its ProxyCommand ends when its pipes close.
+pub fn kill_group(child: &mut Child) {
+    if !matches!(child.try_wait(), Ok(None)) {
+        return;
+    }
+    #[cfg(unix)]
+    if let Ok(pid) = libc::pid_t::try_from(child.id()) {
+        // SAFETY: plain call. The child is not reaped, so its pid, which is
+        // its group's since setsid, cannot belong to anyone else.
+        unsafe { libc::kill(-pid, libc::SIGKILL) };
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 /// Replace this process with `cmd` (Perl `exec`). Only returns on failure.
 /// Windows has no exec: run the command, wait, and exit with its code.
 pub fn exec(cmd: &mut Command) -> io::Error {

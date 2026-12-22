@@ -374,6 +374,11 @@ impl NotificationEngine {
         self.show_quit_keystroke = s_show_quit_keystroke;
     }
 
+    /// mosh-rs: the current message goes away after `ms`, not after 1 s.
+    pub fn expire_message_in(&mut self, ms: u64) {
+        self.message_expiration = timestamp() + ms;
+    }
+
     /// The quit hint, e.g. ` [To quit: Ctrl-^ .]`.
     pub fn set_escape_key_string(&mut self, s_name: &str) {
         self.escape_key_string = format!(" [To quit: {s_name} .]");

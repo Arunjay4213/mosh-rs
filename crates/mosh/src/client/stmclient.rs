@@ -73,6 +73,7 @@ use leave::ClientState;
 
 use super::hostkeys::{HostKeys, Input, Key, KeyKind, ANSWER_TIMEOUT};
 use super::notify::Notifier;
+use super::path::{Notice, Path};
 use super::terminaloverlay::{swprintf128, DisplayPreference, OverlayManager};
 use crate::statesync::{
     ClientCapabilities, Complete, ReceivedNotifications, ReceivedScrollback, UserStream,
@@ -253,7 +254,17 @@ pub struct STMClient {
     /// mosh-rs notifications (PLAN.md 13.3).
     notifier: Notifier,
     received_notifications: Option<Rc<RefCell<ReceivedNotifications>>>,
+    /// mosh-rs relay (PLAN.md 13.2): UDP or ssh.
+    path: Path,
+    /// The last "connecting" message shown: `connecting_notification`, or the
+    /// relay's (mosh-rs), which can change.
+    connecting_shown: String,
+    /// mosh-rs relay: the "now over ssh" notice has yet to be shown.
+    relay_notice_due: bool,
 }
+
+/// mosh-rs relay: how long the "now over ssh" notice stays (ms).
+const RELAY_NOTICE_MS: u64 = 4000;
 
 impl STMClient {
     fn still_connecting(&self) -> bool {
@@ -317,6 +328,9 @@ impl STMClient {
             escape_bytes: Vec::new(),
             notifier,
             received_notifications: None,
+            path: Path::new(None, None, false),
+            connecting_shown: String::new(),
+            relay_notice_due: false,
         };
         if let Some(predict_mode) = predict_mode {
             let pref = match predict_mode {
@@ -339,6 +353,53 @@ impl STMClient {
                 .set_predict_overwrite(true);
         }
         c
+    }
+
+    /// mosh-rs relay (PLAN.md 13.2): the mode and the ssh commands from the
+    /// launcher, before `init`.
+    pub fn set_relay(&mut self, mode: Option<&str>, commands: Option<&str>) {
+        self.path = Path::new(mode, commands, self.verbose > 0);
+    }
+
+    /// mosh-rs relay: show that the session's way has changed.
+    fn show_path(&mut self, notice: &Notice) {
+        let title = match notice {
+            Notice::OnRelay => "[mosh over ssh] ",
+            Notice::OnUdp | Notice::NoRelay(_) => "[mosh] ",
+        };
+        if std::env::var_os("MOSH_TITLE_NOPREFIX").is_none() {
+            self.overlays.set_title_prefix(title);
+        }
+        self.relay_notice_due = matches!(notice, Notice::OnRelay);
+        let bar = self.overlays.get_notification_engine();
+        match notice {
+            Notice::OnRelay => {}
+            Notice::OnUdp => bar.set_notification_string("", false, true),
+            /* stays until UDP works */
+            Notice::NoRelay(why) => {
+                let message = format!("UDP does not get through, and ssh failed: {why}");
+                bar.set_notification_string(&swprintf128(message), true, true);
+            }
+        }
+    }
+
+    /// mosh-rs relay: the bar's "now over ssh", once, and only when it does
+    /// not cover the line the user is typing on.
+    fn show_relay_notice(&mut self) {
+        if !self.relay_notice_due
+            || self.still_connecting()
+            || self.local_framebuffer.ds.get_cursor_row() == 0
+        {
+            return;
+        }
+        self.relay_notice_due = false;
+        let bar = self.overlays.get_notification_engine();
+        bar.set_notification_string(
+            "UDP does not get through; this session now runs over ssh.",
+            false,
+            false,
+        );
+        bar.expire_message_in(RELAY_NOTICE_MS);
     }
 
     /// Returns false if the terminal is gone. The kernel sends SIGCONT after
@@ -634,6 +695,8 @@ impl STMClient {
 
     /// Restore the screen and the terminal, and explain an unclean exit.
     pub fn shutdown(&mut self) {
+        self.path.finish(); /* mosh-rs relay */
+
         /* Restore screen state */
         self.overlays
             .get_notification_engine()
@@ -677,6 +740,9 @@ impl STMClient {
                 self.port,
                 self.port
             );
+            if let Some(why) = self.path.last_failure() {
+                errp!("\nUsing ssh instead did not work either: {why}\n");
+            }
         } else if self.network.is_some() && !self.clean_shutdown && !self.is_detached() {
             errp!(
                 "\n\nmosh did not shut down cleanly. Please note that the\n\
@@ -1251,6 +1317,10 @@ impl STMClient {
             wait_time = wait_time.min(250);
         }
 
+        if let Some(network) = &mut self.network {
+            wait_time = wait_time.min(self.path.wait_time(network)); /* mosh-rs relay */
+        }
+
         /* poll for events */
         /* network->fd() can in theory change over time */
         self.sel.clear_fds();
@@ -1280,7 +1350,8 @@ impl STMClient {
             }
         }
 
-        if network_ready_to_read {
+        /* mosh-rs relay: anything else that is readable still is next time */
+        if network_ready_to_read && !self.path.take_wakeup() {
             self.process_network_input()?;
         }
 
@@ -1346,10 +1417,20 @@ impl STMClient {
             && (!self.net().shutdown_in_progress())
             && (since_remote_state > 250)
         {
-            if since_remote_state > 15000 {
+            /* mosh-rs relay: a new ssh login can take longer than 15 s */
+            let limit = if self.path.is_starting_relay() {
+                40000
+            } else {
+                15000
+            };
+            if since_remote_state > limit {
                 self.end("Timed out waiting for server...");
             } else if self.notice.is_none() {
-                let tmp = self.connecting_notification.clone();
+                let tmp = self
+                    .path
+                    .connecting_message(&self.port)
+                    .map_or_else(|| self.connecting_notification.clone(), swprintf128);
+                self.connecting_shown = tmp.clone();
                 self.overlays
                     .get_notification_engine()
                     .set_notification_string(&tmp, false, true);
@@ -1359,12 +1440,21 @@ impl STMClient {
                 .overlays
                 .get_notification_engine()
                 .get_notification_string()
-                == self.connecting_notification)
+                == self.connecting_shown)
         {
             self.overlays
                 .get_notification_engine()
                 .set_notification_string("", false, true);
         }
+
+        /* mosh-rs relay (PLAN.md 13.2) */
+        let (ws_col, ws_row) = self.window_size;
+        let size = Resize::new(usize::from(ws_col), usize::from(ws_row));
+        let network = self.network.as_mut().expect("network initialized");
+        if let Some(notice) = self.path.step(network, size) {
+            self.show_path(&notice);
+        }
+        self.show_relay_notice();
 
         self.net().tick()?;
 

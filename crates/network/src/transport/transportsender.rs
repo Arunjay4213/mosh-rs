@@ -420,6 +420,18 @@ impl<MyState: State> TransportSender<MyState> {
         Ok(())
     }
 
+    /// mosh-rs relay (PLAN.md 13.2): the network path changed, so do not wait
+    /// for the timers: the next `tick` sends.
+    pub fn send_now(&mut self) {
+        self.next_ack_time = timestamp();
+    }
+
+    /// mosh-rs relay: whether the current state differs from the newest
+    /// acknowledged one.
+    pub fn has_unacked_data(&self) -> bool {
+        self.current_state != self.sent_states[0].state
+    }
+
     /// Executed upon receipt of ack
     pub fn process_acknowledgment_through(&mut self, ack_num: u64) {
         /* Ignore ack if we have culled the state it's acknowledging */

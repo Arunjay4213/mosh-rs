@@ -126,7 +126,7 @@ jobs:
         run: |
           conformance="crypto_conformance terminal_conformance terminfo_table statesync_roundtrip transport_roundtrip transport_sync udp_impair platform_tty launcher"
           client="client_e2e prediction_e2e"
-          server="server_e2e attach terminal_extensions_e2e detached_warning scrollback_server scrollback_hostile"
+          server="server_e2e attach terminal_extensions_e2e relay detached_warning scrollback_server scrollback_hostile"
           failed=()
           run() { echo "== $*"; "$@" || failed+=("$*"); }
           {

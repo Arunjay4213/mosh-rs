@@ -85,6 +85,8 @@ type ServerConnection = Transport<Complete, UserStream>;
 const PACKAGE_STRING: &str = concat!("mosh-rs ", env!("CARGO_PKG_VERSION"));
 use crate::BUILD_VERSION;
 
+mod relay;
+
 const STDIN_FILENO: RawFd = 0;
 const STDOUT_FILENO: RawFd = 1;
 const STDERR_FILENO: RawFd = 2;
@@ -140,7 +142,7 @@ fn print_version(file: &mut dyn Write) {
 fn print_usage(stream: &mut dyn Write, argv0: &str) {
     let _ = writeln!(
         stream,
-        "Usage: {argv0} new [-s] [-v] [-i LOCALADDR] [-p PORT[:PORT2]] [-c COLORS] [-l NAME=VALUE] [--scrollback MIB] [-- COMMAND...]"
+        "Usage: {argv0} new [-s] [-v] [-i LOCALADDR] [-p PORT[:PORT2]] [-c COLORS] [-l NAME=VALUE] [--scrollback MIB] [-- COMMAND...]\n       {argv0} relay -p PORT"
     );
     /* mosh-rs (PLAN.md 13.1) */
     let _ = writeln!(stream, "       {argv0} ls [--width COLUMNS]");
@@ -325,6 +327,11 @@ pub fn main() -> i32 {
     }
     if argc >= 2 && argv[1] == "kill" {
         return attach::kill(&argv[2..argc]);
+    }
+
+    /* mosh-rs relay (PLAN.md 13.2) */
+    if argc >= 2 && argv[1] == "relay" {
+        return relay::main(&argv0, &argv[2..argc]);
     }
 
     /* Parse new command-line syntax */
