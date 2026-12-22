@@ -127,7 +127,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Static musl Linux build (`scripts/build-release.sh`) and a release workflow for Linux x86_64 and arm64, macOS arm64 and Windows x86_64.
 - Test suite: reference oracles in `ref/`, differential fuzzing (`vt-fuzz`), the interop matrix, upstream's `make check` with mosh-rs binaries, the scrollback oracle, and `tools/bench`.
 
-[Unreleased]: https://github.com/Arunjay4213/mosh-rs/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/Arunjay4213/mosh-rs/compare/v0.1.6...HEAD
+[0.1.6]: https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.6
 [0.1.5]: https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.5
 [0.1.4]: https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.4
 [0.1.3]: https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.3
