@@ -792,6 +792,14 @@ impl STMClient {
     fn process_network_input(&mut self) -> Result<(), Error> {
         let network = self.network.as_mut().expect("network initialized");
         network.recv()?;
+        /* mosh-rs scrollback: the server waits for this ack to send more history */
+        if self
+            .received
+            .as_ref()
+            .is_some_and(|r| r.borrow().has_pending())
+        {
+            network.send_now();
+        }
 
         /* Now give hints to the overlays */
         let notifications = self.overlays.get_notification_engine();

@@ -318,6 +318,11 @@ impl ReceivedScrollback {
         std::mem::take(&mut self.pending)
     }
 
+    /// Whether `take_pending` would return lines.
+    pub fn has_pending(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
     /// How many lines the server reported as evicted before it could send them.
     pub fn lost(&self) -> u64 {
         self.lost
