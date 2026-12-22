@@ -88,6 +88,10 @@ pub struct NotificationBacklog {
     last: u64,
     /// Number of the last one a client has acknowledged.
     delivered: u64,
+    /// `delivered` when this client took the session over. Diffs carry this
+    /// one, because it never changes: the sender needs the same diff between
+    /// two states each time it sends it.
+    shown_before: u64,
     attention: Attention,
 }
 
@@ -161,12 +165,20 @@ impl NotificationBacklog {
         }
     }
 
-    /// Another client takes the session over. It gets the notifications that
-    /// were not delivered; what waits for the user no longer depends on what
-    /// the client before it acknowledges.
-    pub fn new_client(&mut self) {
-        if let Attention::Raised { what, .. } = &self.attention {
-            self.attention = Attention::Delivered { what: what.clone() };
+    /// The backlog for another client that takes the session over. It gets the
+    /// notifications that were not delivered; what waits for the user no
+    /// longer depends on what the client before it acknowledges. That one's
+    /// last states keep the old backlog, which nothing changes any more.
+    pub fn for_new_client(&self) -> NotificationBacklog {
+        NotificationBacklog {
+            items: self.items.clone(),
+            last: self.last,
+            delivered: self.delivered,
+            shown_before: self.delivered,
+            attention: match &self.attention {
+                Attention::Raised { what, .. } => Attention::Delivered { what: what.clone() },
+                other => other.clone(),
+            },
         }
     }
 
@@ -198,7 +210,7 @@ impl NotificationBacklog {
                     body: n.body.clone(),
                 })
                 .collect(),
-            delivered: Some(self.delivered.min(to)),
+            delivered: Some(self.shown_before.min(to)),
         }
     }
 }

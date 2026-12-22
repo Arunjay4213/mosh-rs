@@ -1026,6 +1026,33 @@ fn a_second_client_starts_afresh() {
     assert_eq!(server.last_unacknowledged_notification(), None);
 }
 
+/// The sender repeats a diff until it is acknowledged and stops the server if
+/// it is not the same each time. So no acknowledgement and no other client may
+/// change what a diff between two old states says.
+#[test]
+fn a_repeated_diff_is_the_same() {
+    let capabilities = ClientCapabilities {
+        notifications: true,
+        ..Default::default()
+    };
+    let mut server = Complete::new(80, 24);
+    server.collect_notifications();
+    server.act_action(UserAction::Capabilities(&capabilities));
+    server.act(b"\x1b]9;one\x07");
+    let first = server.clone();
+    server.act(b"\x1b]9;two\x07");
+    let second = server.clone();
+    let sent = second.diff_from(&first);
+    server.notifications_acknowledged(&first);
+    assert_eq!(second.diff_from(&first), sent, "after an acknowledgement");
+
+    server.start_new_client();
+    server.act_action(UserAction::Capabilities(&capabilities));
+    server.notifications_acknowledged(&server.clone());
+    server.act(&b"\x1b]9;more\x07".repeat(9));
+    assert_eq!(second.diff_from(&first), sent, "after another client");
+}
+
 /// A server that sends control characters, too much text, or numbers that
 /// go backwards.
 #[test]

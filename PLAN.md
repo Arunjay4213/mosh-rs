@@ -582,7 +582,7 @@ The client asks by default; `--notify=off` and `--keyboard=off` leave the two la
 - `NotificationBacklog` numbers them from 1 and keeps the newest 8 that the client has not acknowledged. It is shared by all copies of the server's state, as `ScrolledRing` is.
   `Complete` carries `notified_total`, which is part of equality and stays 0 without the capability.
 - Wire: `Notifications { last = 1; item = 2 (title, body); delivered = 3 }`. The items are numbered `last - len + 1 ..= last`, so no per-item number is needed.
-  `delivered` is the highest number a client has acknowledged; the client counts a gap above it as "N more", so a client that attaches later does not report what an earlier one already showed.
+  `delivered` is the highest number a client before this one had acknowledged. It is fixed when a client takes over, and each client has a backlog of its own, because the sender must get the same diff between two states every time (the fragmenter asserts it, as upstream); the client counts a gap above it as "N more", so a client that attaches later does not report what an earlier one already showed.
   A diff covers `(existing, self]`; the client drops numbers it has, so a repeated diff shows nothing twice.
 - Client: writes them after the frame, oldest first, after one line "N more notifications" if some were not kept.
   No single form works everywhere, so the client picks by environment and `--notify=MODE` overrides it:

@@ -499,7 +499,8 @@ impl Complete {
         self.notifications_on = false;
         self.notified_total = 0;
         if let Some(n) = &self.notifications {
-            n.borrow_mut().new_client();
+            let backlog = n.borrow().for_new_client();
+            self.notifications = Some(Rc::new(RefCell::new(backlog)));
         }
     }
 

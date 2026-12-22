@@ -249,7 +249,7 @@ pub mod host_buffers {
         /// The ones still kept, oldest first, without gaps.
         #[prost(message, repeated, tag = "2")]
         pub item: Vec<Notification>,
-        /// Number of the last one that a client has acknowledged.
+        /// Number of the last one that a client before this one acknowledged.
         #[prost(uint64, optional, tag = "3")]
         pub delivered: Option<u64>,
     }
