@@ -1,6 +1,7 @@
 # Bash completions for Mosh, the mobile shell.         -*- shell-script -*-
 # mosh-rs: upstream conf/bash-completion/completions/mosh (master decd9b7)
-# with --scrollback, --notify, --notify-command and --keyboard added.
+# with --scrollback, --ls, --attach, --kill, --notify, --notify-command,
+# --keyboard and --install-server added.
 
 __mosh_init_completion()
 {
@@ -20,7 +21,8 @@ _mosh () {
     local simple_flags="-a -b -4 -6 -p"
     local flags="--client= --server= --predict= --family= --port= 
     --bind-server= --ssh= --no-init --scrollback
-    --notify= --notify-command= --keyboard= --help --version"
+    --ls --attach --kill --notify= --notify-command= --keyboard=
+    --install-server --help --version"
 
     if [[ "$cur" == --* && "$COMP_CWORD" == 1 ]]; then
         COMPREPLY=($(compgen -W "$flags" -- "$cur"))

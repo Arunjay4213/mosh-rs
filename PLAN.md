@@ -356,6 +356,10 @@ The default client is `mosh-client` (`mosh-client.exe` on Windows) next to the l
     `--ls` makes the abbreviation `--l` of `--local` ambiguous.
 24. Notifications, the keyboard protocols, more text styles and colour queries (section 13.3), only between mosh-rs peers that negotiated them.
     `mosh-client` asks its terminal a few questions at startup, where upstream sends nothing; `--keyboard=off` stops that.
+25. The launcher finds `mosh-server` outside PATH and can install it (section 13.4, mosh-rs only).
+    Unless `--server` is given, the remote command is `sh -c '<finder>' mosh-server new ...` where mosh.pl sends `mosh-server new ...`; the arguments after `mosh-server` are the same.
+    `--server=mosh-server` sends mosh.pl's exact command, for a key restricted to it in `authorized_keys` or a shell alias.
+    `--install-server` is a new option, which makes the abbreviations `--i` and `--in` of `--init` ambiguous.
 
 Anything else that differs from upstream is a bug.
 
@@ -623,3 +627,43 @@ The server answers `OSC 10;?` and `OSC 11;?` with the client terminal's colours,
 - A server claims huge or decreasing numbers: rejected as malformed (9.8).
 - A server sets a keyboard mode that locks the user in: only the 5 defined flags and levels 0-2 are accepted, and the escape key is recognised in every encoding.
 - A program's text makes the server type into the shell: replies hold only numbers, and an OSC 99 id cut to 64 characters of `[A-Za-z0-9_+.-]`.
+
+### 13.4 Installing the server on first connect
+
+`mosh host` works on a host that has no `mosh-server`: the launcher notices, asks once, installs the one of its own version for that user, and connects.
+The code is `crates/mosh/src/launcher/bootstrap.rs`.
+
+Finding the server, in the one ssh login every connection makes:
+
+- The remote command is a one-line `sh` script that runs the first `mosh-server` it finds: PATH, `~/.local/bin`, `/usr/local/bin`, `/opt/homebrew/bin`.
+  So a stock server on PATH always wins, an installed one is found next time from any client with no state on the client, no question and no extra round trip, and a Mac whose Homebrew folder is not on ssh's PATH works too.
+- If there is none it prints `mosh-server: command not found` and `MOSH NOSERVER <uname -s> <uname -m>`.
+  The launcher acts only on that line, not on a shell's own wording.
+- The login shell parses the script, so it holds no newline, single quote, backslash or `!`: single quotes then protect it in POSIX shells, fish and csh, and Windows' ssh gets it as one argument.
+
+Installing, in a second login:
+
+- Consent: a question on the terminal with the host, path, version, source and kind of check, default no, or `--install-server` in advance.
+  When stdin is not a terminal nothing is asked and the run fails as before (exit 10), with the command to run.
+- The client downloads the release archive (`curl`, else `wget`), takes `mosh-server` out of it, checks it, and sends it on the ssh session's stdin.
+  This is one path for hosts with and without internet access, and the host needs no curl, tar or sha256sum.
+  The other design, `scripts/install.sh` on the host, needs all of those there and a fallback for offline hosts; the release archives and the `MOSH_RS_RELEASES_URL` mirror variable are shared with it.
+- The remote script writes to a `mktemp` file in `~/.local/bin`, compares its size (a cut connection looks like a normal end of file), runs `--version` on it (which catches a noexec home and a wrong CPU type), and only then links it to `mosh-server` with `ln`, which fails if the name exists.
+  So a partial file never gets the name, nothing is ever replaced, and of two installs at once one wins and both use it.
+  Where hard links do not work it uses `mv -n`.
+  It does not touch any shell startup file.
+- The same login then starts the session, so a first connect is two logins (two passwords with password authentication) and every later one is one.
+  One login for both would mean keeping stdin open to the host on every normal connection, and passing the binary through a terminal; that is a risk for every connection to save one password once per host.
+- Linux x86_64, aarch64, ARMv7 and ARMv6, and macOS arm64 and x86_64 have release builds; for others the launcher says so and does not ask.
+
+Integrity: the release workflow builds the `mosh-server` binaries first and compiles their SHA-256 into `mosh` (`MOSH_RS_SERVER_SHA256`, `scripts/server-hashes.sh`).
+A release client therefore refuses any server that is not the one built with it, whoever changed the download, and no setting turns that off.
+A `mosh` built from source has no such list (the release did not exist yet): it compares the archive with the release's `.sha256` file, which finds a damaged download but not a replaced release, and the question says so.
+
+Attacks considered:
+
+- Changed download, mirror or `MOSH_RS_RELEASES_URL`: refused by the built-in checksum (release builds only, see above).
+- Whoever changes the user's `mosh` itself, or the release workflow, can change the list too. This protects the server download, not the client; docs/SIGNING.md covers the client.
+- A hostile host can claim to have no server. It gets a question and a public file. The system name it sends is matched against the known list, and shown only with control characters removed and cut short. A second `MOSH NOSERVER` in the same run is an error, not another question.
+- Another user on the host: the temporary name is made by `mktemp` inside the user's own `~/.local/bin`.
+- An oversized or endless download, or an archive that expands without end: both are read up to a fixed limit.

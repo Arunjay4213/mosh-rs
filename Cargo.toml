@@ -28,6 +28,8 @@ mosh = { package = "mosh", path = "crates/mosh", version = "0.1.6" }
 aes = "^0.9.3"
 ocb3 = "^0.2.0"
 rand = "^0.10.3"
+# The check of the mosh-server the launcher installs (PLAN.md section 13.4).
+sha2 = "^0.11.0"
 prost = "^0.14.4"
 # The C zlib, built from libz-sys's bundled source and linked statically on
 # every target, so compress() output is byte-identical to upstream's (zlib-rs

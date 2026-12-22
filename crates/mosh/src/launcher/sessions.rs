@@ -39,7 +39,7 @@ use mosh_platform::{errln, outln, process, tty};
 use std::io::{BufRead, BufReader, IsTerminal};
 use std::process::{exit, Command, Stdio};
 
-use super::{perl_errstr, shell_quote, Opt, DIE};
+use super::{bootstrap, perl_errstr, server_command, shell_quote, Opt, DIE};
 use crate::printable;
 
 /// Where and how to run the remote command.
@@ -48,8 +48,8 @@ pub struct Remote<'a> {
     pub ssh: &'a [String],
     /// `[user@]host`.
     pub userhost: &'a str,
-    /// The user's server command.
-    pub server: &'a str,
+    /// The user's server command, if one was given.
+    pub server: Option<&'a str>,
     /// `--family` in lower case.
     pub family: &'a str,
     /// `--local`: no ssh.
@@ -88,7 +88,7 @@ pub fn kill(argv0: &str, remote: &Remote, session: &str) -> ! {
 /// Runs `mosh-server ARGS` on the host and prints what it says.
 fn run(argv0: &str, remote: &Remote, args: &[&str], stdin: Stdio) -> ! {
     let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
-    let command = format!("{} {}", remote.server, shell_quote(&args));
+    let command = server_command(remote.server, remote.local, &args);
 
     let mut cmd;
     if remote.local {
@@ -116,7 +116,13 @@ fn run(argv0: &str, remote: &Remote, args: &[&str], stdin: Stdio) -> ! {
     let mut answer = BufReader::new(child.stdout.take().expect("stdout is a pipe"));
     let mut line = Vec::new();
     while matches!(answer.read_until(b'\n', &mut line), Ok(n) if n > 0) {
-        outln!("{}", printable(String::from_utf8_lossy(&line).trim_end()));
+        let text = String::from_utf8_lossy(&line);
+        if bootstrap::Host::parse(&text).is_some() {
+            let _ = child.wait();
+            errln!("{argv0}: {}", no_server(remote.userhost));
+            exit(DIE)
+        }
+        outln!("{}", printable(text.trim_end()));
         line.clear();
     }
     let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(DIE);
@@ -144,7 +150,8 @@ pub fn word(s: &str) -> String {
 /// repeat them in the command that comes back to the session.
 pub fn options_text(opts: &[Opt]) -> String {
     let mut text = String::new();
-    for opt in opts.iter().filter(|o| o.name != "attach") {
+    let once = ["attach", "install-server"];
+    for opt in opts.iter().filter(|o| !once.contains(&o.name)) {
         let (dashes, equals) = if opt.name.len() == 1 {
             ("-", " ")
         } else {
@@ -157,6 +164,11 @@ pub fn options_text(opts: &[Opt]) -> String {
         }
     }
     text
+}
+
+/// Shown when no server was found on the host (PLAN.md 13.4).
+pub fn no_server(userhost: &str) -> String {
+    format!("There is no mosh-server on {userhost}, so no session to go back to. If a session was started with --server, give the same --server here.")
 }
 
 /// Shown when the server printed its usage instead of doing what was asked.
