@@ -664,6 +664,11 @@ impl Connection {
         rto.clamp(Connection::MIN_RTO, Connection::MAX_RTO)
     }
 
+    /// mosh-rs: whether this is the server's end.
+    pub fn is_server(&self) -> bool {
+        self.server
+    }
+
     /// mosh-rs: whether a round trip has been measured yet.
     pub fn has_rtt(&self) -> bool {
         self.rtt_hit

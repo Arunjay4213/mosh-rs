@@ -57,6 +57,15 @@ pub const SHUTDOWN_RETRIES: i32 = 16; /* number of shutdown packets to send befo
 /// Ms to keep resending at frame rate after last hearing from the peer.
 pub const ACTIVE_RETRY_TIMEOUT: u64 = 10000; /* attempt to resend at frame rate */
 
+/// mosh-rs (PLAN.md 13.5): the peer sends something at least every
+/// `ACK_INTERVAL`; this much later (plus the retransmission timeout) contact is lost.
+const LATE: u64 = 500;
+/// mosh-rs: a client that has lost contact asks again after this many ms at
+/// first, and less often the longer the silence: once a second after a
+/// minute, and every `ACK_INTERVAL` as upstream after three minutes.
+const PROBE_INTERVAL_MIN: u64 = 500;
+const PROBE_BACKOFF: u64 = 60;
+
 /// mosh-rs: ms to collect the answer to a key press before it is sent. Most
 /// programs answer a key with one write.
 const ANSWER_DELAY: u64 = 1;
@@ -119,6 +128,7 @@ pub struct TransportSender<MyState: State> {
 
     /* mosh-rs (PLAN.md 13.5) */
     last_diff_sent: u64, /* time of the last instruction that was not an empty ack */
+    started: u64,
     waiting: Waiting,
     ahead_until: u64, /* when the frames sent ahead of the pace are made up for */
 }
@@ -144,6 +154,7 @@ impl<MyState: State> TransportSender<MyState> {
             prng: Prng::new(),
             mindelay_clock: u64::MAX,
             last_diff_sent: 0,
+            started: timestamp(),
             waiting: Waiting::Nobody,
             ahead_until: 0,
         }
@@ -174,6 +185,12 @@ impl<MyState: State> TransportSender<MyState> {
 
         if self.pending_data_ack && (self.next_ack_time > now + ACK_DELAY) {
             self.next_ack_time = now + ACK_DELAY;
+        }
+
+        if !connection.is_server() {
+            self.next_ack_time = self
+                .next_ack_time
+                .min(self.next_probe_time(connection, now));
         }
 
         let back = self.sent_states.last().expect("sent_states not empty");
@@ -222,6 +239,25 @@ impl<MyState: State> TransportSender<MyState> {
         if self.shutdown_in_progress || (self.ack_num == u64::MAX) {
             self.next_ack_time = back.timestamp + self.send_interval(connection) as u64;
         }
+    }
+
+    /// mosh-rs: when a client asks whether the server is there. While the
+    /// server is heard from, this is later than the next empty ack.
+    fn next_probe_time(&self, connection: &Connection, now: u64) -> u64 {
+        let (heard, allowed) = if self.last_heard == 0 {
+            /* the server has not answered at all yet */
+            (self.started, connection.timeout())
+        } else {
+            (self.last_heard, ACK_INTERVAL + LATE + connection.timeout())
+        };
+        let silence = now.saturating_sub(heard);
+        let interval = (silence / PROBE_BACKOFF).clamp(PROBE_INTERVAL_MIN, ACK_INTERVAL);
+        let last_sent = self
+            .sent_states
+            .last()
+            .expect("sent_states not empty")
+            .timestamp;
+        (heard + allowed).max(last_sent + interval)
     }
 
     /// How many ms to wait until next event
@@ -560,6 +596,11 @@ impl<MyState: State> TransportSender<MyState> {
         }
     }
 
+    /// mosh-rs: the next `tick` sends the current state, or an empty ack.
+    pub fn send_now(&mut self) {
+        self.next_ack_time = timestamp();
+    }
+
     /// Accelerate reply ack
     pub fn set_data_ack(&mut self) {
         self.pending_data_ack = true;
@@ -567,6 +608,11 @@ impl<MyState: State> TransportSender<MyState> {
 
     /// Received something
     pub fn remote_heard(&mut self, ts: u64) {
+        /* mosh-rs: contact is back; let the peer know without waiting for
+        the next empty ack */
+        if self.last_heard != 0 && ts > self.last_heard + ACK_INTERVAL + LATE {
+            self.send_now();
+        }
         self.last_heard = ts;
     }
 
