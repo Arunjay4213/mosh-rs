@@ -40,8 +40,8 @@
 //! backlog of lines not yet delivered, shared by every copy of this state.
 //! The state itself only carries `scrolled_total`, the number of lines
 //! published so far. The server loop publishes (`publish_scrollback`) at
-//! most a window (`ScrolledRing::WINDOW` or more) of bytes of lines beyond what the client has
-//! acknowledged, so every diff stays a few fragments long and history
+//! most a window of lines (`ScrolledRing::WINDOW` bytes, or more on a link
+//! that carries it) beyond what the client has acknowledged, so every diff stays a few fragments long and history
 //! trickles behind the screen; the screen itself is never held back.
 //! `diff_from` sends the published lines numbered
 //! `(existing.scrolled_total, self.scrolled_total]` as `ScrolledLines`
@@ -140,7 +140,8 @@ const MAX_FIRST_INDEX: u64 = 1 << 63;
 
 impl ScrolledRing {
     /// Bytes of rendered lines published beyond the client's acknowledged
-    /// count, unless `Complete::set_scrollback_window` allows more: the payload of four fragments at upstream's IPv4 MTU
+    /// count, unless `Complete::set_scrollback_window` allows more: the
+    /// payload of four fragments at upstream's IPv4 MTU
     /// (1280 - 28 IP/UDP - 12 nonce and timestamps - 16 OCB tag - 10
     /// fragment header = 1214 bytes each). Lines compress well (`seq` about
     /// 4:1), so a typical diff carries them in one or two fragments; even
