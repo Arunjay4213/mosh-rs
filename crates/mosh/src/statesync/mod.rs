@@ -33,8 +33,10 @@
 //! Port of upstream `src/statesync`.
 
 pub mod completeterminal;
+pub mod notifications;
 pub mod user;
 
 pub use completeterminal::Complete;
 pub use completeterminal::{ReceivedScrollback, ScrolledRing};
+pub use notifications::{ReceivedNotifications, Unacknowledged, UnacknowledgedKind};
 pub use user::{ClientCapabilities, UserAction, UserEvent, UserEventType, UserStream};

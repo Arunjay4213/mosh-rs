@@ -45,6 +45,38 @@ SCROLLBACK_VARIANTS=loss30 tests/scrollback.sh
 SCROLLBACK_VARIANTS=clean,vim,clear,altscreen,resize,shrink,grow,oldserver,dropped,startloss tests/scrollback.sh
 ```
 
+### `tests/tests/attach.rs`
+
+```sh
+cargo test --release -p mosh-tests --test attach
+```
+
+Sessions moved between stock and mosh-rs clients (PLAN.md 13.1), over `ssh localhost`, on UDP ports 62000-62099; about 20 s.
+Also every way to leave a session (window closed, detach key, signals, no network) with stock and mosh-rs servers.
+Every test has its own socket directory, so they run in parallel and next to real sessions.
+
+### `tests/install-server.sh`
+
+First connects to hosts without a `mosh-server` (PLAN.md 13.4), and listing, attaching to and ending sessions there, in Docker containers.
+What it needs is at the top of the file; CI does not run it.
+
+### `tests/tests/relay.rs`
+
+```sh
+cargo test --release -p mosh-tests --test relay
+```
+
+Sessions on a network that blocks UDP (PLAN.md 13.2), over `ssh 127.0.0.1`, with `udp-impair` as the network, on UDP ports 62110-62119.
+Also leaving such a session and coming back to it.
+
+### `tests/tests/terminal_extensions_e2e.rs`
+
+```sh
+cargo test --release -p mosh-tests --test terminal_extensions_e2e
+```
+
+Notifications, keyboard modes, text styles and colour queries (PLAN.md 13.3), with stock and mosh-rs peers.
+
 ### `tests/tests/scrollback_server.rs` (13 tests)
 
 ```sh

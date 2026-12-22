@@ -40,7 +40,7 @@
 //! field is encoded exactly like a regular field with the same number,
 //! so the extensions are ordinary optional fields here.
 //!
-//! mosh-rs scrollback (PLAN.md section 6, 9.4) adds two extensions that
+//! mosh-rs scrollback (PLAN.md section 6, 9.4) adds extensions that
 //! upstream does not know: `ClientBuffers::Instruction` field 4
 //! (`ClientCapabilities`) and `HostBuffers::Instruction` field 9
 //! (`ScrolledLines`) and 10 (`ScreenMode`). Upstream parses them as
@@ -97,7 +97,16 @@ pub mod client_buffers {
         /// mosh-rs extension `capabilities = 4` (PLAN.md 6.1)
         #[prost(message, optional, tag = "4")]
         pub capabilities: Option<ClientCapabilities>,
+        /// mosh-rs extension `detach = 5` (PLAN.md 13.1)
+        #[prost(message, optional, tag = "5")]
+        pub detach: Option<Detach>,
     }
+
+    /// mosh-rs `ClientBuffers::Detach` (PLAN.md 13.1): the client's last
+    /// event. It leaves and the session goes on; sent only to a server that
+    /// announced a session number.
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct Detach {}
 
     /// mosh-rs `ClientBuffers::ClientCapabilities` (PLAN.md 6.1).
     #[derive(Clone, PartialEq, ::prost::Message)]
@@ -105,6 +114,32 @@ pub mod client_buffers {
         /// The client wants the lines that scroll off the server's screen.
         #[prost(bool, optional, tag = "1")]
         pub scrollback: Option<bool>,
+        /// The client shows notifications (PLAN.md 13.3).
+        #[prost(bool, optional, tag = "2")]
+        pub notifications: Option<bool>,
+        /// The client sets its terminal's keyboard mode. The value is the set
+        /// of kitty keyboard flags the terminal has (PLAN.md 13.3).
+        #[prost(uint32, optional, tag = "3")]
+        pub keyboard: Option<u32>,
+        /// The client knows dim, strikethrough and underline styles
+        /// (PLAN.md 13.3). 4 is another extension's.
+        #[prost(bool, optional, tag = "5")]
+        pub text_styles: Option<bool>,
+        /// The terminal's default colours (PLAN.md 13.3).
+        #[prost(message, optional, tag = "6")]
+        pub colors: Option<HostColors>,
+    }
+
+    /// mosh-rs `ClientBuffers::HostColors` (PLAN.md 13.3): each colour is
+    /// `red << 32 | green << 16 | blue`, 16 bits each; absent when unknown.
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct HostColors {
+        /// The answer to OSC 10.
+        #[prost(uint64, optional, tag = "1")]
+        pub fg: Option<u64>,
+        /// The answer to OSC 11.
+        #[prost(uint64, optional, tag = "2")]
+        pub bg: Option<u64>,
     }
 
     /// `ClientBuffers::Keystroke`.
@@ -158,6 +193,15 @@ pub mod host_buffers {
         /// mosh-rs extension `selectionrepeats = 11` (PLAN.md 9.22)
         #[prost(message, optional, tag = "11")]
         pub selectionrepeats: Option<SelectionRepeats>,
+        /// mosh-rs extension `keyboardmode = 12` (PLAN.md 13.3)
+        #[prost(message, optional, tag = "12")]
+        pub keyboardmode: Option<KeyboardMode>,
+        /// mosh-rs extension `sessioninfo = 13` (PLAN.md 13.1)
+        #[prost(message, optional, tag = "13")]
+        pub sessioninfo: Option<SessionInfo>,
+        /// mosh-rs extension `notifications = 14` (PLAN.md 13.3)
+        #[prost(message, optional, tag = "14")]
+        pub notifications: Option<Notifications>,
     }
 
     /// mosh-rs `HostBuffers::SelectionRepeats` (PLAN.md 9.22): how many times
@@ -167,6 +211,58 @@ pub mod host_buffers {
         /// One count per selection, in the order `c`, `p`, `q`, `s`.
         #[prost(uint32, repeated, tag = "1")]
         pub count: Vec<u32>,
+    }
+
+    /// mosh-rs `HostBuffers::SessionInfo` (PLAN.md 13.1): sent in the first
+    /// state for a client, and in the last one if its session was attached to
+    /// from elsewhere.
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct SessionInfo {
+        /// The session goes on with another client.
+        #[prost(bool, optional, tag = "1")]
+        pub opened_elsewhere: Option<bool>,
+        /// The session's number for `mosh --attach`; absent if it cannot be
+        /// attached to.
+        #[prost(uint32, optional, tag = "2")]
+        pub id: Option<u32>,
+    }
+
+    /// mosh-rs `HostBuffers::KeyboardMode` (PLAN.md 13.3): how the client's
+    /// terminal should encode keys; sent when it changes.
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct KeyboardMode {
+        /// Kitty keyboard protocol flags.
+        #[prost(uint32, optional, tag = "1")]
+        pub kitty_flags: Option<u32>,
+        /// xterm's modifyOtherKeys, 0-2.
+        #[prost(uint32, optional, tag = "2")]
+        pub modify_other_keys: Option<u32>,
+    }
+
+    /// mosh-rs `HostBuffers::Notifications` (PLAN.md 13.3): desktop
+    /// notifications, numbered from 1 in the order programs raised them.
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct Notifications {
+        /// Number of the last one the diff covers, and of the last `item`.
+        #[prost(uint64, optional, tag = "1")]
+        pub last: Option<u64>,
+        /// The ones still kept, oldest first, without gaps.
+        #[prost(message, repeated, tag = "2")]
+        pub item: Vec<Notification>,
+        /// Number of the last one that a client before this one acknowledged.
+        #[prost(uint64, optional, tag = "3")]
+        pub delivered: Option<u64>,
+    }
+
+    /// One of `Notifications`. The text is a program's: clean it before use.
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct Notification {
+        /// The title, or empty.
+        #[prost(string, tag = "1")]
+        pub title: String,
+        /// The body, or empty.
+        #[prost(string, tag = "2")]
+        pub body: String,
     }
 
     /// mosh-rs `HostBuffers::ScreenMode` (PLAN.md 6.6): which screen the

@@ -37,7 +37,9 @@
 use mosh_platform::errln;
 use std::net::SocketAddr;
 
-use super::network::{timestamp, Connection, NetworkError, SocketHandle, MOSH_PROTOCOL_VERSION};
+use super::network::{
+    timestamp, Connection, Datagram, NetworkError, SocketHandle, MOSH_PROTOCOL_VERSION,
+};
 use super::transportfragment::{Fragment, FragmentAssembly};
 use super::transportsender::TransportSender;
 use super::transportstate::{State, TimestampedState};
@@ -69,6 +71,37 @@ impl<MyState: State, RemoteState: State> Transport<MyState, RemoteState> {
         desired_port: Option<&str>,
     ) -> Result<Transport<MyState, RemoteState>, Error> {
         let connection = Connection::new_server(desired_ip, desired_port)?;
+        Ok(Transport::with_connection(
+            connection,
+            initial_state,
+            initial_remote,
+        ))
+    }
+
+    /// mosh-rs: a server on the address `ip` (`None`: any), and on no other
+    /// if that fails.
+    pub fn new_server_at(
+        initial_state: &MyState,
+        initial_remote: &RemoteState,
+        ip: Option<&str>,
+        port: Option<&str>,
+    ) -> Result<Transport<MyState, RemoteState>, Error> {
+        let connection = Connection::new_server_at(ip, port)?;
+        Ok(Transport::with_connection(
+            connection,
+            initial_state,
+            initial_remote,
+        ))
+    }
+
+    /// mosh-rs (PLAN.md 13.1): another server end, with its own key, on the
+    /// port of `other`.
+    pub fn new_server_on_port_of(
+        other: &Transport<MyState, RemoteState>,
+        initial_state: &MyState,
+        initial_remote: &RemoteState,
+    ) -> Result<Transport<MyState, RemoteState>, Error> {
+        let connection = Connection::new_server_on_port_of(&other.connection)?;
         Ok(Transport::with_connection(
             connection,
             initial_state,
@@ -126,7 +159,25 @@ impl<MyState: State, RemoteState: State> Transport<MyState, RemoteState> {
     /// Blocks waiting for a packet.
     pub fn recv(&mut self) -> Result<(), Error> {
         let s = self.connection.recv()?;
-        let frag = Fragment::from_bytes(&s)?;
+        self.receive(&s)
+    }
+
+    /// mosh-rs (PLAN.md 13.1): one datagram of a port that this end shares
+    /// with others, for whichever of them can decrypt it.
+    pub fn read_datagram(&mut self) -> Result<Datagram, Error> {
+        self.connection.read_datagram()
+    }
+
+    /// mosh-rs (PLAN.md 13.1): `recv` for a datagram from `read_datagram`. An
+    /// error if it is not for this end.
+    pub fn recv_datagram(&mut self, datagram: &Datagram) -> Result<(), Error> {
+        let s = self.connection.open_datagram(datagram)?;
+        self.receive(&s)
+    }
+
+    /// `recv` after the datagram was decrypted.
+    fn receive(&mut self, s: &[u8]) -> Result<(), Error> {
+        let frag = Fragment::from_bytes(s)?;
 
         if self.fragments.add_fragment(&frag)? {
             /* complete packet */
@@ -144,6 +195,12 @@ impl<MyState: State, RemoteState: State> Transport<MyState, RemoteState> {
 
             /* first, make sure we don't already have the new state */
             if self.received_states.iter().any(|i| inst.new_num() == i.num) {
+                /* mosh-rs (PLAN.md 13.5): the server sends it again because
+                our ack was lost. Upstream's client says nothing until its
+                next empty ack, up to 3 s later. */
+                if !self.connection.is_server() && !inst.diff().is_empty() {
+                    self.sender.send_now();
+                }
                 return Ok(());
             }
 
@@ -312,6 +369,17 @@ impl<MyState: State, RemoteState: State> Transport<MyState, RemoteState> {
         self.sender.shutdown_ack_timed_out()
     }
 
+    /// mosh-rs relay (PLAN.md 13.2): the network connection, whose relay and
+    /// route the client's path state sets.
+    pub fn get_connection(&mut self) -> &mut Connection {
+        &mut self.connection
+    }
+
+    /// mosh-rs relay: whether the peer has yet to acknowledge the current state.
+    pub fn has_unacked_data(&self) -> bool {
+        self.sender.has_unacked_data()
+    }
+
     /// Whether a peer address is known.
     pub fn has_remote_addr(&self) -> bool {
         self.connection.get_has_remote_addr()
@@ -325,6 +393,16 @@ impl<MyState: State, RemoteState: State> Transport<MyState, RemoteState> {
     /// Local UDP port.
     pub fn port(&self) -> Result<String, NetworkError> {
         self.connection.port()
+    }
+
+    /// Local address and port; equal for two servers that share a socket.
+    pub fn local_addr(&self) -> Result<SocketAddr, NetworkError> {
+        self.connection.local_addr()
+    }
+
+    /// mosh-rs: see `Connection::listens_on`.
+    pub fn listens_on(&self, ip: Option<&str>, ports: &str) -> bool {
+        self.connection.listens_on(ip, ports)
     }
 
     /// The printable session key.
@@ -368,6 +446,26 @@ impl<MyState: State, RemoteState: State> Transport<MyState, RemoteState> {
         self.verbose = s_verbose;
     }
 
+    /// mosh-rs: smoothed round-trip time in ms.
+    pub fn get_srtt(&self) -> f64 {
+        self.connection.get_srtt()
+    }
+
+    /// mosh-rs: retransmission timeout in ms.
+    pub fn timeout(&self) -> u64 {
+        self.connection.timeout()
+    }
+
+    /// mosh-rs: the next `tick` sends the current state, or an empty ack.
+    pub fn send_now(&mut self) {
+        self.sender.send_now();
+    }
+
+    /// mosh-rs: the user waits for the answer to a key (see `TransportSender::key_pressed`).
+    pub fn key_pressed(&mut self) {
+        self.sender.key_pressed();
+    }
+
     /// Minimum ms to collect changes before sending.
     pub fn set_send_delay(&mut self, new_delay: u32) {
         self.sender.set_send_delay(new_delay);
@@ -391,6 +489,12 @@ impl<MyState: State, RemoteState: State> Transport<MyState, RemoteState> {
     /// Number of the newest sent state.
     pub fn get_sent_state_last(&self) -> u64 {
         self.sender.get_sent_state_last()
+    }
+
+    /// mosh-rs (not upstream, read-only): whether the peer has acknowledged
+    /// the current state.
+    pub fn current_state_acknowledged(&self) -> bool {
+        self.sender.current_state_acknowledged()
     }
 
     /// Current interval between frames in ms.

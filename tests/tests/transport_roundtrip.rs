@@ -92,14 +92,9 @@ fn instruction_wire_format() {
                 hostbytes: Some(host_buffers::HostBytes {
                     hoststring: Some(b"hi".to_vec()),
                 }),
-                resize: None,
-                echoack: None,
-                scrolledlines: None,
-                screenmode: None,
-                selectionrepeats: None,
+                ..Default::default()
             },
             host_buffers::Instruction {
-                hostbytes: None,
                 resize: Some(host_buffers::ResizeMessage {
                     width: Some(80),
                     height: Some(24),
@@ -107,9 +102,7 @@ fn instruction_wire_format() {
                 echoack: Some(host_buffers::EchoAck {
                     echo_ack_num: Some(5),
                 }),
-                scrolledlines: None,
-                screenmode: None,
-                selectionrepeats: None,
+                ..Default::default()
             },
         ],
     };
@@ -123,10 +116,10 @@ fn instruction_wire_format() {
         host
     );
 
-    /* the same with an unknown field 12 inside an Instruction (fields 9 to 11
-    are mosh-rs's ScrolledLines, ScreenMode and SelectionRepeats) and an unknown field 9
+    /* the same with an unknown field 15 inside an Instruction (fields 9 to 14
+    are mosh-rs's or reserved for it) and an unknown field 9
     inside HostMessage */
-    let with_unknown = unhex("0a0a 1204 22026869 6202 0102 0a0a 1a04 28503018 3a02 4005 4a01 ff");
+    let with_unknown = unhex("0a0a 1204 22026869 7a02 0102 0a0a 1a04 28503018 3a02 4005 4a01 ff");
     assert_eq!(
         host_buffers::HostMessage::decode(with_unknown.as_slice()).unwrap(),
         host
@@ -139,16 +132,14 @@ fn instruction_wire_format() {
                 keystroke: Some(client_buffers::Keystroke {
                     keys: Some(b"ls\r".to_vec()),
                 }),
-                resize: None,
-                capabilities: None,
+                ..Default::default()
             },
             client_buffers::Instruction {
-                keystroke: None,
                 resize: Some(client_buffers::ResizeMessage {
                     width: Some(132),
                     height: Some(-1),
                 }),
-                capabilities: None,
+                ..Default::default()
             },
         ],
     };

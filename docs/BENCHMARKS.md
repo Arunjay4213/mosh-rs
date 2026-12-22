@@ -4,6 +4,9 @@ This page compares mosh-rs with the C++ mosh 1.4.0 (the Ubuntu 24.04 package) ov
 Every number comes from one recorded run whose command, machine, commit and raw output are in [docs/benchmarks/](benchmarks/).
 The loopback targets of PLAN.md section 5 (idle CPU, memory, binary size, startup, keystroke at 300 ms RTT through the userspace proxy, `seq` on loopback) are in the README's [Performance](../README.md#performance) section and are not repeated here.
 
+The run measured mosh-rs v0.1.4, and where the text says so, the build after its compressor was replaced.
+Version 0.2.0 changes when packets are sent ([PLAN.md](../PLAN.md) section 13.5) and is measured in [COMPARISON.md](COMPARISON.md).
+
 ## Summary
 
 - Typing feels the same.

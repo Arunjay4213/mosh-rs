@@ -1,12 +1,12 @@
 # mosh-rs architecture
 
 This document is for contributors.
-It explains what a mosh session is made of, how mosh-rs splits that into crates, and how the two new features (scrollback and the Windows client) fit in without breaking wire compatibility with mosh 1.4.0.
+It explains what a mosh session is made of, how mosh-rs splits that into crates, and how scrollback and the Windows client fit in without breaking wire compatibility with mosh 1.4.0.
 The code is ported from mosh master (decd9b7, March 2026).
 The authoritative plan is [PLAN.md](../PLAN.md); section numbers below refer to it.
 
-mosh-rs is a young project (v0.1, first released as v0.1.0).
-Everything described here is built and checked by the test suite, and the results are recorded in [STATUS.md](../STATUS.md).
+Version 0.2.0 added attaching to a running session, running over ssh, notifications and more keys and text styles, installing the server, and new send timing.
+Their design is in PLAN.md sections 13.1 to 13.5; this page only names them where they change what it says.
 
 ## The big picture
 
@@ -43,6 +43,7 @@ The terminal emulator (about 4,700 lines) and the prediction overlay (about 1,24
 
 Every UDP packet is encrypted and authenticated with AES-128 in OCB3 mode (RFC 7253), with a 16-byte tag.
 The server generates the 128-bit key, prints it once over ssh as 22 base64 characters, and never sends it again.
+Each client that attaches later gets a new key (PLAN.md 13.1).
 The nonce is 12 bytes: 4 zero bytes, then a big-endian u64 whose top bit is the direction (1 means "to the client") and whose low 63 bits are the packet sequence number.
 On the wire, a packet is the low 8 bytes of the nonce followed by the OCB ciphertext.
 Inside the plaintext are a 16-bit timestamp, a 16-bit timestamp echo used to measure round-trip time, and then the payload.
@@ -56,6 +57,7 @@ Diffs are zlib-compressed and split into fragments (id, fragment number, final f
 The sender picks its send interval from the measured round-trip time and resends when the other side has not acknowledged.
 Because it always sends the diff from the newest state the receiver has acknowledged, a lost packet is replaced by fresher data instead of being retransmitted.
 The server adopts a new client address whenever a valid packet arrives from one; that single rule is what makes roaming work.
+It also makes running over ssh possible: `mosh-server relay` on the host is one more client address (PLAN.md 13.2).
 
 ### 3. State objects (upstream `src/statesync`)
 
@@ -97,7 +99,7 @@ Notes for each crate:
 - **platform** is the only crate with `#[cfg(unix)]` and `#[cfg(windows)]` code (apart from the `#[cfg(unix)]` that builds the server only on Unix), and the only shipped crate with `unsafe` (the others carry `#![forbid(unsafe_code)]`).
   It provides raw mode on and off, size query, resize detection and byte reads and writes for the local terminal; forkpty, window size, and child wait for the pseudoterminal (Unix only); spawning `ssh` and reading its output (both platforms); UDP sockets and name resolution; the select loop with signals; and `outp!`/`errln!` style printing that ignores a failed write, as C stdio does.
 - **mosh** produces three executables with upstream's names and flags: `mosh`, `mosh-client`, and `mosh-server`.
-  Upstream's test harness and existing user scripts work with them unchanged.
+  Upstream's test harness works with them unchanged, and so do user scripts, apart from the differences in PLAN.md section 9.
 
 Not shipped:
 
@@ -108,7 +110,8 @@ Not shipped:
 Design constraints that apply everywhere:
 
 - No async runtime.
-  Both programs run one poll loop with a computed timeout, exactly like upstream's select loop.
+  The client and the server each run one poll loop with a computed timeout, like upstream's select loop.
+  Only the ssh relay copies data in threads (`client/relay.rs`, `server/relay.rs`), and on Windows a thread reads the console.
 - No trait unless there are at least two real implementations.
 - The protocol version stays 2.
   New features are additive protobuf fields that old peers ignore.
@@ -138,8 +141,10 @@ PLAN.md section 6 has every detail; this is the summary of what is implemented.
    In scrollback mode the server keeps a real alternate screen, as tmux does: the main screen's rows are put aside while vim or less runs and come back when it exits, so they scroll into history later, once.
    Rows are rendered to ANSI strings with the same row renderer `new_frame` uses (`Display::render_scrolled_row`) and kept in a backlog shared by `Rc`, so copying `Complete` for the sender's state history stays cheap; `Complete` itself carries only `scrolled_total: u64`.
 3. **Windowed history, never blocking the program.**
-   The backlog holds only lines the client has not acknowledged, capped in bytes (`mosh-server --scrollback MIB`, default 32 MiB, `K` suffix for KiB, 0 turns capture off).
-   The server publishes at most 4,856 bytes of history (four fragments) beyond what the client has acknowledged, so history follows the screen a few round trips behind and survives loss (the history of `seq 1 50000` takes about 9 s on loopback; the screen itself is not delayed).
+   The backlog holds the lines the client has not acknowledged, capped in bytes (`mosh-server --scrollback MIB`, default 32 MiB, `K` suffix for KiB, 0 turns capture off).
+   The newest 1 MiB of acknowledged lines is kept aside for a client that attaches later (PLAN.md 13.1).
+   The server publishes only a window of history beyond what the client has acknowledged, so history follows the screen a few round trips behind and survives loss, and the screen itself is not delayed.
+   The window is 4,856 bytes (four fragments) at first and while the user types, and grows up to eight times that when the link carries it (`server/history_window.rs`, PLAN.md 13.5); before 0.2.0 it was fixed.
    The remote program is never paused: on overflow the oldest unpublished lines become a dropped count.
    This was a decision, recorded in INTERVENTIONS.md ("history is windowed and never blocks the remote program"): pausing the program would make history exact in every case, but would freeze the screen under loss and stall a long build while the client's machine sleeps.
 4. **Wire.**
@@ -204,8 +209,10 @@ An earlier design that resolved the name separately (`ssh -G`) was dropped after
 The ProxyCommand words are quoted for the shell that runs them: POSIX single quotes on Unix, and Windows command-line rules on Windows (double quotes only around a word with a space, tab or quote; backslashes untouched), because Windows OpenSSH hands the ProxyCommand to `CreateProcessW` without a shell (`mosh_platform::process::proxy_command_quote`).
 The launcher prefers `mosh-client` (`mosh-client.exe` on Windows) next to its own executable, so an extracted release folder runs as is; otherwise it runs `mosh-client` from PATH, as mosh.pl does (PLAN.md 9.16).
 
-Options are mosh.pl's complete set, parsed the way its Getopt::Long configuration parses them, with the same messages and exit codes (`tests/tests/launcher.rs` compares 73 cases with `/usr/bin/mosh`).
-The differences are `--scrollback` (new, a flag that starts the client with `MOSH_SCROLLBACK=1`) and `--bind-server`, which takes `ssh` or `any` only (PLAN.md 9.3).
+Options are mosh.pl's complete set, parsed the way its Getopt::Long configuration parses them, with the same messages and exit codes (`tests/tests/launcher.rs` compares them with `/usr/bin/mosh`).
+`--bind-server` takes `ssh` or `any` only (PLAN.md 9.3).
+New are `--scrollback` (it starts the client with `MOSH_SCROLLBACK=1`), `--ls`, `--attach`, `--kill`, `--relay`, `--relay-server`, `--notify`, `--notify-command`, `--keyboard` and `--install-server` (PLAN.md section 13), and they make a few abbreviations ambiguous.
+Without `--server`, the remote command looks for `mosh-server` on the PATH and in three more folders (PLAN.md 13.4).
 `mosh --help` prints the full list.
 
 ## Deviations from upstream

@@ -40,7 +40,8 @@ use mosh_network::proto::client_buffers::{
 };
 use mosh_network::transport::dos_detected;
 use mosh_network::{CryptoError, State};
-use mosh_terminal::{Resize, UserByte};
+use mosh_terminal::keyboard::ALL_KITTY_FLAGS;
+use mosh_terminal::{HostColors, Resize, Rgb, UserByte};
 
 /// Which of the actions a `UserEvent` holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,6 +52,8 @@ pub enum UserEventType {
     ResizeType = 1,
     /// mosh-rs (PLAN.md 6.1): the client's capabilities.
     CapabilitiesType = 2,
+    /// mosh-rs (PLAN.md 13.1): the client leaves, the session goes on.
+    DetachType = 3,
 }
 
 /// mosh-rs (PLAN.md 6.1), not upstream: what a client supports beyond
@@ -60,6 +63,49 @@ pub enum UserEventType {
 pub struct ClientCapabilities {
     /// The client wants the lines that scroll off the server's screen.
     pub scrollback: bool,
+    /// The client shows notifications (PLAN.md 13.3).
+    pub notifications: bool,
+    /// The client sets its terminal's keyboard mode, and the terminal has
+    /// these kitty keyboard flags (0: none) (PLAN.md 13.3).
+    pub keyboard: Option<u8>,
+    /// The client knows dim, strikethrough and underline styles (PLAN.md 13.3).
+    pub text_styles: bool,
+    /// The terminal's default colours, where known (PLAN.md 13.3).
+    pub colors: HostColors,
+}
+
+impl ClientCapabilities {
+    /// The message, without the fields that say nothing.
+    fn to_message(self) -> client_buffers::ClientCapabilities {
+        let pack = |c: Rgb| c.iter().fold(0, |v, &part| (v << 16) | u64::from(part));
+        let colors = client_buffers::HostColors {
+            fg: self.colors.fg.map(pack),
+            bg: self.colors.bg.map(pack),
+        };
+        client_buffers::ClientCapabilities {
+            scrollback: self.scrollback.then_some(true),
+            notifications: self.notifications.then_some(true),
+            keyboard: self.keyboard.map(u32::from),
+            text_styles: self.text_styles.then_some(true),
+            colors: (self.colors != HostColors::default()).then_some(colors),
+        }
+    }
+
+    fn from_message(c: &client_buffers::ClientCapabilities) -> ClientCapabilities {
+        // Each part is the low 16 bits of its shifted value.
+        let unpack = |v: u64| [(v >> 32) as u16, (v >> 16) as u16, v as u16];
+        let colors = c.colors.clone().unwrap_or_default();
+        ClientCapabilities {
+            scrollback: c.scrollback.unwrap_or(false),
+            notifications: c.notifications.unwrap_or(false),
+            keyboard: c.keyboard.map(|k| (k & u32::from(ALL_KITTY_FLAGS)) as u8),
+            text_styles: c.text_styles.unwrap_or(false),
+            colors: HostColors {
+                fg: colors.fg.map(unpack),
+                bg: colors.bg.map(unpack),
+            },
+        }
+    }
 }
 
 /// One user event. As upstream, every action is stored and compared; the
@@ -108,6 +154,16 @@ impl UserEvent {
             capabilities: s_capabilities,
         }
     }
+
+    /// A detach event (mosh-rs).
+    pub fn from_detach() -> UserEvent {
+        UserEvent {
+            r#type: UserEventType::DetachType,
+            userbyte: UserByte::new(0),
+            resize: Resize::new(usize::MAX, usize::MAX),
+            capabilities: ClientCapabilities::default(),
+        }
+    }
 }
 
 /// Upstream's `const Parser::Action&` as returned by `get_action`: one of the
@@ -120,6 +176,8 @@ pub enum UserAction<'a> {
     Resize(&'a Resize),
     /// The client's capabilities (mosh-rs, PLAN.md 6.1).
     Capabilities(&'a ClientCapabilities),
+    /// The client leaves (mosh-rs, PLAN.md 13.1).
+    Detach,
 }
 
 /// Upstream `Network::UserStream`.
@@ -153,6 +211,11 @@ impl UserStream {
             .push_back(UserEvent::from_capabilities(s_capabilities));
     }
 
+    /// Appends the client's last event: it leaves (mosh-rs, PLAN.md 13.1).
+    pub fn push_back_detach(&mut self) {
+        self.actions.push_back(UserEvent::from_detach());
+    }
+
     /// Whether the stream has no events.
     pub fn empty(&self) -> bool {
         self.actions.is_empty()
@@ -175,6 +238,7 @@ impl UserStream {
             UserEventType::UserByteType => UserAction::UserByte(&e.userbyte),
             UserEventType::ResizeType => UserAction::Resize(&e.resize),
             UserEventType::CapabilitiesType => UserAction::Capabilities(&e.capabilities),
+            UserEventType::DetachType => UserAction::Detach,
         }
     }
 }
@@ -237,9 +301,13 @@ impl State for UserStream {
                 }
                 UserEventType::CapabilitiesType => {
                     output.instruction.push(Instruction {
-                        capabilities: Some(client_buffers::ClientCapabilities {
-                            scrollback: Some(e.capabilities.scrollback),
-                        }),
+                        capabilities: Some(e.capabilities.to_message()),
+                        ..Default::default()
+                    });
+                }
+                UserEventType::DetachType => {
+                    output.instruction.push(Instruction {
+                        detach: Some(client_buffers::Detach {}),
                         ..Default::default()
                     });
                 }
@@ -285,10 +353,11 @@ impl State for UserStream {
                 // mosh-rs (PLAN.md 6.1): added after upstream's arms, so an
                 // instruction carrying an upstream extension is read exactly
                 // as upstream reads it.
-                self.actions
-                    .push_back(UserEvent::from_capabilities(ClientCapabilities {
-                        scrollback: c.scrollback.unwrap_or(false),
-                    }));
+                self.actions.push_back(UserEvent::from_capabilities(
+                    ClientCapabilities::from_message(c),
+                ));
+            } else if inst.detach.is_some() {
+                self.actions.push_back(UserEvent::from_detach());
             }
             /* any other instruction type (unknown extension) is ignored */
         }

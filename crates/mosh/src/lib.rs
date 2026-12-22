@@ -44,7 +44,18 @@
 /// `mosh-server --version`.
 pub const BUILD_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Text from a program or another host, made safe to print on a terminal
+/// (mosh-rs, PLAN.md 13.1): without control characters and without the
+/// characters that reorder text.
+pub fn printable(s: &str) -> String {
+    let reorders = |c| matches!(c, '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    s.chars()
+        .filter(|&c| !c.is_control() && !reorders(c))
+        .collect()
+}
+
 pub mod client;
 pub mod launcher;
+pub mod relay;
 pub mod server;
 pub mod statesync;

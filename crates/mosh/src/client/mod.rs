@@ -35,6 +35,10 @@
 //! parsing, `MOSH_KEY`, exit codes); `stmclient` and `terminaloverlay` are
 //! the files of the same names.
 
+pub mod hostkeys;
+pub mod notify;
+pub mod path;
+pub mod relay;
 pub mod stmclient;
 pub mod terminaloverlay;
 
@@ -46,6 +50,7 @@ use mosh_network::Error;
 use mosh_platform::coredump::disable_dumping_core;
 use mosh_platform::locale::set_native_locale;
 
+use notify::Notifier;
 use stmclient::STMClient;
 
 use crate::BUILD_VERSION;
@@ -213,6 +218,11 @@ pub fn main() -> i32 {
     /* mosh-rs scrollback (PLAN.md 6.4): `mosh --scrollback` sets it */
     let scrollback = std::env::var_os("MOSH_SCROLLBACK").is_some_and(|v| v == "1");
 
+    /* mosh-rs relay (PLAN.md 13.2): the launcher sets both */
+    let relay_mode = std::env::var("MOSH_RELAY").ok();
+    let relay_ssh = std::env::var("MOSH_RELAY_SSH").ok();
+    std::env::remove_var("MOSH_RELAY_SSH");
+
     let key = env_key.to_string_lossy().into_owned();
 
     std::env::remove_var("MOSH_KEY");
@@ -222,6 +232,15 @@ pub fn main() -> i32 {
 
     install_panic_hook();
 
+    /* mosh-rs notifications (PLAN.md 13.3): `mosh --notify` sets it */
+    let notifier = match Notifier::new(ip) {
+        Ok(notifier) => notifier,
+        Err(e) => {
+            errln!("{e}");
+            return 1;
+        }
+    };
+
     let mut client = STMClient::new(
         ip,
         desired_port,
@@ -230,8 +249,14 @@ pub fn main() -> i32 {
         verbose,
         predict_overwrite.as_deref(),
         scrollback,
+        notifier,
     );
+    client.set_relay(relay_mode.as_deref(), relay_ssh.as_deref());
     client.init();
+    /* mosh-rs: the launcher passes on the host the user typed */
+    if let Ok(host) = std::env::var("MOSH_SERVER_NAME") {
+        client.set_server_name(&host);
+    }
 
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| client.main()));
     let success = match result {
@@ -254,7 +279,7 @@ pub fn main() -> i32 {
         Err(_) => false,
     };
 
-    outln!("[mosh is exiting.]");
+    outln!("{}", client.farewell());
     let _ = std::io::stdout().flush();
 
     i32::from(!success)

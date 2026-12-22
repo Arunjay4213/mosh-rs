@@ -6,6 +6,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
+### Added
+
+- Attach to a running session: `mosh --ls host` lists your sessions on a host, `mosh --attach host` goes on with the one you typed into last (`mosh --attach host 2` with number 2) from any computer, and `mosh --kill host 2` ends one. The screen, colors, title and modes come back as they were. It works after your computer crashed, ran out of battery or was lost, needs no tmux or screen, and the client that had the session before is told and ends. Needs a mosh-rs 0.2 server; a mosh 1.4.0 client can attach with `mosh --server='mosh-server attach 2' host` (PLAN.md 13.1).
+- `Ctrl-^ d` detaches: mosh ends here, the session goes on, and the command that comes back to it is printed. A new session with a login shell first says how many others are still running on the host without a client.
+- Networks that block UDP: when the server does not answer over UDP, the session goes on over ssh by itself, and returns to UDP when that works again. No port has to be opened. If UDP is blocked from the start, the first ssh connection is used, so there is no second password; a connection that is needed later, and on Windows every one, needs a key or an agent. The window title says `[mosh over ssh]` meanwhile. `--relay=never` turns it off, `--relay=always` uses ssh from the start, and `MOSH_RELAY` sets the default. Needs mosh-rs 0.2 on your computer and the `mosh-server` of mosh-rs 0.2 on the host to carry the packets; the session itself can run on an older or a mosh 1.4.0 server, if `--relay-server` names the mosh-rs 0.2 one (PLAN.md 13.2).
+- Notifications: a desktop notification that a program on the server sends (OSC 9, OSC 777 or OSC 99, for example "build done") now reaches your terminal; the newest eight that were sent while you were offline arrive when you are back. `--notify=MODE` picks how it is shown, `--notify=off` turns it off, and `--notify-command=PROGRAM` runs a local program for each notification and bell. `mosh --ls` shows what still waits for you, below its session. Needs mosh-rs 0.2 on both ends (PLAN.md 13.3).
+- Shift+Enter, Ctrl+Enter and other keys that plain terminals cannot tell apart now reach programs that ask for them (the kitty keyboard protocol and xterm's modifyOtherKeys), if your terminal has them. `--keyboard=off` turns this off. Needs mosh-rs 0.2 on both ends.
+- Dim and struck-through text, and double, curly, dotted, dashed and colored underlines. Programs that ask for the terminal's foreground and background color get an answer, so they can choose a light or dark theme. Needs mosh-rs 0.2 on both ends.
+- Connecting to a host that has no `mosh-server`: mosh offers to install its own version for your user (`~/.local/bin/mosh-server`, no root needed), checks the download and connects. It asks first; `--install-server` says yes in advance. Linux (x86_64, arm64, ARMv7, ARMv6) and macOS hosts (PLAN.md 13.4).
+
+### Changed
+
+- Closing the window, shutting the computer down or `kill` no longer ends the session when the server is mosh-rs of this version or later: the session goes on, and `mosh --attach` comes back to it. `Ctrl-^ .` still ends it. With a mosh 1.4.0 client or server nothing changes.
+- `mosh` finds `mosh-server` on the host in `~/.local/bin`, `/usr/local/bin` and `/opt/homebrew/bin` when it is not on ssh's PATH, so `--server` is not needed for these. `--server=mosh-server` sends the command that mosh 1.4.0 sends, for a key that is restricted to it in `authorized_keys`.
+- `mosh` keeps its first ssh connection open for up to 15 seconds after the session has started, in case the session needs it. `--relay=never` stops that.
+- `mosh-client` asks your terminal for its colors and keyboard modes when it starts, and waits at most a quarter of a second for the answer. `--keyboard=off` stops that.
+- `--l` (for `--local`), `--i` and `--in` (for `--init`) are no longer accepted as abbreviations, because new options begin with the same letters.
+- The answer to a key is sent at once instead of waiting for the next send interval.
+- The first screens after connecting do not wait for a measured round trip.
+- After it has lost contact, the client asks for the server more often: every 500 ms at first, and every 3 seconds, as before, after three minutes.
+- With `--scrollback`, the server sends more history at a time when the link can carry it, and less while you type.
+- The server no longer sends half-drawn screens while a program is still writing.
+- The message about lost contact names the server.
+
+### Fixed
+
+- Terminals with more than 256 colors get `TERM=xterm-256color` on the server instead of `xterm`.
+- `mosh` accepts only an IP address as the server's address from the host.
+- A signal that reaches `mosh-client` while it starts is no longer lost.
+
 ## [0.1.6] - 2026-12-21
 
 ### Added
@@ -109,7 +141,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Static musl Linux build (`scripts/build-release.sh`) and a release workflow for Linux x86_64 and arm64, macOS arm64 and Windows x86_64.
 - Test suite: reference oracles in `ref/`, differential fuzzing (`vt-fuzz`), the interop matrix, upstream's `make check` with mosh-rs binaries, the scrollback oracle, and `tools/bench`.
 
-[Unreleased]: https://github.com/Arunjay4213/mosh-rs/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/Arunjay4213/mosh-rs/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.2.0
+[0.1.6]: https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.6
 [0.1.5]: https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.5
 [0.1.4]: https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.4
 [0.1.3]: https://github.com/Arunjay4213/mosh-rs/releases/tag/v0.1.3

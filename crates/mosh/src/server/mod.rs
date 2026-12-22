@@ -49,6 +49,8 @@
 
 #![cfg(unix)]
 
+mod history_window;
+
 use mosh_platform::{errln, errp, outln, outp};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
@@ -72,13 +74,21 @@ use mosh_platform::select::{Select, SIGHUP, SIGINT, SIGPIPE, SIGTERM, SIGUSR1};
 use mosh_platform::server as sys;
 use mosh_platform::socket::{getnameinfo_numerichost, strerror};
 
+use self::history_window::HistoryWindow;
 use crate::statesync::{Complete, UserAction, UserStream};
+
+mod attach;
+mod session;
+
+use session::{Event, Session};
 
 type ServerConnection = Transport<Complete, UserStream>;
 
 /// Upstream `PACKAGE_STRING`, following the launcher's naming.
 const PACKAGE_STRING: &str = concat!("mosh-rs ", env!("CARGO_PKG_VERSION"));
 use crate::BUILD_VERSION;
+
+mod relay;
 
 const STDIN_FILENO: RawFd = 0;
 const STDOUT_FILENO: RawFd = 1;
@@ -135,7 +145,14 @@ fn print_version(file: &mut dyn Write) {
 fn print_usage(stream: &mut dyn Write, argv0: &str) {
     let _ = writeln!(
         stream,
-        "Usage: {argv0} new [-s] [-v] [-i LOCALADDR] [-p PORT[:PORT2]] [-c COLORS] [-l NAME=VALUE] [--scrollback MIB] [-- COMMAND...]"
+        "Usage: {argv0} new [-s] [-v] [-i LOCALADDR] [-p PORT[:PORT2]] [-c COLORS] [-l NAME=VALUE] [--scrollback MIB] [-- COMMAND...]\n       {argv0} relay -p PORT [-i ADDRESS]"
+    );
+    /* mosh-rs (PLAN.md 13.1) */
+    let _ = writeln!(stream, "       {argv0} ls [--width COLUMNS]");
+    let _ = writeln!(stream, "       {argv0} kill SESSION");
+    let _ = writeln!(
+        stream,
+        "       {argv0} attach [SESSION] [-s] [-i LOCALADDR] [-p PORT[:PORT2]]"
     );
 }
 
@@ -302,6 +319,22 @@ pub fn main() -> i32 {
             argc = i; /* rest of options before -- */
             break;
         }
+    }
+
+    /* mosh-rs (PLAN.md 13.1): commands for running sessions */
+    if argc >= 2 && argv[1] == "ls" {
+        return attach::ls(&argv[2..argc]);
+    }
+    if argc >= 2 && argv[1] == "attach" {
+        return attach::attach(&argv[1..argc], command_argv.is_some());
+    }
+    if argc >= 2 && argv[1] == "kill" {
+        return attach::kill(&argv[2..argc]);
+    }
+
+    /* mosh-rs relay (PLAN.md 13.2) */
+    if argc >= 2 && argv[1] == "relay" {
+        return relay::main(&argv0, &argv[2..argc]);
     }
 
     /* Parse new command-line syntax */
@@ -583,6 +616,7 @@ fn run_server(
     let mut terminal = Complete::new(window_size.ws_col as usize, window_size.ws_row as usize);
     /* mosh-rs scrollback: used only if the client's capabilities ask for it */
     terminal.set_scrollback_limit(scrollback);
+    terminal.collect_notifications(); /* mosh-rs (PLAN.md 13.3) */
 
     /* open network */
     let blank = UserStream::new();
@@ -590,6 +624,12 @@ fn run_server(
 
     network.set_verbose(verbose);
     Select::set_verbose(verbose);
+
+    /* mosh-rs (PLAN.md 13.1): before the fork, so that a warning is seen */
+    let mut session = Session::new(&command_argv[0].to_string_lossy());
+    /* after the network has copied the state: so the first frame, a diff from
+    that copy, announces the number */
+    terminal.set_session_id(session.id());
 
     /*
      * If mosh-server is run on a pty, then typeahead may echo and break mosh.pl's
@@ -688,7 +728,7 @@ fn run_server(
 
             std::env::set_var(
                 "TERM",
-                if colors == 256 {
+                if colors >= 256 {
                     color_term
                 } else {
                     default_term
@@ -715,7 +755,8 @@ fn run_server(
                 }
                 // Always print traditional /etc/motd.
                 print_motd("/etc/motd");
-                warn_unattached(&utmp_entry);
+                let listed = attach::warn_left_running(session.id());
+                warn_unattached(&utmp_entry, &listed);
             }
 
             /* Wait for parent to release us. */
@@ -757,6 +798,8 @@ fn run_server(
         pipe_write,
         &mut terminal,
         &mut network,
+        &mut session,
+        verbose,
         network_timeout,
         network_signaled_timeout,
     ) {
@@ -810,6 +853,9 @@ struct Serve<'a> {
     pipe_fd: Option<OwnedFd>,
     terminal: &'a mut Complete,
     network: &'a mut ServerConnection,
+    /* mosh-rs (PLAN.md 13.1) */
+    session: &'a mut Session,
+    verbose: u32,
     network_timeout_ms: u64,
     network_signaled_timeout_ms: u64,
     sel: Select,
@@ -821,6 +867,7 @@ struct Serve<'a> {
     /* mosh-rs scrollback: acknowledged scrolled-line count, and when it last grew */
     acked_scrolled: u64,
     backlog_progress: u64,
+    history_window: HistoryWindow,
     connected_utmp: bool,
     force_connection_change_evt: bool,
     saved_addr: Option<SocketAddr>,
@@ -832,11 +879,15 @@ enum Next {
     Break,
 }
 
+// Upstream's parameters plus the mosh-rs session and its verbosity.
+#[allow(clippy::too_many_arguments)]
 fn serve(
     host_fd: &OwnedFd,
     pipe_fd: OwnedFd,
     terminal: &mut Complete,
     network: &mut ServerConnection,
+    session: &mut Session,
+    verbose: u32,
     network_timeout: i64,
     network_signaled_timeout: i64,
 ) -> Result<(), Error> {
@@ -856,6 +907,8 @@ fn serve(
         pipe_fd: Some(pipe_fd),
         terminal,
         network,
+        session,
+        verbose,
         network_timeout_ms,
         network_signaled_timeout_ms,
         sel,
@@ -864,29 +917,32 @@ fn serve(
         host_eof: false,
         acked_scrolled: 0,
         backlog_progress: timestamp(),
+        history_window: HistoryWindow::new(timestamp()),
         connected_utmp: false,
         force_connection_change_evt: false,
         saved_addr: None,
     };
 
-    loop {
+    let result = loop {
         match s.serve_iteration() {
             Ok(Next::Continue) => {}
-            Ok(Next::Break) => break,
+            Ok(Next::Break) => break Ok(()),
             Err(Error::Network(e)) => {
                 errln!("{e}");
                 spin();
             }
             Err(Error::Crypto(e)) => {
                 if e.fatal {
-                    return Err(Error::Crypto(e));
+                    break Err(Error::Crypto(e));
                 } else {
                     errln!("Crypto exception: {e}");
                 }
             }
         }
-    }
-    Ok(())
+    };
+    s.session.end(s.terminal);
+    s.session.linger(s.terminal);
+    result
 }
 
 impl Serve<'_> {
@@ -896,6 +952,7 @@ impl Serve<'_> {
         let host_fd = self.host_fd;
         let network = &mut *self.network;
         let terminal = &mut *self.terminal;
+        let session = &mut *self.session;
         let sel = &mut self.sel;
 
         let mut timeout = i32::MAX;
@@ -923,6 +980,7 @@ impl Serve<'_> {
             }
             timeout = timeout.min(network_sleep as i32);
         }
+        timeout = timeout.min(session.wait_time());
 
         /* poll for events */
         sel.clear_fds();
@@ -933,6 +991,7 @@ impl Serve<'_> {
         if !network.shutdown_in_progress() && !self.host_eof {
             sel.add_fd(host_fd.as_raw_fd());
         }
+        session.add_fds(sel);
 
         let active_fds = sel.select(timeout);
         freeze_timestamp(); /* inside upstream's Select::select */
@@ -941,20 +1000,60 @@ impl Serve<'_> {
             return Ok(Next::Break);
         }
 
+        /* mosh-rs (PLAN.md 13.1): requests for this session, and the switch
+        to a new client once it has the screen */
+        if network.shutdown_in_progress() {
+            session.end(terminal);
+        }
+        let received = if sel.read(network_fd) {
+            session.receive(network)
+        } else {
+            Ok(false)
+        };
+        let event = session.handle_events(sel, terminal, Some(network), self.verbose);
+        let mut switched = false;
+        let mut told_to_end = false;
+        match event {
+            Event::None => {}
+            Event::End => told_to_end = true,
+            Event::NewClient(new_client) => {
+                session.replace(std::mem::replace(network, *new_client));
+                terminal.start_new_client();
+                self.last_remote_num = 0;
+                self.acked_scrolled = 0;
+                self.backlog_progress = timestamp();
+                self.history_window = HistoryWindow::new(timestamp());
+                switched = true;
+            }
+        }
+        let network_ready = received? || switched;
+
         now = timestamp();
         let time_since_remote_state = now.wrapping_sub(network.get_latest_remote_state().timestamp);
         let mut terminal_to_host: Vec<u8> = Vec::new();
 
-        if sel.read(network_fd) {
-            /* packet received from the network */
-            network.recv()?;
+        /* mosh-rs (PLAN.md 13.1): somebody may have removed the socket */
+        if session.socket_check_due() {
+            terminal.set_session_id(session.keep_listed());
+            if !network.shutdown_in_progress() {
+                network.set_current_state(terminal);
+            }
+        }
 
+        if network_ready {
+            /* packet received from the network */
             /* mosh-rs scrollback (PLAN.md 6.3): an ack frees delivered lines
             and opens the window for more */
-            let acked = network.get_sent_state_acked_state().get_scrolled_total();
+            let acked_state = network.get_sent_state_acked_state();
+            terminal.notifications_acknowledged(acked_state); /* PLAN.md 13.3 */
+            let acked = acked_state.get_scrolled_total();
             if acked != self.acked_scrolled {
                 self.acked_scrolled = acked;
                 self.backlog_progress = now;
+                let sent = network.get_sent_state_acked_timestamp();
+                self.history_window
+                    .acknowledged(now, sent, network.get_srtt());
+                terminal.set_scrollback_window(self.history_window.size());
             }
             if terminal.publish_scrollback(acked) && !network.shutdown_in_progress() {
                 network.set_current_state(terminal);
@@ -966,9 +1065,19 @@ impl Serve<'_> {
 
                 let mut us = UserStream::new();
                 us.apply_string(&network.get_remote_diff())?;
+                let mut typed = false;
                 /* apply userstream to terminal */
                 for i in 0..us.size() {
                     let action = us.get_action(i);
+                    match action {
+                        UserAction::UserByte(_) => typed = true,
+                        UserAction::Detach => {
+                            session.client_left();
+                            /* the client prints the number it hears now */
+                            terminal.set_session_id(session.keep_listed());
+                        }
+                        _ => {}
+                    }
                     if let UserAction::Resize(res) = action {
                         /* apply only the last consecutive Resize action */
                         if i < us.size() - 1 {
@@ -1005,6 +1114,12 @@ impl Serve<'_> {
                     /* register input frame number for future echo ack */
                     terminal.register_input_frame(self.last_remote_num, now);
                 }
+                if typed {
+                    /* not for the resizes that ask whether UDP works (13.2) */
+                    session.note_typed();
+                    network.key_pressed();
+                    self.history_window.key_pressed(now);
+                }
 
                 /* update client with new state of terminal */
                 if !network.shutdown_in_progress() {
@@ -1016,6 +1131,8 @@ impl Serve<'_> {
                 if self.force_connection_change_evt || self.saved_addr != network.get_remote_addr()
                 {
                     self.saved_addr = network.get_remote_addr();
+                    /* another network, with round trips of its own */
+                    self.history_window = HistoryWindow::new(now);
 
                     /* a remote state arrived, so the address is set; upstream's
                     getnameinfo would fail on an empty one, as this does */
@@ -1046,11 +1163,12 @@ impl Serve<'_> {
 
         if !network.shutdown_in_progress() && !self.host_eof && sel.read(host_fd.as_raw_fd()) {
             /* input from the host needs to be fed to the terminal */
-            const BUF_SIZE: usize = 16384;
+            const BUF_SIZE: usize = 65536;
             let mut buf = [0u8; BUF_SIZE];
 
-            /* fill buffer if possible */
-            let bytes_read = sys::read(host_fd, &mut buf);
+            /* fill buffer if possible (mosh-rs, PLAN.md 13.5: with all that
+            is waiting, or the next frame could be half drawn) */
+            let bytes_read = sys::read_waiting(host_fd, &mut buf);
 
             /* If the pty slave is closed, reading from the master can fail with
             EIO (see #264).  So we treat errors on read() like EOF. */
@@ -1063,6 +1181,7 @@ impl Serve<'_> {
                 }
                 Ok(0) | Err(_) => network.start_shutdown(),
                 Ok(n) => {
+                    session.note_output();
                     terminal_to_host.extend(terminal.act(&buf[..n]));
                     terminal.publish_scrollback(self.acked_scrolled);
 
@@ -1103,6 +1222,12 @@ impl Serve<'_> {
             } else {
                 return Ok(Next::Break);
             }
+        } else if told_to_end {
+            /* mosh-rs (PLAN.md 13.1): a client that is there is told */
+            if !session.client_attached() {
+                return Ok(Next::Break);
+            }
+            network.start_shutdown();
         }
 
         /* mosh-rs scrollback: after the program's output ended, shut down once
@@ -1126,13 +1251,20 @@ impl Serve<'_> {
             return Ok(Next::Break);
         }
 
+        /* mosh-rs (PLAN.md 13.1): nobody will acknowledge the shutdown */
+        if network.shutdown_in_progress() && session.client_gone() {
+            return Ok(Next::Break);
+        }
+
         /* quit if we received and acknowledged a shutdown request */
         if network.counterparty_shutdown_ack_sent() {
             return Ok(Next::Break);
         }
 
+        session.observe_client(self.child_released.then_some(time_since_remote_state));
+
         /* update utmp if has been more than 30 seconds since heard from client */
-        if self.connected_utmp && time_since_remote_state > 30000 {
+        if self.connected_utmp && (time_since_remote_state > 30000 || session.client_gone()) {
             sys::utempter_remove_record(host_fd.as_fd());
 
             let tmp = format!("mosh [{}]", std::process::id());
@@ -1146,13 +1278,23 @@ impl Serve<'_> {
             network.set_current_state(terminal);
         }
 
-        if network.get_remote_state_num() == 0 && time_since_remote_state >= TIMEOUT_IF_NO_CLIENT {
+        if session.waits_for_first_client()
+            && network.get_remote_state_num() == 0
+            && time_since_remote_state >= TIMEOUT_IF_NO_CLIENT
+        {
             errln!(
                 "No connection within {} seconds.",
                 TIMEOUT_IF_NO_CLIENT / 1000
             );
             return Ok(Next::Break);
         }
+
+        if terminal.get_scrolled_total() > self.acked_scrolled {
+            self.history_window.outstanding(now, network.timeout());
+        } else {
+            self.history_window.idle(now);
+        }
+        terminal.set_scrollback_window(self.history_window.size());
 
         network.tick()?;
         Ok(Next::Continue)
@@ -1211,7 +1353,8 @@ fn device_exists(ut_line: &str) -> bool {
     std::fs::symlink_metadata(device_name).is_ok()
 }
 
-fn warn_unattached(ignore_entry: &str) {
+/// `listed`: the records of sessions that `attach::warn_left_running` covers.
+fn warn_unattached(ignore_entry: &str, listed: &[String]) {
     /* get username */
     let pw = match sys::getpwuid() {
         Ok(pw) => pw,
@@ -1235,6 +1378,7 @@ fn warn_unattached(ignore_entry: &str) {
                 && text.starts_with("mosh ")
                 && text.ends_with(']')
                 && text != ignore_entry
+                && !listed.contains(&text)
                 && device_exists(&entry.line)
             {
                 unattached_mosh_servers.push(text);

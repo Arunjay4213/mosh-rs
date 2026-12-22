@@ -75,6 +75,7 @@ struct Proxy {
     target: SocketAddr,
     client: Option<SocketAddr>,
     loss: f64,
+    loss_down: f64,
     delay: Duration,
     jitter: Duration,
     reorder: f64,
@@ -89,7 +90,7 @@ struct Proxy {
 fn usage() -> ! {
     eprintln!(
         "usage: udp-impair --listen ADDR --target ADDR --control ADDR \
-         [--loss P] [--delay-ms MS] [--jitter-ms MS] [--reorder P] [--seed N]"
+         [--loss P] [--loss-down P] [--delay-ms MS] [--jitter-ms MS] [--reorder P] [--seed N]"
     );
     exit(2);
 }
@@ -136,7 +137,10 @@ impl Proxy {
 
     /// A packet has arrived from one side; decide its fate.
     fn admit(&mut self, dir: usize, data: Vec<u8>, now: Instant) {
-        if self.in_blackout(now) || self.rng.random::<f64>() < self.loss {
+        if self.in_blackout(now)
+            || self.rng.random::<f64>() < self.loss
+            || (dir == S2C && self.loss_down > 0.0 && self.rng.random::<f64>() < self.loss_down)
+        {
             self.counters[dir].dropped += 1;
             return;
         }
@@ -245,9 +249,14 @@ impl Proxy {
                 }
                 Err(_) => "error bad milliseconds".to_string(),
             },
-            ("loss", Some(p)) => match p.parse::<f64>() {
+            ("loss" | "loss-down", Some(p)) => match p.parse::<f64>() {
                 Ok(p) if (0.0..=1.0).contains(&p) => {
-                    self.loss = p;
+                    let loss = if cmd == "loss" {
+                        &mut self.loss
+                    } else {
+                        &mut self.loss_down
+                    };
+                    *loss = p;
                     "ok".to_string()
                 }
                 _ => "error bad probability".to_string(),
@@ -270,6 +279,7 @@ fn parse_args() -> Proxy {
     let mut target = None;
     let mut control = None;
     let mut loss = 0.0;
+    let mut loss_down = 0.0;
     let mut delay_ms = 0u64;
     let mut jitter_ms = 0u64;
     let mut reorder = 0.0;
@@ -304,6 +314,7 @@ fn parse_args() -> Proxy {
                 )
             }
             "--loss" => loss = value.parse().unwrap_or_else(|_| bad("probability")),
+            "--loss-down" => loss_down = value.parse().unwrap_or_else(|_| bad("probability")),
             "--delay-ms" => delay_ms = value.parse().unwrap_or_else(|_| bad("milliseconds")),
             "--jitter-ms" => jitter_ms = value.parse().unwrap_or_else(|_| bad("milliseconds")),
             "--reorder" => reorder = value.parse().unwrap_or_else(|_| bad("probability")),
@@ -325,6 +336,7 @@ fn parse_args() -> Proxy {
         target,
         client: None,
         loss,
+        loss_down,
         delay: Duration::from_millis(delay_ms),
         jitter: Duration::from_millis(jitter_ms),
         reorder,

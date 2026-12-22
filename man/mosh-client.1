@@ -90,6 +90,35 @@ the screen and writes them into the terminal's history (mosh-rs only).
 \fBmosh \-\-scrollback\fP sets it; see
 .BR mosh (1).
 
+.TP
+.B MOSH_ATTACH_COMMAND
+The command that comes back to the session, without the session's
+number.  The client prints it when it leaves a session running (mosh-rs
+only).  \fBmosh\fP sets it.
+
+.TP
+.B MOSH_SERVER_NAME
+The host to name in the message about lost contact (mosh-rs only).
+\fBmosh\fP sets it.
+
+.TP
+.B MOSH_ATTACHING
+If 1, the client joins a session that is running already, and a client
+that is ended before it has shown the session leaves it running (mosh-rs
+only).  \fBmosh \-\-attach\fP sets it.
+
+.TP
+.B MOSH_RELAY\fR, \fPMOSH_RELAY_SSH
+Whether to use \fBssh\fP when UDP does not work, and the \fBssh\fP
+commands for it, one on each line (mosh-rs only).  \fBmosh\fP sets them;
+without MOSH_RELAY_SSH the client uses UDP only.
+
+.TP
+.B MOSH_NOTIFY\fR, \fPMOSH_NOTIFY_COMMAND\fR, \fPMOSH_KEYBOARD
+What \fBmosh \-\-notify\fP, \fB\-\-notify\-command\fP and
+\fB\-\-keyboard\fP set (mosh-rs only); see
+.BR mosh (1).
+
 
 .SH SEE ALSO
 .BR mosh (1),
