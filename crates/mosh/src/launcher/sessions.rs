@@ -36,7 +36,7 @@
 //! begin with `attach`.
 
 use mosh_platform::{errln, outln, process, tty};
-use std::io::{BufRead, BufReader, IsTerminal};
+use std::io::{BufReader, IsTerminal};
 use std::process::{exit, Command, Stdio};
 
 use super::{bootstrap, perl_errstr, server_command, shell_quote, Opt, DIE};
@@ -114,8 +114,7 @@ fn run(argv0: &str, remote: &Remote, args: &[&str], stdin: Stdio) -> ! {
     // Line by line, because `kill` may wait for an answer. Titles come from
     // whatever runs on the host.
     let mut answer = BufReader::new(child.stdout.take().expect("stdout is a pipe"));
-    let mut line = Vec::new();
-    while matches!(answer.read_until(b'\n', &mut line), Ok(n) if n > 0) {
+    while let Ok(Some(line)) = process::read_line(&mut answer) {
         let text = String::from_utf8_lossy(&line);
         if bootstrap::Host::parse(&text).is_some() {
             let _ = child.wait();
@@ -123,7 +122,6 @@ fn run(argv0: &str, remote: &Remote, args: &[&str], stdin: Stdio) -> ! {
             exit(DIE)
         }
         outln!("{}", printable(text.trim_end()));
-        line.clear();
     }
     let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(DIE);
     // 1 is what a server that does not know the command exits with; ours

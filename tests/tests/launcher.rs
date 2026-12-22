@@ -854,3 +854,29 @@ fn control_master_hint_and_remote_mode_reuses_socket() {
         "remote mode did not reuse the master socket:\n{sshlog}"
     );
 }
+
+/// The address goes into a ProxyCommand (PLAN.md 9.27), so a host may only
+/// name one.
+#[test]
+fn only_an_address_is_accepted_from_the_host() {
+    let mosh = mosh_binary().display().to_string();
+    let run = |ip: &str| {
+        let out = format!("MOSH IP {ip}\\nMOSH CONNECT 60001 AAAAAAAAAAAAAAAAAAAAAA\\n");
+        observe(&mosh, &["host"], &[("FAKE_SSH_OUT", &out)], "address")
+    };
+    for ip in [
+        "$(touch${IFS}x)",
+        "example.com",
+        "192.0.2.7%$(x)",
+        "fe80::1%`x`",
+        "-oX",
+    ] {
+        let seen = run(ip);
+        assert!(seen.contains("Bad MOSH IP string"), "{ip}: {seen}");
+        assert!(seen.contains("--- client\n(none)"), "{ip}: {seen}");
+    }
+    for ip in ["192.0.2.7", "2001:db8::1", "fe80::1%eth0"] {
+        let seen = run(ip);
+        assert!(seen.contains(&format!("arg {ip}\n")), "{ip}: {seen}");
+    }
+}

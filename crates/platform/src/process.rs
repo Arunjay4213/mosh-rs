@@ -37,7 +37,7 @@
 //! ignoring SIGHUP in the `--fake-proxy` relay, quoting for the
 //! ProxyCommand string ssh runs, and the path of the Bourne shell.
 
-use std::io::{self, BufRead, BufReader, PipeReader, Write};
+use std::io::{self, BufRead, BufReader, PipeReader, Read, Write};
 use std::process::{Child, Command, ExitStatus, Stdio};
 
 /// A child process whose stdout and stderr are merged into one pipe that we
@@ -79,18 +79,27 @@ pub fn spawn_merged(cmd: &mut Command, input: Option<Vec<u8>>) -> io::Result<Lin
     })
 }
 
+/// Longest line `read_line` returns in one piece, in bytes.
+const MAX_LINE: u64 = 65536;
+
+/// Next line of a remote host's output without its trailing "\n", or None at
+/// end of file. A line longer than `MAX_LINE` comes in pieces, so a host that
+/// never ends its line cannot fill the memory.
+pub fn read_line(reader: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
+    let mut line = Vec::new();
+    if reader.take(MAX_LINE).read_until(b'\n', &mut line)? == 0 {
+        return Ok(None);
+    }
+    if line.last() == Some(&b'\n') {
+        line.pop();
+    }
+    Ok(Some(line))
+}
+
 impl LineProcess {
-    /// Next line without its trailing "\n" (a "\r" from ssh -tt stays), or
-    /// None at end of file.
+    /// `read_line` of the child's output (a "\r" from ssh -tt stays).
     pub fn read_line(&mut self) -> io::Result<Option<Vec<u8>>> {
-        let mut line = Vec::new();
-        if self.reader.read_until(b'\n', &mut line)? == 0 {
-            return Ok(None);
-        }
-        if line.last() == Some(&b'\n') {
-            line.pop();
-        }
-        Ok(Some(line))
+        read_line(&mut self.reader)
     }
 
     /// `close $pipe; waitpid $pid, 0`: stop reading, then wait for the child.
@@ -276,5 +285,20 @@ pub fn exec(cmd: &mut Command) -> io::Error {
             Ok(status) => std::process::exit(status.code().unwrap_or(1)),
             Err(e) => e,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_without_an_end_comes_in_pieces() {
+        let mut endless = BufReader::new(io::repeat(b'x'));
+        let piece = read_line(&mut endless).unwrap().unwrap();
+        assert_eq!(piece.len() as u64, MAX_LINE);
+        let mut text = &b"one\r\n\ntwo"[..];
+        let lines: Vec<_> = std::iter::from_fn(|| read_line(&mut text).unwrap()).collect();
+        assert_eq!(lines, [&b"one\r"[..], b"", b"two"]);
     }
 }

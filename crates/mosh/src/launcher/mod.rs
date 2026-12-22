@@ -475,6 +475,18 @@ fn parse_mosh_connect(line: &str) -> Option<(String, String)> {
     key_ok.then(|| (port.to_string(), key.to_string()))
 }
 
+/// Whether `s` is a numeric address, for IPv6 also with a zone (`fe80::1%eth0`).
+/// The host may have written it, and it goes into the relay's ProxyCommand.
+fn is_address(s: &str) -> bool {
+    let (address, zone) = s.split_once('%').unwrap_or((s, "0"));
+    let zone_char = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
+    match address.parse() {
+        Ok(std::net::IpAddr::V4(_)) => address == s,
+        Ok(std::net::IpAddr::V6(_)) => !zone.is_empty() && zone.chars().all(zone_char),
+        Err(_) => false,
+    }
+}
+
 /// `m{^MOSH IP (\S+)\s*$}`
 fn parse_mosh_ip(line: &str) -> Option<String> {
     let rest = line.strip_prefix("MOSH IP ")?;
@@ -826,12 +838,14 @@ fn log_in(s: &Ssh, server_command: &str, mut ip: Option<String>, input: Option<V
                     DIE_IN_READ_LOOP,
                 );
             }
-            ip = Some(parse_mosh_ip(&line).unwrap_or_else(|| {
+            /* with --local it is what the user typed as the host */
+            let usable = |ip: &String| s.localhost || is_address(ip);
+            ip = Some(parse_mosh_ip(&line).filter(usable).unwrap_or_else(|| {
                 die(&format!("Bad MOSH IP string: {line}\n"), DIE_IN_READ_LOOP)
             }));
         } else if line.starts_with("MOSH SSH_CONNECTION ") {
             let words: Vec<&str> = line.split_whitespace().collect();
-            if words.len() == 6 {
+            if words.len() == 6 && is_address(words[4]) {
                 sship = Some(words[4].to_string());
             } else {
                 die(
@@ -1231,6 +1245,11 @@ pub fn main() -> ! {
             "MOSH_ATTACH_COMMAND",
             format!("{argv0}{options} --attach {}", sessions::word(&userhost)),
         );
+    /* mosh-rs (PLAN.md 13.1): without a screen, leave the session alone */
+    client_cmd.env_remove("MOSH_ATTACHING");
+    if attach {
+        client_cmd.env("MOSH_ATTACHING", "1");
+    }
     if !term_init {
         client_cmd.env("MOSH_NO_TERM_INIT", "1");
     }
