@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Thanks for reporting.
-        mosh-rs is pre-alpha, so please check the Status section of the README first.
+        Please check the [known limitations](https://github.com/Arunjay4213/mosh-rs/blob/main/docs/USAGE.md#known-limitations) first.
         Security problems go through private reporting (see SECURITY.md), not here.
   - type: textarea
     id: what-happened
