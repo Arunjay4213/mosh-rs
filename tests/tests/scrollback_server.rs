@@ -912,11 +912,11 @@ mod live {
         lock
     }
 
-    /// Fragments one instruction may need: the window's bytes of lines plus
+    /// Fragments one instruction may need: the largest window's bytes of lines plus
     /// two bytes of protobuf framing per line (lines of at least 4 bytes,
     /// so at most half again), even if nothing compresses, in fragments of
     /// 1214 bytes, plus one for the frame and the rest of the instruction.
-    const MAX_FRAGMENTS: usize = (ScrolledRing::WINDOW * 3 / 2).div_ceil(1214) + 1;
+    const MAX_FRAGMENTS: usize = (ScrolledRing::MAX_WINDOW * 3 / 2).div_ceil(1214) + 1;
 
     /// target/release, after building mosh-server and udp-impair there.
     fn release_dir() -> PathBuf {

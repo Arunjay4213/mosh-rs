@@ -42,7 +42,7 @@ use crate::statesync::ScrolledRing;
 
 /// Always allowed.
 const LEAST: usize = ScrolledRing::WINDOW;
-const MOST: usize = 8 * LEAST;
+const MOST: usize = ScrolledRing::MAX_WINDOW;
 /// Round trips this much longer (ms) than the shortest mean a growing queue.
 const QUEUE: f64 = 20.0;
 /// For this long after a key (ms) only `LEAST` is allowed.

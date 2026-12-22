@@ -147,6 +147,8 @@ impl ScrolledRing {
     /// 4:1), so a typical diff carries them in one or two fragments; even
     /// incompressible lines need at most five with the protobuf framing.
     pub const WINDOW: usize = 4 * 1214;
+    /// The most that the server ever allows (PLAN.md 13.5).
+    pub const MAX_WINDOW: usize = 8 * Self::WINDOW;
 
     fn new(limit: usize) -> ScrolledRing {
         ScrolledRing {
