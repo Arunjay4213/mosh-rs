@@ -1057,27 +1057,42 @@ impl Serve<'_> {
         if !network.shutdown_in_progress() && !self.host_eof && sel.read(host_fd.as_raw_fd()) {
             /* input from the host needs to be fed to the terminal */
             const BUF_SIZE: usize = 16384;
+            /* mosh-rs (PLAN.md 13.5): a pty hands over at most 4 KiB per
+            read, so a larger write of the program takes several. Without
+            this a frame can go out between two of them, half drawn. */
+            const MAX_READS: usize = 16;
             let mut buf = [0u8; BUF_SIZE];
 
-            /* fill buffer if possible */
-            let bytes_read = sys::read(host_fd, &mut buf);
+            for reads in 1..=MAX_READS {
+                /* fill buffer if possible */
+                let bytes_read = sys::read(host_fd, &mut buf);
 
-            /* If the pty slave is closed, reading from the master can fail with
-            EIO (see #264).  So we treat errors on read() like EOF. */
-            match bytes_read {
-                /* mosh-rs scrollback: lines still undelivered keep the
-                session up until they are acknowledged (see below) */
-                Ok(0) | Err(_) if terminal.get_scrollback_captured() > self.acked_scrolled => {
-                    self.host_eof = true;
-                    self.backlog_progress = now;
+                /* If the pty slave is closed, reading from the master can fail with
+                EIO (see #264).  So we treat errors on read() like EOF. */
+                match bytes_read {
+                    /* the next pass of the main loop meets the end again */
+                    Ok(0) | Err(_) if reads > 1 => break,
+                    /* mosh-rs scrollback: lines still undelivered keep the
+                    session up until they are acknowledged (see below) */
+                    Ok(0) | Err(_) if terminal.get_scrollback_captured() > self.acked_scrolled => {
+                        self.host_eof = true;
+                        self.backlog_progress = now;
+                        break;
+                    }
+                    Ok(0) | Err(_) => {
+                        network.start_shutdown();
+                        break;
+                    }
+                    Ok(n) => {
+                        terminal_to_host.extend(terminal.act(&buf[..n]));
+                        terminal.publish_scrollback(self.acked_scrolled);
+
+                        /* update client with new state of terminal */
+                        network.set_current_state(terminal);
+                    }
                 }
-                Ok(0) | Err(_) => network.start_shutdown(),
-                Ok(n) => {
-                    terminal_to_host.extend(terminal.act(&buf[..n]));
-                    terminal.publish_scrollback(self.acked_scrolled);
-
-                    /* update client with new state of terminal */
-                    network.set_current_state(terminal);
+                if !sys::readable_now(host_fd) {
+                    break;
                 }
             }
         }
